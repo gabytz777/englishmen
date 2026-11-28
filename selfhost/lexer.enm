@@ -691,35 +691,22 @@ function lex(source)
     end
     return tokens
 end
-$- `em run selfhost/lexer.enm <file>` exposes the whole command line to
-   os.args(): the subcommand, this script and then the file. Accept both that
-   shape and a plain argv whose first item is the source file. -$
+$- `em run selfhost/lexer.enm <file>` exposes the whole command line. The
+   global args() builtin includes the executable path, which is itself an
+   existing file, so the source is always the last existing file argument.
+   That also covers os.args()-style argv and a plain argv holding just the
+   source file. -$
 function sourcePath(argv)
-    wrapped = argv.length() > 0 and (argv[0] == "run" or argv[0] == "build" or argv[0] == "eval")
-    files = 0
+    result = null
     for arg in argv
         if arg == "run" or arg == "build" or arg == "eval" or arg == "--interpret" or arg == "--time"
             continue
         end
         if fileExists(arg)
-            files += 1
+            result = arg
         end
     end
-    seen = 0
-    for arg in argv
-        if arg == "run" or arg == "build" or arg == "eval" or arg == "--interpret" or arg == "--time"
-            continue
-        end
-        if not fileExists(arg)
-            continue
-        end
-        seen += 1
-        if files > 1 and seen == 1
-            continue
-        end
-        return arg
-    end
-    return null
+    return result
 end
 argv = args()
 path = sourcePath(argv)

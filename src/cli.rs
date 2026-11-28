@@ -949,7 +949,7 @@ Builtins
     array.add(value)         Append an item
     array.remove(value)      Remove the first matching item
     "a{n}b"                  String interpolation
-    83 global builtins       Conversions, collections, strings, math, files, JSON
+    84 global builtins       Conversions, collections, strings, math, files, JSON
 
 Methods
     array (29)               add, push, rotate, indexesOf, interleave, ...

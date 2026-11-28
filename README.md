@@ -629,7 +629,7 @@ groups, before counting developer tooling:
 
 | Group | Count | What it covers |
 | --- | --- | --- |
-| Global builtins | 83 | Conversions, collections, strings, math, files, JSON, assertions |
+| Global builtins | 84 | Conversions, collections, strings, math, files, JSON, assertions |
 | Runtime methods | 95 | Array (29), object (13), string (29), number (17), boolean (7) |
 | Syntax and operator features | 18 | Loops, loop control, compound assignment, bitwise/ternary/coalescing operators, literals, interpolation |
 | Standard modules | 15 | `math` through `gfx`, plus `text`, `bytes`, `emb` and `project`, all bundled into `em` |

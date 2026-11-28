@@ -9,7 +9,7 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
-expected='{"astStatements":1,"encodedBytes":104,"irInstructions":4,"output":[]}"
+expected='{"astStatements":1,"encodedBytes":104,"irInstructions":4,"output":[]}'
 seed='bootstrap-c/images/em-stage0.emb'
 source='selfhost/bootstrap_compile.enm'
 
