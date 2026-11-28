@@ -292,6 +292,67 @@ void emv_array_set(EmValue *array, size_t i, EmValue *item)
     emv_release(old);
 }
 
+void emv_array_remove_at(EmValue *array, size_t i)
+{
+    EmValue *old;
+    if (!array || array->type != EMV_ARRAY || i >= array->as.array.len) {
+        return;
+    }
+    old = array->as.array.items[i];
+    if (i + 1 < array->as.array.len) {
+        memmove(&array->as.array.items[i], &array->as.array.items[i + 1],
+                (array->as.array.len - i - 1) * sizeof(*array->as.array.items));
+    }
+    array->as.array.len--;
+    array->as.array.items[array->as.array.len] = NULL;
+    emv_release(old);
+}
+
+void emv_array_insert_at(EmValue *array, size_t i, EmValue *item)
+{
+    size_t len;
+    size_t cap;
+    if (!array || array->type != EMV_ARRAY) {
+        return;
+    }
+    len = array->as.array.len;
+    if (i > len) {
+        i = len;
+    }
+    cap = array->as.array.cap;
+    if (len == cap) {
+        size_t next = cap ? cap * 2 : 8;
+        if (next < cap || next > SIZE_MAX / sizeof(*array->as.array.items)) {
+            abort();
+        }
+        array->as.array.items = xrealloc(array->as.array.items,
+                                         next * sizeof(*array->as.array.items));
+        array->as.array.cap = next;
+    }
+    if (i < len) {
+        memmove(&array->as.array.items[i + 1], &array->as.array.items[i],
+                (len - i) * sizeof(*array->as.array.items));
+    }
+    emv_retain(item);
+    array->as.array.items[i] = item;
+    array->as.array.len = len + 1;
+}
+
+void emv_array_clear(EmValue *array)
+{
+    size_t i;
+    size_t len;
+    if (!array || array->type != EMV_ARRAY) {
+        return;
+    }
+    len = array->as.array.len;
+    for (i = 0; i < len; i++) {
+        emv_release(array->as.array.items[i]);
+        array->as.array.items[i] = NULL;
+    }
+    array->as.array.len = 0;
+}
+
 /* ------------------------------------------------------------------ */
 /* Objects                                                            */
 /* ------------------------------------------------------------------ */

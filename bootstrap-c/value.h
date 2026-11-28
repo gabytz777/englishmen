@@ -66,6 +66,10 @@ size_t emv_array_len(const EmValue *array);
 EmValue *emv_array_get(const EmValue *array, size_t i);
 void emv_array_push(EmValue *array, EmValue *item);
 void emv_array_set(EmValue *array, size_t i, EmValue *item);
+/* Mutating helpers used by array methods that shrink or grow the receiver. */
+void emv_array_remove_at(EmValue *array, size_t i);
+void emv_array_insert_at(EmValue *array, size_t i, EmValue *item);
+void emv_array_clear(EmValue *array);
 
 /* Objects. Set retains; get returns a borrowed pointer or NULL. */
 bool emv_object_has(const EmValue *object, const char *key);
