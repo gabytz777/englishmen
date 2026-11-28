@@ -11624,27 +11624,54 @@ $- === compile-only bootstrap driver ===
    IR code generator and encoder, then prints exactly one JSON summary line.
    This script never invokes the self-hosted VM, so compiling and executing its
    IR cannot recurse.
+
+   Driver flags:
+     --write-emb <path>  write the encoded IR to <path> with global writeBytes
+     --                  stop parsing driver flags
+
+   When executed by `emrun <image.emb> ...`, host.args() contains only the
+   trailing program arguments (the image path is not included). The Rust CLI
+   also passes the runner and script paths. Neither form needs a literal
+   script-name search: flags are parsed wherever they appear, their values are
+   skipped, and the last positional argument is the source file.
 -$
 argvCompile = args()
-scriptIndexCompile = -1
+separatorIndexCompile = -1
 for iCompile in range(len(argvCompile))
-    if argvCompile[iCompile].endsWith("bootstrap_compile.enm")
-        scriptIndexCompile = iCompile
+    if argvCompile[iCompile] == "--"
+        separatorIndexCompile = iCompile
         break
     end
 end
-sourcePathCompile = argvCompile[len(argvCompile) - 1]
-if scriptIndexCompile >= 0
-    for jCompile in range(scriptIndexCompile + 1, len(argvCompile))
-        candidateCompile = argvCompile[jCompile]
-        if not candidateCompile.startsWith("-") and candidateCompile != ""
-            sourcePathCompile = candidateCompile
-            break
-        end
+scanEndCompile = len(argvCompile)
+if separatorIndexCompile >= 0
+    scanEndCompile = separatorIndexCompile
+end
+writePathCompile = null
+sourcePathCompile = null
+skipPathCompile = false
+for iCompile in range(scanEndCompile)
+    if skipPathCompile
+        skipPathCompile = false
+        continue
+    end
+    candidateCompile = argvCompile[iCompile]
+    if candidateCompile == "--write-emb"
+        assert(iCompile + 1 < scanEndCompile, "--write-emb expects a path")
+        writePathCompile = argvCompile[iCompile + 1]
+        skipPathCompile = true
+        continue
+    end
+    if candidateCompile != "" and candidateCompile.startsWith("-") == false
+        sourcePathCompile = candidateCompile
     end
 end
+assert(sourcePathCompile != null, "bootstrap_compile.enm expects a source file")
 sourceCompile = readFile(sourcePathCompile)
 astCompile = parse(lex(sourceCompile))
 irCompile = cgCodegen(astCompile)
 encodedCompile = ieEncode(irCompile)
+if writePathCompile != null
+    writeBytes(writePathCompile, encodedCompile)
+end
 say(jsonEncode({astStatements: len(astCompile.get("statements", [])), irInstructions: len(irCompile.get("code", [])), encodedBytes: len(encodedCompile), output: []}))
