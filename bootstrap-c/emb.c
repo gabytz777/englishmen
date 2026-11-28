@@ -184,17 +184,51 @@ typedef struct {
     const uint8_t *bytes;
     size_t len;
     size_t pos;
+    size_t items; /* total records decoded across every nested chunk */
 } Reader;
+
+static size_t reader_remaining(const Reader *r)
+{
+    return r->pos <= r->len ? r->len - r->pos : 0;
+}
 
 static int reader_take(Reader *r, size_t n, const uint8_t **out, char **err)
 {
-    if (n > r->len - r->pos) {
+    if (r->pos > r->len || n > r->len - r->pos) {
         set_error(err, "Corrupt bytecode: unexpected end of file");
         return -1;
     }
     *out = r->bytes + r->pos;
     r->pos += n;
     return 0;
+}
+
+/* Counts are read from the file, so cap the total work a single image can
+ * request no matter how deeply its chunks are nested. */
+static int reader_charge(Reader *r, size_t count, char **err)
+{
+    if (count > EMB_MAX_TOTAL_ITEMS - r->items) {
+        set_error(err, "Corrupt bytecode: too many records in image");
+        return -1;
+    }
+    r->items += count;
+    return 0;
+}
+
+/* A claimed record count must be backed by enough bytes to hold its bare
+ * wire format; otherwise the file is lying about its contents. */
+static int reader_check_count(Reader *r, uint32_t count, size_t min_bytes,
+                              size_t limit, const char *what, char **err)
+{
+    if ((size_t)count > reader_remaining(r) / min_bytes) {
+        set_error(err, "Corrupt bytecode: unexpected end of file");
+        return -1;
+    }
+    if ((size_t)count > limit) {
+        set_error(err, "Corrupt bytecode: too many %s", what);
+        return -1;
+    }
+    return reader_charge(r, (size_t)count, err);
 }
 
 static int reader_u8(Reader *r, uint8_t *out, char **err)
@@ -236,6 +270,11 @@ static char *reader_string(Reader *r, char **err)
     char *copy;
 
     if (reader_u32(r, &len, err) != 0) {
+        return NULL;
+    }
+    /* The cap also leaves room for the NUL terminator even on 32-bit hosts. */
+    if ((size_t)len > EMB_MAX_STRING_BYTES) {
+        set_error(err, "Corrupt bytecode: string length out of range");
         return NULL;
     }
     if (reader_take(r, (size_t)len, &raw, err) != 0) {
@@ -400,6 +439,11 @@ static int validate(ChunkBuild *b, char **err)
                 set_error(err, "Corrupt bytecode: jump target out of range");
                 return -1;
             }
+            /* An unconditional jump to itself can never make progress. */
+            if (ins->tag == OP_JUMP && (size_t)target == i) {
+                set_error(err, "Corrupt bytecode: jump targets itself");
+                return -1;
+            }
         }
 
         switch (ins->tag) {
@@ -444,8 +488,11 @@ static int read_chunk(Reader *r, unsigned depth, EmChunk *out, char **err)
         return -1;
     }
 
-    /* Constants. */
+    /* Constants. An entry takes at least one byte (the NULL tag). */
     if (reader_u32(r, &count, err) != 0) {
+        goto fail;
+    }
+    if (reader_check_count(r, count, 1, EMB_MAX_CONSTANTS, "constants", err) != 0) {
         goto fail;
     }
     for (i = 0; i < count; i++) {
@@ -503,8 +550,12 @@ static int read_chunk(Reader *r, unsigned depth, EmChunk *out, char **err)
         }
     }
 
-    /* Nested function prototypes. */
+    /* Nested function prototypes. Each needs a name length, a parameter
+     * count and the three counts of its own (empty) chunk: 20 bytes. */
     if (reader_u32(r, &count, err) != 0) {
+        goto fail;
+    }
+    if (reader_check_count(r, count, 20, EMB_MAX_FUNCTIONS, "functions", err) != 0) {
         goto fail;
     }
     for (i = 0; i < count; i++) {
@@ -520,6 +571,9 @@ static int read_chunk(Reader *r, unsigned depth, EmChunk *out, char **err)
             goto proto_fail;
         }
         if (reader_u32(r, &nparams, err) != 0) {
+            goto proto_fail;
+        }
+        if (reader_check_count(r, nparams, 4, EMB_MAX_PARAMS, "parameters", err) != 0) {
             goto proto_fail;
         }
         for (j = 0; j < nparams; j++) {
@@ -555,8 +609,11 @@ static int read_chunk(Reader *r, unsigned depth, EmChunk *out, char **err)
         goto fail;
     }
 
-    /* Instructions and their source spans. */
+    /* Instructions and their source spans: opcode plus four u32 operands. */
     if (reader_u32(r, &count, err) != 0) {
+        goto fail;
+    }
+    if (reader_check_count(r, count, 17, EMB_MAX_INSTRUCTIONS, "instructions", err) != 0) {
         goto fail;
     }
     for (i = 0; i < count; i++) {
@@ -619,10 +676,15 @@ int em_emb_parse_bytes(const uint8_t *bytes, size_t len, EmProgram **out, char *
     if (bytes == NULL) {
         bytes = empty;
     }
+    if (len > EMB_MAX_IMAGE_BYTES) {
+        set_error(err, "Corrupt bytecode: image is too large");
+        return -1;
+    }
 
     r.bytes = bytes;
     r.len = len;
     r.pos = 0;
+    r.items = 0;
 
     if (reader_take(&r, 4, &magic, err) != 0) {
         return -1;
@@ -679,6 +741,12 @@ int em_emb_parse_file(const char *path, EmProgram **out, char **err)
     }
     memset(&bytes, 0, sizeof(bytes));
     while ((got = fread(chunk, 1, sizeof(chunk), file)) != 0) {
+        if (got > (size_t)EMB_MAX_IMAGE_BYTES - bytes.count) {
+            set_error(err, "Corrupt bytecode: image is too large");
+            free(bytes.data);
+            fclose(file);
+            return -1;
+        }
         if (vec_reserve(&bytes, 1, got, err) != 0) {
             free(bytes.data);
             fclose(file);

@@ -7,8 +7,21 @@
 
 #define EMB_MAGIC "EMBC"
 #define EMB_VERSION 2
+
 #define EMB_MAX_CHUNK_DEPTH 32
 #define EMB_MAX_ROTATE 16
+
+/* Decoder resource limits. A file may claim huge record counts, but the
+ * decoder must not turn those claims into unbounded allocations. Values here
+ * are far above the compiler image used by the self-hosting proof (~1 MiB),
+ * while keeping malformed images cheap to reject. */
+#define EMB_MAX_IMAGE_BYTES (256u * 1024u * 1024u)
+#define EMB_MAX_STRING_BYTES (64u * 1024u * 1024u)
+#define EMB_MAX_CONSTANTS (1u << 20)
+#define EMB_MAX_FUNCTIONS (1u << 20)
+#define EMB_MAX_INSTRUCTIONS (1u << 20)
+#define EMB_MAX_PARAMS (1u << 16)
+#define EMB_MAX_TOTAL_ITEMS (1u << 22)
 
 typedef enum {
     EMC_NUMBER = 0,
