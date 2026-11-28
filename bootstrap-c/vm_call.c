@@ -1180,12 +1180,19 @@ static int exec_chunk(EmVm *vm, const EmChunk *chunk, EmEnv *env, int depth,
                 emv_release(left);
                 goto done;
             }
-            if (apply_binary(&exec, ins->tag, left, right, &value, err) != 0 ||
-                stack_push(&exec, value, err) != 0) {
+            if (apply_binary(&exec, ins->tag, left, right, &value, err) != 0) {
                 emv_release(right);
                 emv_release(left);
                 goto done;
             }
+            if (stack_push(&exec, value, err) != 0) {
+                emv_release(value);
+                emv_release(right);
+                emv_release(left);
+                goto done;
+            }
+            /* stack_push retains the result; drop our temporary reference. */
+            emv_release(value);
             emv_release(right);
             emv_release(left);
             break;

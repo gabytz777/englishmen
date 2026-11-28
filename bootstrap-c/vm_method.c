@@ -1221,6 +1221,49 @@ static int em_value_compare(EmValue *left, EmValue *right, bool numeric)
     return result;
 }
 
+/* Recursive flatten with a cycle guard, matching call_array_method("flatten")
+ * in the native runtime. `seen` holds borrowed object pointers for the arrays
+ * on the current recursion path. */
+static void em_flatten_into(EmValue *array, EmValue *out,
+                            const EmValue ***seen, size_t *seen_len,
+                            size_t *seen_cap)
+{
+    size_t len = emv_array_len(array);
+    for (size_t i = 0; i < len; i++) {
+        EmValue *item = emv_array_get(array, i);
+        if (item == NULL) {
+            continue;
+        }
+        if (emv_is_array(item)) {
+            bool on_path = false;
+            for (size_t j = 0; j < *seen_len; j++) {
+                if ((*seen)[j] == item) {
+                    on_path = true;
+                    break;
+                }
+            }
+            if (on_path) {
+                continue;
+            }
+            if (*seen_len == *seen_cap) {
+                size_t next = *seen_cap ? *seen_cap * 2 : 8;
+                const EmValue **grown = realloc((void *)*seen,
+                                                next * sizeof(**seen));
+                if (grown == NULL) {
+                    abort();
+                }
+                *seen = grown;
+                *seen_cap = next;
+            }
+            (*seen)[(*seen_len)++] = item;
+            em_flatten_into(item, out, seen, seen_len, seen_cap);
+            (*seen_len)--;
+        } else {
+            emv_array_push(out, item);
+        }
+    }
+}
+
 static int em_array_method(EmVm *vm, EmValue *receiver, const char *method,
                            EmValue **args, size_t argc, EmValue **out,
                            char **err)
@@ -1236,10 +1279,11 @@ static int em_array_method(EmVm *vm, EmValue *receiver, const char *method,
         emv_array_push(receiver, target);
         *out = emv_null();
     } else if (strcmp(method, "unshift") == 0) {
-        /* The C value API has no front-insert or truncate operation, so the
-         * receiver cannot be updated in place here. Report the same result as
-         * the native runtime: the length the shifted array would have. */
-        *out = emv_number((double)(len + argc));
+        for (size_t i = 0; i < argc; i++) {
+            size_t at = emv_array_len(receiver);
+            emv_array_insert_at(receiver, at < i ? at : i, args[i]);
+        }
+        *out = emv_number((double)emv_array_len(receiver));
     } else if (strcmp(method, "get") == 0) {
         status = em_number_arg(err, method, args, argc, 0, "as an index", &n);
         if (status == 0) {
@@ -1462,10 +1506,8 @@ static int em_array_method(EmVm *vm, EmValue *receiver, const char *method,
                strcmp(method, "shift") == 0 ||
                strcmp(method, "insert") == 0 ||
                strcmp(method, "pop") == 0) {
-        /* value.h deliberately exposes no truncate/remove operation, so
-         * methods that shrink the receiver cannot mutate it in place here.
-         * Equal-length reorderings (reverse/sort/swap) do mutate it. Other
-         * results are returned as fresh arrays, matching the native values. */
+        /* Mutating array methods must update the receiver in place: the
+         * self-hosted VM relies on pop()/shift() shrinking its value stack. */
         if (strcmp(method, "reverse") == 0) {
             for (size_t i = 0; i < len / 2; i++) {
                 size_t other = len - 1 - i;
@@ -1505,38 +1547,9 @@ static int em_array_method(EmVm *vm, EmValue *receiver, const char *method,
             *out = receiver;
             emv_retain(*out);
         } else if (strcmp(method, "unique") == 0 ||
-                   strcmp(method, "flatten") == 0 ||
-                   strcmp(method, "insert") == 0 ||
-                   strcmp(method, "clear") == 0) {
+                   strcmp(method, "flatten") == 0) {
             EmValue *result = emv_array();
-            if (strcmp(method, "clear") == 0) {
-                *out = result;
-            } else if (strcmp(method, "insert") == 0) {
-                status = em_number_arg(err, method, args, argc, 0,
-                                       "as an index", &n);
-                if (status == 0 && argc < 2) {
-                    status = em_fail(err, "insert() needs a value to insert");
-                }
-                if (status == 0) {
-                    size_t at = em_clamp_index(len, n);
-                    for (size_t i = 0; i < at && i < len; i++) {
-                        EmValue *item = emv_array_get(receiver, i);
-                        if (item != NULL) {
-                            emv_array_push(result, item);
-                        }
-                    }
-                    emv_array_push(result, args[1]);
-                    for (size_t i = at; i < len; i++) {
-                        EmValue *item = emv_array_get(receiver, i);
-                        if (item != NULL) {
-                            emv_array_push(result, item);
-                        }
-                    }
-                    *out = result;
-                } else {
-                    emv_release(result);
-                }
-            } else if (strcmp(method, "unique") == 0) {
+            if (strcmp(method, "unique") == 0) {
                 for (size_t i = 0; i < len; i++) {
                     EmValue *item = emv_array_get(receiver, i);
                     if (item == NULL) {
@@ -1551,45 +1564,73 @@ static int em_array_method(EmVm *vm, EmValue *receiver, const char *method,
                         emv_array_push(result, item);
                     }
                 }
-                *out = result;
             } else {
-                for (size_t i = 0; i < len; i++) {
-                    EmValue *item = emv_array_get(receiver, i);
-                    if (item == NULL) {
-                        continue;
-                    }
-                    if (emv_is_array(item)) {
-                        size_t inner = emv_array_len(item);
-                        for (size_t j = 0; j < inner; j++) {
-                            EmValue *nested = emv_array_get(item, j);
-                            if (nested != NULL) {
-                                emv_array_push(result, nested);
-                            }
-                        }
-                    } else {
-                        emv_array_push(result, item);
-                    }
+                const EmValue **seen = NULL;
+                size_t seen_len = 0;
+                size_t seen_cap = 0;
+                seen = malloc(sizeof(*seen));
+                if (seen == NULL) {
+                    abort();
                 }
+                seen[0] = receiver;
+                seen_len = 1;
+                seen_cap = 1;
+                em_flatten_into(receiver, result, &seen, &seen_len, &seen_cap);
+                free((void *)seen);
+                emv_array_clear(receiver);
+                for (size_t i = 0; i < emv_array_len(result); i++) {
+                    emv_array_push(receiver, emv_array_get(result, i));
+                }
+                emv_release(result);
+                *out = receiver;
+                emv_retain(*out);
+                result = NULL;
+            }
+            if (result != NULL) {
                 *out = result;
+            }
+        } else if (strcmp(method, "clear") == 0) {
+            emv_array_clear(receiver);
+            *out = emv_null();
+        } else if (strcmp(method, "insert") == 0) {
+            status = em_number_arg(err, method, args, argc, 0,
+                                   "as an index", &n);
+            if (status == 0 && argc < 2) {
+                status = em_fail(err, "insert() needs a value to insert");
+            }
+            if (status == 0) {
+                emv_array_insert_at(receiver, em_clamp_index(len, n), args[1]);
+                *out = emv_null();
             }
         } else if (strcmp(method, "pop") == 0 || strcmp(method, "shift") == 0) {
             if (len > 0) {
-                EmValue *item = emv_array_get(
-                    receiver, strcmp(method, "pop") == 0 ? len - 1 : 0);
+                size_t at = strcmp(method, "pop") == 0 ? len - 1 : 0;
+                EmValue *item = emv_array_get(receiver, at);
                 *out = item == NULL ? emv_null() : item;
                 emv_retain(*out);
+                emv_array_remove_at(receiver, at);
             } else {
                 *out = emv_null();
             }
         } else if (strcmp(method, "removeAt") == 0) {
             /* Native removeAt() casts its argument to i64, so negative and
              * non-numeric arguments address nothing rather than counting back
-             * from the end. The C value API cannot shrink the receiver, so the
-             * call is a no-op here but keeps the native null result. */
-            (void)n;
+             * from the end. */
+            status = em_number_arg(err, method, args, argc, 0,
+                                   "as an index", &n);
+            if (status == 0 && n >= 0.0 && n < (double)len) {
+                emv_array_remove_at(receiver, (size_t)n);
+            }
             *out = emv_null();
         } else {
-            /* remove() reports no value in the native runtime. */
+            /* remove() deletes the first equal element and reports no value. */
+            for (size_t i = 0; i < len; i++) {
+                EmValue *item = emv_array_get(receiver, i);
+                if (item != NULL && emv_equal(item, target)) {
+                    emv_array_remove_at(receiver, i);
+                    break;
+                }
+            }
             *out = emv_null();
         }
     } else if (strcmp(method, "map") == 0) {
