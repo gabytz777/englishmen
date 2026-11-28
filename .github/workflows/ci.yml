@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build the C bootstrap host
+        run: make -C bootstrap-c CFLAGS='-std=c11 -Wall -Wextra -Werror -O2' && make -C bootstrap-c check-sources
+
+      - name: Verify emrun exists
+        run: test -x bootstrap-c/emrun
+
+      - name: Run tests
+        run: cargo test --all-targets -- --test-threads=1
+
+      - name: Run the bootstrap script when present
+        run: |
+          if [ -f tools/bootstrap_emrun.sh ]; then
+            bash tools/bootstrap_emrun.sh
+          fi

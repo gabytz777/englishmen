@@ -1,8 +1,10 @@
 # Englishmen
 
 Englishmen is an English-inspired, beginner-friendly general-purpose programming
-language, implemented entirely in Rust. It uses `.enm` source files and an `em`
-command-line tool to run them.
+language. The normal `em` command-line tool, compiler, and VM are implemented in
+Rust; release 3.0.0 also includes an independent C11 bootstrap host for the
+bytecode images produced by the pure-Englishmen compiler. It uses `.enm` source
+files and the `em` command-line tool to run them.
 
 ```text
 $- Your first Englishmen program -$
@@ -40,14 +42,16 @@ without trying to understand arbitrary natural language. It has a controlled
 grammar, not an AI sentence parser.
 
 **Current status: compiled to Englishmen bytecode.** Programs are lexed,
-parsed into an AST, compiled to bytecode, and executed by a virtual machine —
-all in Rust. `em build` saves that bytecode as a `.emb` file you can run
-directly, and `em build --exe` bundles it with the runtime into a single
-executable that needs nothing installed. On Linux, add `--appimage` to package
-that executable as a portable AppImage. There is no *native* machine-code
-compiler; the original tree-walking interpreter is still available behind
-`--interpret`. See [Compiler](#compiler) for exactly what is and is not
-there.
+parsed into an AST, compiled to bytecode, and executed by a virtual machine.
+`em build` saves that bytecode as a `.emb` file you can run directly, and
+`em build --exe` bundles it with the runtime into a single executable that needs
+nothing installed. On Linux, add `--appimage` to package that executable as a
+portable AppImage. There is no *native* machine-code compiler; the original
+tree-walking interpreter is still available behind `--interpret`. Release 3.0.0
+is the self-hosted release: the compiler pipeline also exists in
+`selfhost/*.enm`, and `bootstrap-c/emrun` runs its version 2 images without the
+Rust VM. See [Compiler](#compiler) and [Self-hosting roadmap](#self-hosting-roadmap)
+for exactly what is and is not there.
 
 ## Installation
 
@@ -56,7 +60,8 @@ there.
 Running `em` needs nothing beyond the binary itself: the standard library and
 all fifteen modules ship inside it. Building from source instead — either
 `install.sh --from-source` or a local `cargo build --release` — needs a Rust
-toolchain from https://rustup.rs.
+toolchain from https://rustup.rs. Building the optional C bootstrap host needs
+a C11 compiler (`cc`); it is not required to use `em`.
 
 ### Linux and macOS
 
@@ -141,7 +146,7 @@ When a newer stable release exists, the next command prints a one-line notice
 on stdout:
 
 ```text
-Update available: v1.6.0 (you have v1.5.1). Run 'em update' to install.
+Update available: v3.1.0 (you have v3.0.0). Run 'em update' to install.
 ```
 
 Automatic checks are quiet, bounded by a short timeout, and never fail a
@@ -776,12 +781,28 @@ bytecode and a VM.
 
 ## Self-hosting roadmap
 
-The compiler front end is self-hosted: `selfhost/lexer.enm`,
-`selfhost/parser.enm`, `selfhost/emit.enm` and the combined
-`selfhost/compiler.enm` produce the same AST JSON as `em build --emit
-ast-json` for every bundled example. The VM and runtime are still Rust
-programs. See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) for the completed
-checklist and what a self-hosted runtime would still require.
+Release 3.0.0 is the self-hosted release. The compiler front end is written in
+Englishmen: `selfhost/lexer.enm`, `selfhost/parser.enm`, `selfhost/emit.enm` and
+the combined `selfhost/compiler.enm` produce the same AST JSON as
+`em build --emit ast-json` for every bundled example. The combined
+`selfhost/full.enm` adds AST → IR, IR → bytes, a bytecode VM and a runtime in
+Englishmen. `bootstrap-c/emrun` is an independent C11 host that executes the
+resulting version 2 `.emb` images; it does not link the Rust crate. The Rust
+`em` binary remains the normal host for `.enm` source files and the one-time
+oracle that emits the compiler image for the bootstrap proof. See
+[docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) and
+[docs/fullselfhost/STATUS.md](docs/fullselfhost/STATUS.md) for the checklist and
+current status.
+
+### Supported image contract
+
+Version 2 `.emb` images produced by the pure Englishmen compiler use only the
+`host` module, which `emrun` supplies through the `Import` opcode. Native modules
+— `fs`, `json`, `os`, `emb`, `bytes`, `project`, `math`, `cowsay`, and `string` —
+are **not** part of the image contract: generated images must not depend on
+them. Pure wrappers in `selfhost/pure_*.enm` provide their equivalents on top
+of `host` primitives. Those native modules remain available to `.enm` programs
+run by the Rust `em` CLI; they are host facilities, not image dependencies.
 
 ## License
 
