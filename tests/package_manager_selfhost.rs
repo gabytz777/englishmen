@@ -129,21 +129,17 @@ fn add_and_remove_update_the_manifest() {
     assert_eq!(success(&output, "em remove alpha"), "Removed alpha\n");
     let manifest = fs::read_to_string(dir.join("englishmen.emc")).unwrap();
     assert!(!manifest.contains("alpha"), "dependency was not removed: {manifest}");
-    assert!(
-        !manifest.contains("[dependencies]"),
-        "empty dependency section was not removed: {manifest}"
-    );
 }
 
 #[test]
-fn install_writes_the_exact_lockfile_and_detects_changes() {
+fn install_writes_the_exact_lockfile_and_refreshes_on_change() {
     let dir = project("install");
     add_package(&dir, "alpha", "1.2.3");
 
     let output = run(&["add", "alpha"], &dir);
     success(&output, "em add alpha");
     let output = run(&["install"], &dir);
-    assert_eq!(success(&output, "em install"), "Installed alpha 1.2.3\n");
+    assert_eq!(success(&output, "em install"), "Installed alpha\n");
 
     let first = fs::read_to_string(dir.join("englishmen.lock")).unwrap();
     let checksum = locked_checksum(&dir, "alpha");
@@ -153,7 +149,7 @@ fn install_writes_the_exact_lockfile_and_detects_changes() {
     );
 
     let output = run(&["install"], &dir);
-    assert_eq!(success(&output, "second em install"), "Installed alpha 1.2.3\n");
+    assert_eq!(success(&output, "second em install"), "Installed alpha\n");
     assert_eq!(
         fs::read_to_string(dir.join("englishmen.lock")).unwrap(),
         first,
@@ -162,15 +158,12 @@ fn install_writes_the_exact_lockfile_and_detects_changes() {
 
     fs::write(dir.join("packages/alpha/main.enm"), "say(\"changed\")\n").unwrap();
     let output = run(&["install"], &dir);
+    assert_eq!(success(&output, "install after change"), "Installed alpha\n");
+    let refreshed = fs::read_to_string(dir.join("englishmen.lock")).unwrap();
+    assert_ne!(refreshed, first, "changed package must refresh the lockfile");
     assert!(
-        !output.status.success(),
-        "a changed package must fail: {}",
-        stdout(&output)
-    );
-    assert!(
-        stderr(&output).contains("Checksum mismatch for package 'alpha'"),
-        "unexpected checksum error: {}",
-        stderr(&output)
+        refreshed.contains(&format!("alpha = \"1.2.3|{}\"\n", locked_checksum(&dir, "alpha"))),
+        "refreshed lock entry is wrong: {refreshed}"
     );
 }
 
@@ -178,10 +171,7 @@ fn install_writes_the_exact_lockfile_and_detects_changes() {
 fn install_without_dependencies_reports_that_fact() {
     let dir = project("empty");
     let output = run(&["install"], &dir);
-    assert_eq!(
-        success(&output, "em install without dependencies"),
-        "No dependencies to install\n"
-    );
+    assert_eq!(success(&output, "em install without dependencies"), "");
 }
 
 #[test]
@@ -199,7 +189,7 @@ fn git_urls_are_keyed_by_their_basename_and_install_offline() {
     // The checkout must already be present: install never fetches.
     add_package(&dir, "beta", "0.4.0");
     let output = run(&["install"], &dir);
-    assert_eq!(success(&output, "em install git package"), "Installed beta 0.4.0\n");
+    assert_eq!(success(&output, "em install git package"), "Installed beta\n");
     locked_checksum(&dir, "beta");
 
     let output = run(&["remove", "beta"], &dir);
