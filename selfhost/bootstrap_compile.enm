@@ -5878,24 +5878,51 @@ function rtIsCallable(value)
     end
     return isFunction(value)
 end
+$- Optional argument counts for imported functions. A top-level __arities
+   entry covers wrappers assembled by a driver; a module-local __arities entry
+   keeps same-named functions (for example string.replace and regex.replace)
+   from sharing one padding rule. -$
+function rtModuleArity(rtModuleArity_callee, rtModuleArity_hint)
+    if rtVm == null
+        return null
+    end
+    rtModuleArity_imports = rtObjectGet(rtVm, "imports", {})
+    rtModuleArity_global = rtObjectGet(rtModuleArity_imports, "__arities", {})
+    if isObject(rtModuleArity_global) and rtObjectHas(rtModuleArity_global, rtModuleArity_hint)
+        return rtObjectGet(rtModuleArity_global, rtModuleArity_hint, 0)
+    end
+    rtModuleArity_fallback = null
+    for rtModuleArity_name in keys(rtModuleArity_imports)
+        if rtModuleArity_name == "__arities"
+            continue
+        end
+        rtModuleArity_module = rtObjectGet(rtModuleArity_imports, rtModuleArity_name, null)
+        if isObject(rtModuleArity_module) and rtObjectHas(rtModuleArity_module, "__arities")
+            rtModuleArity_table = rtObjectGet(rtModuleArity_module, "__arities", {})
+            if isObject(rtModuleArity_table) and rtObjectHas(rtModuleArity_table, rtModuleArity_hint)
+                rtModuleArity_value = rtObjectGet(rtModuleArity_table, rtModuleArity_hint, 0)
+                rtModuleArity_candidate = rtObjectGet(rtModuleArity_module, rtModuleArity_hint, null)
+                if isFunction(rtModuleArity_candidate) and rtModuleArity_candidate == rtModuleArity_callee
+                    return rtModuleArity_value
+                end
+                if rtModuleArity_fallback == null
+                    rtModuleArity_fallback = rtModuleArity_value
+                end
+            end
+        end
+    end
+    return rtModuleArity_fallback
+end
 $- rtInvoke returns a tagged result; a frame push means no value is pushed here. -$
 function rtInvoke(callee, args, hint)
     if not rtIsCallable(callee)
         rtError("'" + hint + "' is not callable (found " + rtTypeName(callee) + ")")
     end
     if isFunction(callee)
-$- Imported module objects hold pure Englishmen functions. Englishmen has
-           no function-apply primitive, so dispatch by argument count. An
-           optional __arities table in the import table pads variadic adapters
-           such as bytes.of and bytes.slice up to their fixed Englishmen arity. -$
-        if rtVm != null
-            rtInvokeImports = rtObjectGet(rtVm, "imports", {})
-            rtInvokeArities = rtObjectGet(rtInvokeImports, "__arities", {})
-            if isObject(rtInvokeArities) and rtObjectHas(rtInvokeArities, hint)
-                rtInvokeTargetArity = rtObjectGet(rtInvokeArities, hint, 0)
-                while len(args) < rtInvokeTargetArity
-                args.add(null)
-            end
+        rtInvokeTargetArity = rtModuleArity(callee, hint)
+        if rtInvokeTargetArity != null
+            while len(args) < rtInvokeTargetArity
+            args.add(null)
         end
     end
     rtInvokeArgCount = len(args)
@@ -11024,6 +11051,1251 @@ ppcSelfTest_actual = ppcSelfTest_cow.render(ppcSelfTest_messages[ppcSelfTest_i])
 assert(ppcSelfTest_actual == ppcSelfTest_expected[ppcSelfTest_i], "render mismatch for cow sample " + toString(ppcSelfTest_i) + ": " + jsonEncode(ppcSelfTest_actual) + " != " + jsonEncode(ppcSelfTest_expected[ppcSelfTest_i]))
 ppcSelfTest_i += 1
 end
+end
+$- === inlined selfhost/pure_stdlib.enm === -$
+$- Pure Englishmen implementations of the standard-library gap modules.
+
+   The Rust core owns the native `time`, `path`, `regex`, `process`, `net` and
+   `crypto` modules. This file gives the self-hosted VM the same six module
+   objects without adding a single native import to the compiler sources.
+
+   Names are prefixed with `sg` so the file is safe to concatenate into
+   `full.enm` and `bootstrap_compile.enm`. `sgAllModules()` returns every module
+   object; the drivers put them into the self-hosted VM import table.
+
+   `path`, `regex`, `time` and `crypto` are completely pure. `process.exit`,
+   `process.spawn`, `net.httpGet` and `net.httpPost` need OS primitives that the
+   C runtime exposes through its `host` import (see bootstrap-c/ABI.md); those
+   calls are lazy, so building the compiler image never imports `host`.
+
+   Self-tests are behind an EM_SELFTEST guard at the very bottom. They use only
+   pure functions, so `em run selfhost/pure_stdlib.enm -- sg-selftest` works with
+   the Rust oracle as well as with the C host. -$
+sgHostModule = null
+$- ---------------------------------------------------------------------------
+   Shared helpers
+   --------------------------------------------------------------------------- -$
+function sgText(sgText_value, sgText_context)
+    if not isString(sgText_value)
+        assert(false, "Type mismatch: expected a string " + sgText_context + ", found " + type(sgText_value))
+    end
+    return sgText_value
+end
+function sgWhole(sgWhole_value, sgWhole_context)
+    if type(sgWhole_value) != "number" or isNaN(sgWhole_value)
+        assert(false, "Type mismatch: expected a number " + sgWhole_context)
+    end
+    if floor(sgWhole_value) != sgWhole_value
+        assert(false, "Expected a whole number " + sgWhole_context)
+    end
+    return sgWhole_value
+end
+function sgChars(sgChars_text)
+    return split(sgChars_text, "")
+end
+function sgSlice(sgSlice_text, sgSlice_from, sgSlice_to)
+    return join(slice(split(sgSlice_text, ""), sgSlice_from, sgSlice_to), "")
+end
+function sgCharsOf(sgCharsOf_text)
+    return split(sgCharsOf_text, "")
+end
+function sgHost()
+    if sgHostModule == null
+        import host
+        sgHostModule = host
+    end
+    return sgHostModule
+end
+$- ---------------------------------------------------------------------------
+   path module
+   --------------------------------------------------------------------------- -$
+function sgPathJoin(sgPathJoin_a, sgPathJoin_b, sgPathJoin_c, sgPathJoin_d, sgPathJoin_e, sgPathJoin_f, sgPathJoin_g, sgPathJoin_h)
+    sgPathJoin_parts = [sgPathJoin_a, sgPathJoin_b, sgPathJoin_c, sgPathJoin_d, sgPathJoin_e, sgPathJoin_f, sgPathJoin_g, sgPathJoin_h]
+    sgPathJoin_result = ""
+    sgPathJoin_i = 0
+    while sgPathJoin_i < 8
+    sgPathJoin_part = sgPathJoin_parts[sgPathJoin_i]
+    if sgPathJoin_part != null
+        sgPathJoin_part = sgText(sgPathJoin_part, "for path.join")
+        if sgPathJoin_part != ""
+            if sgPathJoin_result == ""
+                sgPathJoin_result = sgPathJoin_part
+            else
+                if not sgPathJoin_result.endsWith("/") and not startsWith(sgPathJoin_part, "/")
+                sgPathJoin_result = sgPathJoin_result + "/"
+            end
+            sgPathJoin_result = sgPathJoin_result + sgPathJoin_part
+        end
+    end
+end
+sgPathJoin_i += 1
+end
+return sgPathJoin_result
+end
+function sgPathTrimEnd(sgPathTrimEnd_path)
+    sgPathTrimEnd_result = sgPathTrimEnd_path
+    while len(sgPathTrimEnd_result) > 1 and sgPathTrimEnd_result.endsWith("/")
+    sgPathTrimEnd_result = sgSlice(sgPathTrimEnd_result, 0, len(sgPathTrimEnd_result) - 1)
+end
+return sgPathTrimEnd_result
+end
+function sgPathLastSlash(sgPathLastSlash_path)
+    sgPathLastSlash_chars = sgChars(sgPathLastSlash_path)
+    sgPathLastSlash_i = len(sgPathLastSlash_chars) - 1
+    while sgPathLastSlash_i >= 0
+    if sgPathLastSlash_chars[sgPathLastSlash_i] == "/"
+        return sgPathLastSlash_i
+    end
+    sgPathLastSlash_i -= 1
+end
+return -1
+end
+function sgPathDirname(sgPathDirname_path)
+    sgPathDirname_path = sgText(sgPathDirname_path, "as the path for path.dirname")
+    if sgPathDirname_path == ""
+        return ""
+    end
+    sgPathDirname_trimmed = sgPathTrimEnd(sgPathDirname_path)
+    if sgPathDirname_trimmed == "/"
+        return "/"
+    end
+    sgPathDirname_slash = sgPathLastSlash(sgPathDirname_trimmed)
+    if sgPathDirname_slash < 0
+        return ""
+    end
+    if sgPathDirname_slash == 0
+        return "/"
+    end
+    return sgSlice(sgPathDirname_trimmed, 0, sgPathDirname_slash)
+end
+function sgPathBasename(sgPathBasename_path, sgPathBasename_suffix)
+    sgPathBasename_path = sgText(sgPathBasename_path, "as the path for path.basename")
+    if sgPathBasename_path == ""
+        return ""
+    end
+    sgPathBasename_trimmed = sgPathTrimEnd(sgPathBasename_path)
+    if sgPathBasename_trimmed == "/"
+        return ""
+    end
+    sgPathBasename_slash = sgPathLastSlash(sgPathBasename_trimmed)
+    sgPathBasename_name = sgSlice(sgPathBasename_trimmed, sgPathBasename_slash + 1, len(sgPathBasename_trimmed))
+    if sgPathBasename_suffix == null
+        return sgPathBasename_name
+    end
+    sgPathBasename_suffix = sgText(sgPathBasename_suffix, "as the suffix for path.basename")
+    if sgPathBasename_suffix != "" and sgPathBasename_name.endsWith(sgPathBasename_suffix)
+        return sgSlice(sgPathBasename_name, 0, len(sgPathBasename_name) - len(sgPathBasename_suffix))
+    end
+    return sgPathBasename_name
+end
+function sgPathExtname(sgPathExtname_path)
+    sgPathExtname_base = sgPathBasename(sgPathExtname_path, null)
+    sgPathExtname_i = len(sgChars(sgPathExtname_base)) - 1
+    while sgPathExtname_i > 0
+    if sgChars(sgPathExtname_base)[sgPathExtname_i] == "."
+        return "." + sgSlice(sgPathExtname_base, sgPathExtname_i + 1, len(sgPathExtname_base))
+    end
+    sgPathExtname_i -= 1
+end
+return ""
+end
+function sgPathModule()
+    return {__arities: {join: 8, basename: 2}, join: sgPathJoin, dirname: sgPathDirname, basename: sgPathBasename, extname: sgPathExtname}
+end
+$- ---------------------------------------------------------------------------
+   regex module: a small backtracking engine for literals, '.', character
+   classes, anchors, alternation, groups, captures and quantifiers. Flags are
+   'i' (case-insensitive), 'm' (multiline anchors) and 'g' (accepted; matching
+   is always global). Lookaround and backreferences are not supported.
+   --------------------------------------------------------------------------- -$
+function rxState(rxState_pattern)
+    return {chars: sgChars(rxState_pattern), pos: 0, groups: 0, error: ""}
+end
+function rxDigit(rxDigit_char)
+    if rxDigit_char == null
+        return false
+    end
+    rxDigit_code = charCode(rxDigit_char)
+    return rxDigit_code >= 48 and rxDigit_code <= 57
+end
+function rxInt(rxInt_text, rxInt_fallback)
+    rxInt_chars = sgChars(rxInt_text)
+    if len(rxInt_chars) == 0
+        return rxInt_fallback
+    end
+    rxInt_i = 0
+    while rxInt_i < len(rxInt_chars)
+    if not rxDigit(rxInt_chars[rxInt_i])
+        return rxInt_fallback
+    end
+    rxInt_i += 1
+end
+return parseInt(rxInt_text, 10)
+end
+function rxFail(rxFail_state, rxFail_message)
+    rxFail_state.error = rxFail_message
+    return null
+end
+function rxPeek(rxPeek_state)
+    if rxPeek_state.pos >= len(rxPeek_state.chars)
+        return null
+    end
+    return rxPeek_state.chars[rxPeek_state.pos]
+end
+function rxNext(rxNext_state)
+    rxNext_char = rxPeek(rxNext_state)
+    if rxNext_char != null
+        rxNext_state.pos += 1
+    end
+    return rxNext_char
+end
+$- Parse {n}, {n,} or {n,m}; an invalid brace group stays a literal '{'. -$
+function rxBraced(rxBraced_state)
+    rxBraced_start = rxBraced_state.pos
+    rxBraced_state.pos += 1
+    rxBraced_minText = ""
+    while rxDigit(rxPeek(rxBraced_state))
+    rxBraced_minText += rxNext(rxBraced_state)
+end
+if rxBraced_minText == ""
+    rxBraced_state.pos = rxBraced_start
+    return null
+end
+rxBraced_min = rxInt(rxBraced_minText, -1)
+rxBraced_max = rxBraced_min
+rxBraced_hasComma = false
+if rxPeek(rxBraced_state) == ","
+    rxBraced_hasComma = true
+    rxBraced_state.pos += 1
+    rxBraced_maxText = ""
+    while rxDigit(rxPeek(rxBraced_state))
+    rxBraced_maxText += rxNext(rxBraced_state)
+end
+if rxBraced_maxText == ""
+    rxBraced_max = -1
+else
+    rxBraced_max = rxInt(rxBraced_maxText, -1)
+end
+end
+if rxPeek(rxBraced_state) != "\}" or rxBraced_min > 1000 or (rxBraced_max >= 0 and rxBraced_max > 1000) or (rxBraced_max >= 0 and rxBraced_min > rxBraced_max)
+    rxBraced_state.pos = rxBraced_start
+    return null
+end
+rxBraced_state.pos += 1
+return {min: rxBraced_min, max: rxBraced_max, greedy: true}
+end
+function rxQuant(rxQuant_state)
+    rxQuant_char = rxPeek(rxQuant_state)
+    if rxQuant_char == "*"
+        rxQuant_state.pos += 1
+        rxQuant_quant = {min: 0, max: -1, greedy: true}
+    else if rxQuant_char == "+"
+        rxQuant_state.pos += 1
+        rxQuant_quant = {min: 1, max: -1, greedy: true}
+    else if rxQuant_char == "?"
+        rxQuant_state.pos += 1
+        rxQuant_quant = {min: 0, max: 1, greedy: true}
+    else if rxQuant_char == "\{"
+        rxQuant_quant = rxBraced(rxQuant_state)
+    else
+        return null
+    end
+    if rxQuant_quant == null
+        return null
+    end
+    if rxPeek(rxQuant_state) == "?"
+        rxQuant_state.pos += 1
+        rxQuant_quant.greedy = false
+    end
+    return rxQuant_quant
+end
+function rxEscape(rxEscape_char)
+    if rxEscape_char == "d" or rxEscape_char == "D" or rxEscape_char == "w" or rxEscape_char == "W" or rxEscape_char == "s" or rxEscape_char == "S"
+        return {kind: "shorthand", name: rxEscape_char}
+    end
+    if rxEscape_char == "n"
+        return {kind: "literal", value: "\n"}
+    end
+    if rxEscape_char == "r"
+        return {kind: "literal", value: "\n"}
+    end
+    if rxEscape_char == "t"
+        return {kind: "literal", value: "\t"}
+    end
+    return {kind: "literal", value: rxEscape_char}
+end
+function rxClass(rxClass_state)
+    rxClass_negate = false
+    if rxPeek(rxClass_state) == "^"
+        rxClass_negate = true
+        rxClass_state.pos += 1
+    end
+    rxClass_items = []
+    rxClass_first = true
+    while true
+    rxClass_char = rxPeek(rxClass_state)
+    if rxClass_char == null
+        return rxFail(rxClass_state, "Unterminated character class in regex")
+    end
+    if rxClass_char == "]" and not rxClass_first
+        rxClass_state.pos += 1
+        if len(rxClass_items) == 0
+            return rxFail(rxClass_state, "Empty character class in regex")
+        end
+        return {kind: "class", negate: rxClass_negate, items: rxClass_items}
+    end
+    rxClass_first = false
+    if rxClass_char == "\\"
+        rxClass_state.pos += 1
+        rxClass_escaped = rxNext(rxClass_state)
+        if rxClass_escaped == null
+            return rxFail(rxClass_state, "Unterminated escape in regex")
+        end
+        rxClass_atom = rxEscape(rxClass_escaped)
+        if rxClass_atom.kind == "shorthand"
+            rxClass_items.add(rxClass_atom)
+        else
+            rxClass_items.add({kind: "char", value: rxClass_atom.value})
+        end
+        continue
+    end
+    rxClass_state.pos += 1
+    if rxPeek(rxClass_state) == "-" and rxClass_state.pos + 1 < len(rxClass_state.chars) and rxClass_state.chars[rxClass_state.pos + 1] != "]"
+        rxClass_state.pos += 1
+        rxClass_to = rxNext(rxClass_state)
+        if charCode(rxClass_to) < charCode(rxClass_char)
+            return rxFail(rxClass_state, "Backwards character range in regex")
+        end
+        rxClass_items.add({kind: "range", from: rxClass_char, to: rxClass_to})
+    else
+        rxClass_items.add({kind: "char", value: rxClass_char})
+    end
+end
+end
+function rxAtom(rxAtom_state)
+    rxAtom_char = rxNext(rxAtom_state)
+    if rxAtom_char == "("
+        rxAtom_state.groups += 1
+        rxAtom_index = rxAtom_state.groups
+        rxAtom_branches = rxAlternation(rxAtom_state)
+        if rxAtom_state.error != ""
+            return null
+        end
+        if rxAtom_branches.kind == "alternate"
+            rxAtom_branches = rxAtom_branches.branches
+        else
+            rxAtom_branches = [rxAtom_branches]
+        end
+        if rxPeek(rxAtom_state) != ")"
+            return rxFail(rxAtom_state, "Unclosed '(' in regex")
+        end
+        rxAtom_state.pos += 1
+        return {kind: "group", index: rxAtom_index, branches: rxAtom_branches}
+    end
+    if rxAtom_char == "["
+        return rxClass(rxAtom_state)
+    end
+    if rxAtom_char == "."
+        return {kind: "any"}
+    end
+    if rxAtom_char == "^"
+        return {kind: "start"}
+    end
+    if rxAtom_char == "$"
+        return {kind: "end"}
+    end
+    if rxAtom_char == "\\"
+        rxAtom_escaped = rxNext(rxAtom_state)
+        if rxAtom_escaped == null
+            return rxFail(rxAtom_state, "Unterminated escape in regex")
+        end
+        return rxEscape(rxAtom_escaped)
+    end
+    if rxAtom_char == "*" or rxAtom_char == "+" or rxAtom_char == "?"
+        return rxFail(rxAtom_state, "Quantifier has nothing to repeat in regex")
+    end
+    if rxAtom_char == null
+        return {kind: "empty"}
+    end
+    return {kind: "literal", value: rxAtom_char}
+end
+function rxSequence(rxSequence_state)
+    rxSequence_nodes = []
+    while true
+    rxSequence_char = rxPeek(rxSequence_state)
+    if rxSequence_char == null or rxSequence_char == ")" or rxSequence_char == "|"
+        break
+    end
+    rxSequence_atom = rxAtom(rxSequence_state)
+    if rxSequence_state.error != ""
+        return null
+    end
+    rxSequence_quant = rxQuant(rxSequence_state)
+    if rxSequence_state.error != ""
+        return null
+    end
+    if rxSequence_quant != null
+        rxSequence_atom = {kind: "repeat", node: rxSequence_atom, min: rxSequence_quant.min, max: rxSequence_quant.max, greedy: rxSequence_quant.greedy}
+    end
+    rxSequence_nodes.add(rxSequence_atom)
+end
+if len(rxSequence_nodes) == 0
+    return {kind: "empty"}
+end
+if len(rxSequence_nodes) == 1
+    return rxSequence_nodes[0]
+end
+return {kind: "sequence", nodes: rxSequence_nodes}
+end
+function rxAlternation(rxAlternation_state)
+    rxAlternation_branches = [rxSequence(rxAlternation_state)]
+    if rxAlternation_state.error != ""
+        return null
+    end
+    while rxPeek(rxAlternation_state) == "|"
+    rxAlternation_state.pos += 1
+    rxAlternation_branches.add(rxSequence(rxAlternation_state))
+    if rxAlternation_state.error != ""
+        return null
+    end
+end
+if len(rxAlternation_branches) == 1
+    return rxAlternation_branches[0]
+end
+return {kind: "alternate", branches: rxAlternation_branches}
+end
+function rxCompiler(rxCompiler_ast)
+    rxCompiler_state = rxState(sgText(rxCompiler_ast, "as the pattern for regex"))
+    if len(rxCompiler_state.chars) > 2048
+        assert(false, "regex pattern is too long")
+    end
+    rxCompiler_tree = rxAlternation(rxCompiler_state)
+    if rxCompiler_state.error != ""
+        assert(false, rxCompiler_state.error)
+    end
+    if rxCompiler_state.pos < len(rxCompiler_state.chars)
+        assert(false, "Unmatched ')' in regex")
+    end
+    return {tree: rxCompiler_tree, groups: rxCompiler_state.groups}
+end
+$- Compile the AST to a flat instruction list with capture slots. -$
+function rxEmit(rxEmit_program, rxEmit_inst)
+    rxEmit_program.insts.add(rxEmit_inst)
+end
+function rxPatch(rxPatch_program, rxPatch_index, rxPatch_field, rxPatch_target)
+    rxPatch_program.insts[rxPatch_index].set(rxPatch_field, rxPatch_target)
+end
+function rxCompile(rxCompile_program, rxCompile_node)
+    rxCompile_kind = rxCompile_node.kind
+    if rxCompile_kind == "empty"
+        return null
+    end
+    if rxCompile_kind == "literal"
+        rxEmit(rxCompile_program, {op: "char", value: rxCompile_node.value})
+        return null
+    end
+    if rxCompile_kind == "any"
+        rxEmit(rxCompile_program, {op: "any"})
+        return null
+    end
+    if rxCompile_kind == "start"
+        rxEmit(rxCompile_program, {op: "start"})
+        return null
+    end
+    if rxCompile_kind == "end"
+        rxEmit(rxCompile_program, {op: "end"})
+        return null
+    end
+    if rxCompile_kind == "shorthand"
+        rxEmit(rxCompile_program, {op: "shorthand", name: rxCompile_node.name})
+        return null
+    end
+    if rxCompile_kind == "class"
+        rxEmit(rxCompile_program, {op: "class", negate: rxCompile_node.negate, items: rxCompile_node.items})
+        return null
+    end
+    if rxCompile_kind == "sequence"
+        for rxCompile_child in rxCompile_node.nodes
+            rxCompile(rxCompile_program, rxCompile_child)
+        end
+        return null
+    end
+    if rxCompile_kind == "group"
+        rxCompile_slot = rxCompile_node.index * 2
+        if rxCompile_slot + 2 > rxCompile_program.slots
+            rxCompile_program.slots = rxCompile_slot + 2
+        end
+        rxEmit(rxCompile_program, {op: "save", slot: rxCompile_slot})
+        rxCompile(rxCompile_program, {kind: "alternate", branches: rxCompile_node.branches})
+        rxEmit(rxCompile_program, {op: "save", slot: rxCompile_slot + 1})
+        return null
+    end
+    if rxCompile_kind == "alternate"
+        rxCompile_jumps = []
+        rxCompile_i = 0
+        while rxCompile_i < len(rxCompile_node.branches) - 1
+        rxCompile_split = len(rxCompile_program.insts)
+        rxEmit(rxCompile_program, {op: "split", first: rxCompile_split + 1, second: -1})
+        rxCompile(rxCompile_program, rxCompile_node.branches[rxCompile_i])
+        rxCompile_jumps.add(len(rxCompile_program.insts))
+        rxEmit(rxCompile_program, {op: "jump", target: -1})
+        rxPatch(rxCompile_program, rxCompile_split, "second", len(rxCompile_program.insts))
+        rxCompile_i += 1
+    end
+    rxCompile(rxCompile_program, rxCompile_node.branches[len(rxCompile_node.branches) - 1])
+    rxCompile_end = len(rxCompile_program.insts)
+    for rxCompile_jump in rxCompile_jumps
+        rxPatch(rxCompile_program, rxCompile_jump, "target", rxCompile_end)
+    end
+    return null
+end
+if rxCompile_kind == "repeat"
+    rxCompile_i = 0
+    while rxCompile_i < rxCompile_node.min
+    rxCompile(rxCompile_program, rxCompile_node.node)
+    rxCompile_i += 1
+end
+if rxCompile_node.max >= 0
+    rxCompile_patches = []
+    while rxCompile_i < rxCompile_node.max
+    rxCompile_split = len(rxCompile_program.insts)
+    if rxCompile_node.greedy
+        rxEmit(rxCompile_program, {op: "split", first: rxCompile_split + 1, second: -1})
+        rxCompile_patches.add({index: rxCompile_split, field: "second"})
+    else
+        rxEmit(rxCompile_program, {op: "split", first: -1, second: rxCompile_split + 1})
+        rxCompile_patches.add({index: rxCompile_split, field: "first"})
+    end
+    rxCompile(rxCompile_program, rxCompile_node.node)
+    rxCompile_i += 1
+end
+for rxCompile_patch in rxCompile_patches
+    rxPatch(rxCompile_program, rxCompile_patch.index, rxCompile_patch.field, len(rxCompile_program.insts))
+end
+else
+    rxCompile_split = len(rxCompile_program.insts)
+    if rxCompile_node.greedy
+        rxEmit(rxCompile_program, {op: "split", first: rxCompile_split + 1, second: -1})
+    else
+        rxEmit(rxCompile_program, {op: "split", first: -1, second: rxCompile_split + 1})
+    end
+    rxCompile(rxCompile_program, rxCompile_node.node)
+    rxEmit(rxCompile_program, {op: "jump", target: rxCompile_split})
+    rxCompile_field = "second"
+    if not rxCompile_node.greedy
+        rxCompile_field = "first"
+    end
+    rxPatch(rxCompile_program, rxCompile_split, rxCompile_field, len(rxCompile_program.insts))
+end
+return null
+end
+assert(false, "Unknown regex node '" + rxCompile_kind + "'")
+end
+function rxProgram(rxProgram_pattern)
+    rxProgram_parsed = rxCompiler(rxProgram_pattern)
+    rxProgram_out = {insts: [], slots: 2}
+    rxEmit(rxProgram_out, {op: "save", slot: 0})
+    rxCompile(rxProgram_out, rxProgram_parsed.tree)
+    rxEmit(rxProgram_out, {op: "save", slot: 1})
+    rxEmit(rxProgram_out, {op: "match"})
+    return rxProgram_out
+end
+$- Backtracking matcher over the instruction list. -$
+function rxFlags(rxFlags_value)
+    if rxFlags_value == null
+        return {ignoreCase: false, multiline: false}
+    end
+    rxFlags_text = sgText(rxFlags_value, "as regex flags")
+    rxFlags_out = {ignoreCase: false, multiline: false}
+    rxFlags_chars = sgChars(rxFlags_text)
+    rxFlags_i = 0
+    while rxFlags_i < len(rxFlags_chars)
+    rxFlags_flag = rxFlags_chars[rxFlags_i]
+    if rxFlags_flag == "i"
+        rxFlags_out.ignoreCase = true
+    else if rxFlags_flag == "m"
+        rxFlags_out.multiline = true
+    else if rxFlags_flag != "g"
+        assert(false, "Unknown regex flag '" + rxFlags_flag + "'")
+    end
+    rxFlags_i += 1
+end
+return rxFlags_out
+end
+function rxFold(rxFold_char, rxFold_flags)
+    if rxFold_flags.ignoreCase
+        return lower(rxFold_char)
+    end
+    return rxFold_char
+end
+function rxCharEq(rxCharEq_expected, rxCharEq_actual, rxCharEq_flags)
+    return rxFold(rxCharEq_expected, rxCharEq_flags) == rxFold(rxCharEq_actual, rxCharEq_flags)
+end
+function rxShortMatch(rxShortMatch_name, rxShortMatch_char)
+    if rxShortMatch_char == ""
+        return false
+    end
+    rxShortMatch_code = charCode(rxShortMatch_char)
+    rxShortMatch_digit = rxShortMatch_code >= 48 and rxShortMatch_code <= 57
+    rxShortMatch_word = rxShortMatch_digit or rxShortMatch_char == "_" or (rxShortMatch_code >= 65 and rxShortMatch_code <= 90) or (rxShortMatch_code >= 97 and rxShortMatch_code <= 122)
+    rxShortMatch_space = rxShortMatch_char == " " or rxShortMatch_char == "\t" or rxShortMatch_char == "\n" or rxShortMatch_char == "\n"
+    if rxShortMatch_name == "d" or rxShortMatch_name == "D"
+        if rxShortMatch_name == "D"
+            return not rxShortMatch_digit
+        end
+        return rxShortMatch_digit
+    end
+    if rxShortMatch_name == "w" or rxShortMatch_name == "W"
+        if rxShortMatch_name == "W"
+            return not rxShortMatch_word
+        end
+        return rxShortMatch_word
+    end
+    if rxShortMatch_name == "s" or rxShortMatch_name == "S"
+        if rxShortMatch_name == "S"
+            return not rxShortMatch_space
+        end
+        return rxShortMatch_space
+    end
+    return false
+end
+function rxClassMatch(rxClassMatch_class, rxClassMatch_char, rxClassMatch_flags)
+    rxClassMatch_folded = rxFold(rxClassMatch_char, rxClassMatch_flags)
+    rxClassMatch_found = false
+    rxClassMatch_i = 0
+    while rxClassMatch_i < len(rxClassMatch_class.items)
+    rxClassMatch_item = rxClassMatch_class.items[rxClassMatch_i]
+    if rxClassMatch_item.kind == "char"
+        if rxCharEq(rxClassMatch_item.value, rxClassMatch_char, rxClassMatch_flags)
+            rxClassMatch_found = true
+        end
+    else if rxClassMatch_item.kind == "range"
+        rxClassMatch_lo = charCode(rxFold(rxClassMatch_item.from, rxClassMatch_flags))
+        rxClassMatch_hi = charCode(rxFold(rxClassMatch_item.to, rxClassMatch_flags))
+        if charCode(rxClassMatch_folded) >= rxClassMatch_lo and charCode(rxClassMatch_folded) <= rxClassMatch_hi
+            rxClassMatch_found = true
+        end
+    else if rxShortMatch(rxClassMatch_item.name, rxClassMatch_char)
+        rxClassMatch_found = true
+    end
+    rxClassMatch_i += 1
+end
+if rxClassMatch_class.negate
+    return not rxClassMatch_found
+end
+return rxClassMatch_found
+end
+function rxCopyCaps(rxCopyCaps_caps)
+    return slice(rxCopyCaps_caps, 0, len(rxCopyCaps_caps))
+end
+function rxStep(rxStep_program, rxStep_pc, rxStep_chars, rxStep_pos, rxStep_flags, rxStep_caps)
+    rxStep_inst = rxStep_program.insts[rxStep_pc]
+    rxStep_op = rxStep_inst.op
+    if rxStep_op == "match"
+        return [{done: true, caps: rxStep_caps}]
+    end
+    if rxStep_op == "char"
+        if rxStep_pos < len(rxStep_chars) and rxCharEq(rxStep_inst.value, rxStep_chars[rxStep_pos], rxStep_flags)
+            return [{pc: rxStep_pc + 1, pos: rxStep_pos + 1, caps: rxStep_caps}]
+        end
+        return []
+    end
+    if rxStep_op == "any"
+        if rxStep_pos < len(rxStep_chars) and rxStep_chars[rxStep_pos] != "\n"
+            return [{pc: rxStep_pc + 1, pos: rxStep_pos + 1, caps: rxStep_caps}]
+        end
+        return []
+    end
+    if rxStep_op == "shorthand"
+        if rxStep_pos < len(rxStep_chars) and rxShortMatch(rxStep_inst.name, rxStep_chars[rxStep_pos])
+            return [{pc: rxStep_pc + 1, pos: rxStep_pos + 1, caps: rxStep_caps}]
+        end
+        return []
+    end
+    if rxStep_op == "class"
+        if rxStep_pos < len(rxStep_chars) and rxClassMatch(rxStep_inst, rxStep_chars[rxStep_pos], rxStep_flags)
+            return [{pc: rxStep_pc + 1, pos: rxStep_pos + 1, caps: rxStep_caps}]
+        end
+        return []
+    end
+    if rxStep_op == "start"
+        if rxStep_pos == 0 or (rxStep_flags.multiline and rxStep_pos > 0 and rxStep_chars[rxStep_pos - 1] == "\n")
+            return [{pc: rxStep_pc + 1, pos: rxStep_pos, caps: rxStep_caps}]
+        end
+        return []
+    end
+    if rxStep_op == "end"
+        if rxStep_pos == len(rxStep_chars) or (rxStep_flags.multiline and rxStep_pos < len(rxStep_chars) and rxStep_chars[rxStep_pos] == "\n")
+            return [{pc: rxStep_pc + 1, pos: rxStep_pos, caps: rxStep_caps}]
+        end
+        return []
+    end
+    if rxStep_op == "save"
+        rxStep_caps = rxCopyCaps(rxStep_caps)
+        rxStep_caps[rxStep_inst.slot] = rxStep_pos
+        return [{pc: rxStep_pc + 1, pos: rxStep_pos, caps: rxStep_caps}]
+    end
+    if rxStep_op == "split"
+        return [{pc: rxStep_inst.first, pos: rxStep_pos, caps: rxStep_caps}, {pc: rxStep_inst.second, pos: rxStep_pos, caps: rxStep_caps}]
+    end
+    if rxStep_op == "jump"
+        return [{pc: rxStep_inst.target, pos: rxStep_pos, caps: rxStep_caps}]
+    end
+    assert(false, "Unknown regex instruction '" + rxStep_op + "'")
+end
+function rxStateKey(rxStateKey_frame)
+    rxStateKey_key = toString(rxStateKey_frame.pc) + ":" + toString(rxStateKey_frame.pos)
+    rxStateKey_i = 0
+    while rxStateKey_i < len(rxStateKey_frame.caps)
+    rxStateKey_key += ":"
+    if rxStateKey_frame.caps[rxStateKey_i] != null
+        rxStateKey_key += toString(rxStateKey_frame.caps[rxStateKey_i])
+    end
+    rxStateKey_i += 1
+end
+return rxStateKey_key
+end
+function rxRun(rxRun_program, rxRun_chars, rxRun_start, rxRun_flags, rxRun_budget)
+    rxRun_stack = [{pc: 0, pos: rxRun_start, caps: rxCopyCaps([null])}]
+    while len(rxRun_stack[0].caps) < rxRun_program.slots
+    rxRun_stack[0].caps.add(null)
+end
+rxRun_seen = {}
+while len(rxRun_stack) > 0
+if rxRun_budget.left <= 0
+    assert(false, "regex pattern is too complex to evaluate")
+end
+rxRun_budget.left -= 1
+rxRun_frame = rxRun_stack.pop()
+rxRun_key = rxStateKey(rxRun_frame)
+if rxRun_seen.has(rxRun_key)
+    continue
+end
+rxRun_seen.set(rxRun_key, true)
+rxRun_states = rxStep(rxRun_program, rxRun_frame.pc, rxRun_chars, rxRun_frame.pos, rxRun_flags, rxRun_frame.caps)
+rxRun_j = len(rxRun_states) - 1
+while rxRun_j >= 0
+rxRun_state = rxRun_states[rxRun_j]
+if rxRun_state.get("done", false)
+    return rxRun_state.caps
+end
+rxRun_stack.add(rxRun_state)
+rxRun_j -= 1
+end
+end
+return null
+end
+function rxSliceText(rxSliceText_chars, rxSliceText_start, rxSliceText_end)
+    return join(slice(rxSliceText_chars, rxSliceText_start, rxSliceText_end), "")
+end
+function rxFindAll(rxFindAll_pattern, rxFindAll_text, rxFindAll_flags)
+    rxFindAll_chars = sgChars(rxFindAll_text)
+    if len(rxFindAll_chars) > 100000
+        assert(false, "regex input text is too long")
+    end
+    rxFindAll_program = rxProgram(rxFindAll_pattern)
+    rxFindAll_budget = {left: 1000000}
+    rxFindAll_results = []
+    rxFindAll_pos = 0
+    while rxFindAll_pos <= len(rxFindAll_chars)
+    rxFindAll_caps = rxRun(rxFindAll_program, rxFindAll_chars, rxFindAll_pos, rxFindAll_flags, rxFindAll_budget)
+    if rxFindAll_caps != null
+        rxFindAll_start = rxFindAll_caps[0]
+        rxFindAll_end = rxFindAll_caps[1]
+        if rxFindAll_start == null
+            rxFindAll_start = rxFindAll_pos
+        end
+        if rxFindAll_end == null
+            rxFindAll_end = rxFindAll_pos
+        end
+        if rxFindAll_end < rxFindAll_start
+            rxFindAll_end = rxFindAll_start
+        end
+        rxFindAll_results.add({start: rxFindAll_start, end: rxFindAll_end, caps: rxFindAll_caps})
+        if rxFindAll_end > rxFindAll_start
+            rxFindAll_pos = rxFindAll_end
+        else
+            rxFindAll_pos += 1
+        end
+        if len(rxFindAll_results) >= 10000
+            break
+        end
+    else
+        rxFindAll_pos += 1
+    end
+end
+return rxFindAll_results
+end
+function rxExpand(rxExpand_template, rxExpand_chars, rxExpand_caps)
+    rxExpand_chars_template = sgChars(rxExpand_template)
+    rxExpand_out = ""
+    rxExpand_i = 0
+    while rxExpand_i < len(rxExpand_chars_template)
+    rxExpand_char = rxExpand_chars_template[rxExpand_i]
+    if rxExpand_char == "$" and rxExpand_i + 1 < len(rxExpand_chars_template)
+        rxExpand_next = rxExpand_chars_template[rxExpand_i + 1]
+        if rxExpand_next == "$"
+            rxExpand_out += "$"
+            rxExpand_i += 2
+            continue
+        end
+        if rxDigit(rxExpand_next)
+            rxExpand_group = rxInt(rxExpand_next, 0)
+            rxExpand_from = rxExpand_caps[rxExpand_group * 2]
+            rxExpand_to = rxExpand_caps[rxExpand_group * 2 + 1]
+            if rxExpand_from != null and rxExpand_to != null
+                rxExpand_out += rxSliceText(rxExpand_chars, rxExpand_from, rxExpand_to)
+            end
+            rxExpand_i += 2
+            continue
+        end
+    end
+    rxExpand_out += rxExpand_char
+    rxExpand_i += 1
+end
+return rxExpand_out
+end
+function sgRegexTest(sgRegexTest_pattern, sgRegexTest_text, sgRegexTest_flags)
+    sgRegexTest_flags = rxFlags(sgRegexTest_flags)
+    return len(rxFindAll(sgRegexTest_pattern, sgText(sgRegexTest_text, "as the text for regex"), sgRegexTest_flags)) > 0
+end
+function sgRegexMatch(sgRegexMatch_pattern, sgRegexMatch_text, sgRegexMatch_flags)
+    sgRegexMatch_flags = rxFlags(sgRegexMatch_flags)
+    sgRegexMatch_text = sgText(sgRegexMatch_text, "as the text for regex")
+    sgRegexMatch_chars = sgChars(sgRegexMatch_text)
+    sgRegexMatch_out = []
+    for sgRegexMatch_found in rxFindAll(sgRegexMatch_pattern, sgRegexMatch_text, sgRegexMatch_flags)
+        sgRegexMatch_out.add(rxSliceText(sgRegexMatch_chars, sgRegexMatch_found.start, sgRegexMatch_found.end))
+    end
+    return sgRegexMatch_out
+end
+function sgRegexReplace(sgRegexReplace_pattern, sgRegexReplace_text, sgRegexReplace_replacement, sgRegexReplace_flags)
+    sgRegexReplace_flags = rxFlags(sgRegexReplace_flags)
+    sgRegexReplace_text = sgText(sgRegexReplace_text, "as the text for regex")
+    sgRegexReplace_replacement = sgText(sgRegexReplace_replacement, "as the replacement for regex.replace")
+    sgRegexReplace_chars = sgChars(sgRegexReplace_text)
+    sgRegexReplace_out = ""
+    sgRegexReplace_cursor = 0
+    for sgRegexReplace_found in rxFindAll(sgRegexReplace_pattern, sgRegexReplace_text, sgRegexReplace_flags)
+        sgRegexReplace_out += rxSliceText(sgRegexReplace_chars, sgRegexReplace_cursor, sgRegexReplace_found.start)
+        sgRegexReplace_out += rxExpand(sgRegexReplace_replacement, sgRegexReplace_chars, sgRegexReplace_found.caps)
+        sgRegexReplace_cursor = sgRegexReplace_found.end
+    end
+    sgRegexReplace_out += rxSliceText(sgRegexReplace_chars, sgRegexReplace_cursor, len(sgRegexReplace_chars))
+    return sgRegexReplace_out
+end
+function sgRegexModule()
+    return {__arities: {test: 3, match: 3, replace: 4}, test: sgRegexTest, match: sgRegexMatch, replace: sgRegexReplace}
+end
+$- ---------------------------------------------------------------------------
+   time module
+   --------------------------------------------------------------------------- -$
+function sgTimeNow()
+    return clock()
+end
+function sgTimeSleep(sgTimeSleep_seconds)
+    if type(sgTimeSleep_seconds) != "number" or isNaN(sgTimeSleep_seconds)
+        assert(false, "time.sleep expects a finite, non-negative number of seconds")
+    end
+    if sgTimeSleep_seconds < 0
+        assert(false, "time.sleep expects a finite, non-negative number of seconds")
+    end
+    sleep(sgTimeSleep_seconds)
+    return null
+end
+function sgTimeParts(sgTimeParts_seconds)
+    sgTimeParts_days = floor(sgTimeParts_seconds / 86400)
+    sgTimeParts_remainder = floor(sgTimeParts_seconds - sgTimeParts_days * 86400)
+    if sgTimeParts_remainder < 0
+        sgTimeParts_remainder += 86400
+        sgTimeParts_days -= 1
+    end
+    sgTimeParts_hour = floor(sgTimeParts_remainder / 3600)
+    sgTimeParts_minute = floor((sgTimeParts_remainder - sgTimeParts_hour * 3600) / 60)
+    sgTimeParts_second = floor(sgTimeParts_remainder - sgTimeParts_hour * 3600 - sgTimeParts_minute * 60)
+    sgTimeParts_z = sgTimeParts_days + 719468
+    sgTimeParts_era = floor(sgTimeParts_z / 146097)
+    sgTimeParts_doe = sgTimeParts_z - sgTimeParts_era * 146097
+    sgTimeParts_yoe = floor((sgTimeParts_doe - floor(sgTimeParts_doe / 1460) + floor(sgTimeParts_doe / 36524) - floor(sgTimeParts_doe / 146096)) / 365)
+    sgTimeParts_year = sgTimeParts_yoe + sgTimeParts_era * 400
+    sgTimeParts_doy = sgTimeParts_doe - (365 * sgTimeParts_yoe + floor(sgTimeParts_yoe / 4) - floor(sgTimeParts_yoe / 100))
+    sgTimeParts_mp = floor((5 * sgTimeParts_doy + 2) / 153)
+    sgTimeParts_day = sgTimeParts_doy - floor((153 * sgTimeParts_mp + 2) / 5) + 1
+    sgTimeParts_month = sgTimeParts_mp + 3
+    if sgTimeParts_month > 12
+        sgTimeParts_month -= 12
+    end
+    if sgTimeParts_month <= 2
+        sgTimeParts_year += 1
+    end
+    sgTimeParts_weekday = (sgTimeParts_days + 4) % 7
+    if sgTimeParts_weekday < 0
+        sgTimeParts_weekday += 7
+    end
+    return {year: sgTimeParts_year, month: sgTimeParts_month, day: sgTimeParts_day, hour: sgTimeParts_hour, minute: sgTimeParts_minute, second: sgTimeParts_second, weekday: sgTimeParts_weekday, doy: sgTimeParts_doy, seconds: sgTimeParts_seconds}
+end
+function sgTimePad(sgTimePad_number, sgTimePad_width)
+    sgTimePad_text = toString(sgTimePad_number)
+    while len(sgTimePad_text) < sgTimePad_width
+    sgTimePad_text = "0" + sgTimePad_text
+end
+return sgTimePad_text
+end
+function sgTimeFormat(sgTimeFormat_pattern, sgTimeFormat_timestamp)
+    sgTimeFormat_pattern = sgText(sgTimeFormat_pattern, "as the format for time.format")
+    if sgTimeFormat_timestamp == null
+        sgTimeFormat_timestamp = clock()
+    end
+    if type(sgTimeFormat_timestamp) != "number" or isNaN(sgTimeFormat_timestamp)
+        assert(false, "time.format expects a finite timestamp")
+    end
+    sgTimeFormat_parts = sgTimeParts(sgTimeFormat_timestamp)
+    sgTimeFormat_monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    sgTimeFormat_monthLong = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+    sgTimeFormat_dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+    sgTimeFormat_dayLong = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+    sgTimeFormat_chars = sgChars(sgTimeFormat_pattern)
+    sgTimeFormat_out = ""
+    sgTimeFormat_i = 0
+    while sgTimeFormat_i < len(sgTimeFormat_chars)
+    sgTimeFormat_char = sgTimeFormat_chars[sgTimeFormat_i]
+    if sgTimeFormat_char != "%"
+        sgTimeFormat_out += sgTimeFormat_char
+        sgTimeFormat_i += 1
+        continue
+    end
+    sgTimeFormat_i += 1
+    if sgTimeFormat_i >= len(sgTimeFormat_chars)
+        assert(false, "time.format has an invalid format string")
+    end
+    sgTimeFormat_verb = sgTimeFormat_chars[sgTimeFormat_i]
+    sgTimeFormat_i += 1
+    if sgTimeFormat_verb == "%"
+        sgTimeFormat_out += "%"
+    else if sgTimeFormat_verb == "Y"
+        sgTimeFormat_out += sgTimePad(sgTimeFormat_parts.year, 4)
+    else if sgTimeFormat_verb == "m"
+        sgTimeFormat_out += sgTimePad(sgTimeFormat_parts.month, 2)
+    else if sgTimeFormat_verb == "d"
+        sgTimeFormat_out += sgTimePad(sgTimeFormat_parts.day, 2)
+    else if sgTimeFormat_verb == "H"
+        sgTimeFormat_out += sgTimePad(sgTimeFormat_parts.hour, 2)
+    else if sgTimeFormat_verb == "M"
+        sgTimeFormat_out += sgTimePad(sgTimeFormat_parts.minute, 2)
+    else if sgTimeFormat_verb == "S"
+        sgTimeFormat_out += sgTimePad(sgTimeFormat_parts.second, 2)
+    else if sgTimeFormat_verb == "F"
+        sgTimeFormat_out += sgTimePad(sgTimeFormat_parts.year, 4) + "-" + sgTimePad(sgTimeFormat_parts.month, 2) + "-" + sgTimePad(sgTimeFormat_parts.day, 2)
+    else if sgTimeFormat_verb == "T"
+        sgTimeFormat_out += sgTimePad(sgTimeFormat_parts.hour, 2) + ":" + sgTimePad(sgTimeFormat_parts.minute, 2) + ":" + sgTimePad(sgTimeFormat_parts.second, 2)
+    else if sgTimeFormat_verb == "s"
+        sgTimeFormat_out += toString(floor(sgTimeFormat_parts.seconds))
+    else if sgTimeFormat_verb == "j"
+        sgTimeFormat_out += sgTimePad(sgTimeFormat_parts.doy + 1, 3)
+    else if sgTimeFormat_verb == "a"
+        sgTimeFormat_out += sgTimeFormat_dayNames[sgTimeFormat_parts.weekday]
+    else if sgTimeFormat_verb == "A"
+        sgTimeFormat_out += sgTimeFormat_dayLong[sgTimeFormat_parts.weekday]
+    else if sgTimeFormat_verb == "b"
+        sgTimeFormat_out += sgTimeFormat_monthNames[sgTimeFormat_parts.month - 1]
+    else if sgTimeFormat_verb == "B"
+        sgTimeFormat_out += sgTimeFormat_monthLong[sgTimeFormat_parts.month - 1]
+    else if sgTimeFormat_verb == "z"
+        sgTimeFormat_out += "+0000"
+    else if sgTimeFormat_verb == "Z"
+        sgTimeFormat_out += "UTC"
+    else
+        assert(false, "time.format has an invalid format string")
+    end
+end
+return sgTimeFormat_out
+end
+function sgTimeModule()
+    return {__arities: {format: 2}, now: sgTimeNow, format: sgTimeFormat, sleep: sgTimeSleep}
+end
+$- ---------------------------------------------------------------------------
+   process module
+   --------------------------------------------------------------------------- -$
+function sgProcessArgs()
+    return args()
+end
+function sgProcessEnv(sgProcessEnv_name, sgProcessEnv_fallback)
+    if sgProcessEnv_name == null
+        return sgHost().envAll()
+    end
+    sgProcessEnv_name = sgText(sgProcessEnv_name, "as the variable name for process.env")
+    return sgHost().env(sgProcessEnv_name, sgProcessEnv_fallback)
+end
+function sgProcessExit(sgProcessExit_code)
+    if sgProcessExit_code == null
+        sgProcessExit_code = 0
+    end
+    sgProcessExit_code = sgWhole(sgProcessExit_code, "as the exit code for process.exit")
+    return sgHost().exit(sgProcessExit_code)
+end
+function sgProcessSpawn(sgProcessSpawn_command, sgProcessSpawn_a, sgProcessSpawn_b, sgProcessSpawn_c, sgProcessSpawn_d, sgProcessSpawn_e, sgProcessSpawn_f, sgProcessSpawn_g)
+    sgProcessSpawn_command = sgText(sgProcessSpawn_command, "as the command for process.spawn")
+    if sgProcessSpawn_a != null and type(sgProcessSpawn_a) == "array"
+        sgProcessSpawn_arguments = slice(sgProcessSpawn_a, 0, len(sgProcessSpawn_a))
+    else
+        sgProcessSpawn_direct = [sgProcessSpawn_a, sgProcessSpawn_b, sgProcessSpawn_c, sgProcessSpawn_d, sgProcessSpawn_e, sgProcessSpawn_f, sgProcessSpawn_g]
+        sgProcessSpawn_arguments = []
+        sgProcessSpawn_i = 0
+        while sgProcessSpawn_i < len(sgProcessSpawn_direct)
+        if sgProcessSpawn_direct[sgProcessSpawn_i] != null
+            sgProcessSpawn_arguments.add(sgProcessSpawn_direct[sgProcessSpawn_i])
+        end
+        sgProcessSpawn_i += 1
+    end
+end
+sgProcessSpawn_i = 0
+while sgProcessSpawn_i < len(sgProcessSpawn_arguments)
+sgProcessSpawn_arguments[sgProcessSpawn_i] = sgText(sgProcessSpawn_arguments[sgProcessSpawn_i], "as an argument for process.spawn")
+sgProcessSpawn_i += 1
+end
+return sgHost().spawn(sgProcessSpawn_command, sgProcessSpawn_arguments)
+end
+function sgProcessModule()
+    return {__arities: {env: 2, spawn: 8}, args: sgProcessArgs, env: sgProcessEnv, exit: sgProcessExit, spawn: sgProcessSpawn}
+end
+$- ---------------------------------------------------------------------------
+   net module
+   --------------------------------------------------------------------------- -$
+function sgNetHttpGet(sgNetHttpGet_url, sgNetHttpGet_headers)
+    sgNetHttpGet_url = sgText(sgNetHttpGet_url, "as the URL for net.httpGet")
+    if sgNetHttpGet_headers == null
+        sgNetHttpGet_headers = {}
+    end
+    return sgHost().httpGet(sgNetHttpGet_url, sgNetHttpGet_headers)
+end
+function sgNetHttpPost(sgNetHttpPost_url, sgNetHttpPost_body, sgNetHttpPost_headers)
+    sgNetHttpPost_url = sgText(sgNetHttpPost_url, "as the URL for net.httpPost")
+    sgNetHttpPost_body = sgText(sgNetHttpPost_body, "as the body for net.httpPost")
+    if sgNetHttpPost_headers == null
+        sgNetHttpPost_headers = {}
+    end
+    return sgHost().httpPost(sgNetHttpPost_url, sgNetHttpPost_body, sgNetHttpPost_headers)
+end
+function sgNetModule()
+    return {__arities: {httpGet: 2, httpPost: 3}, httpGet: sgNetHttpGet, httpPost: sgNetHttpPost}
+end
+$- ---------------------------------------------------------------------------
+   crypto module: pure SHA-256 and pseudo-random helpers
+   --------------------------------------------------------------------------- -$
+function sgU32(sgU32_value)
+    return ((floor(sgU32_value) % 4294967296) + 4294967296) % 4294967296
+end
+function sgShr32(sgShr32_value, sgShr32_bits)
+    return floor(sgU32(sgShr32_value) / pow(2, sgShr32_bits))
+end
+function sgRor32(sgRor32_value, sgRor32_bits)
+    sgRor32_low = sgU32(sgU32(sgRor32_value) % pow(2, sgRor32_bits))
+    return sgU32(sgShr32(sgRor32_value, sgRor32_bits) + sgRor32_low * pow(2, 32 - sgRor32_bits))
+end
+function sgNot32(sgNot32_value)
+    return sgU32(sgNot32_value ^ 4294967295)
+end
+function sgAdd32(sgAdd32_left, sgAdd32_right)
+    return sgU32(sgAdd32_left + sgAdd32_right)
+end
+function sgHexByte(sgHexByte_byte)
+    sgHexByte_digits = "0123456789abcdef"
+    return sgHexByte_digits[floor(sgHexByte_byte / 16) % 16] + sgHexByte_digits[sgHexByte_byte % 16]
+end
+function sgHex32(sgHex32_value)
+    sgHex32_out = ""
+    sgHex32_i = 3
+    while sgHex32_i >= 0
+    sgHex32_out += sgHexByte(floor(sgU32(sgHex32_value) / pow(256, sgHex32_i)) % 256)
+    sgHex32_i -= 1
+end
+return sgHex32_out
+end
+function sgUtf8Bytes(sgUtf8Bytes_text)
+    sgUtf8Bytes_out = []
+    sgUtf8Bytes_chars = sgChars(sgUtf8Bytes_text)
+    sgUtf8Bytes_i = 0
+    while sgUtf8Bytes_i < len(sgUtf8Bytes_chars)
+    sgUtf8Bytes_code = charCode(sgUtf8Bytes_chars[sgUtf8Bytes_i])
+    if sgUtf8Bytes_code <= 127
+        sgUtf8Bytes_out.add(sgUtf8Bytes_code)
+    else if sgUtf8Bytes_code <= 2047
+        sgUtf8Bytes_out.add(192 + floor(sgUtf8Bytes_code / 64))
+        sgUtf8Bytes_out.add(128 + sgUtf8Bytes_code % 64)
+    else if sgUtf8Bytes_code <= 65535
+        sgUtf8Bytes_out.add(224 + floor(sgUtf8Bytes_code / 4096))
+        sgUtf8Bytes_out.add(128 + floor(sgUtf8Bytes_code / 64) % 64)
+        sgUtf8Bytes_out.add(128 + sgUtf8Bytes_code % 64)
+    else
+        sgUtf8Bytes_out.add(240 + floor(sgUtf8Bytes_code / 262144))
+        sgUtf8Bytes_out.add(128 + floor(sgUtf8Bytes_code / 4096) % 64)
+        sgUtf8Bytes_out.add(128 + floor(sgUtf8Bytes_code / 64) % 64)
+        sgUtf8Bytes_out.add(128 + sgUtf8Bytes_code % 64)
+    end
+    sgUtf8Bytes_i += 1
+end
+return sgUtf8Bytes_out
+end
+function sgSha256(sgSha256_input)
+    if type(sgSha256_input) == "array"
+        sgSha256_bytes = []
+        sgSha256_i = 0
+        while sgSha256_i < len(sgSha256_input)
+        sgSha256_byte = sgSha256_input[sgSha256_i]
+        if type(sgSha256_byte) != "number" or isNaN(sgSha256_byte) or floor(sgSha256_byte) != sgSha256_byte or sgSha256_byte < 0 or sgSha256_byte > 255
+            assert(false, "crypto.sha256 byte " + toString(sgSha256_i + 1) + " must be a whole number in 0..=255")
+        end
+        sgSha256_bytes.add(floor(sgSha256_byte))
+        sgSha256_i += 1
+    end
+else
+    sgSha256_bytes = sgUtf8Bytes(sgText(sgSha256_input, "for crypto.sha256"))
+end
+sgSha256_bitLength = len(sgSha256_bytes) * 8
+sgSha256_bytes.add(128)
+while len(sgSha256_bytes) % 64 != 56
+sgSha256_bytes.add(0)
+end
+sgSha256_bytes.add(0)
+sgSha256_bytes.add(0)
+sgSha256_bytes.add(0)
+sgSha256_bytes.add(0)
+sgSha256_bytes.add(floor(sgSha256_bitLength / 16777216) % 256)
+sgSha256_bytes.add(floor(sgSha256_bitLength / 65536) % 256)
+sgSha256_bytes.add(floor(sgSha256_bitLength / 256) % 256)
+sgSha256_bytes.add(sgSha256_bitLength % 256)
+sgSha256_h = [1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225]
+sgSha256_k = [1116352408, 1899447441, 3049323471, 3921009573, 961987163, 1508970993, 2453635748, 2870763221, 3624381080, 310598401, 607225278, 1426881987, 1925078388, 2162078206, 2614888103, 3248222580, 3835390401, 4022224774, 264347078, 604807628, 770255983, 1249150122, 1555081692, 1996064986, 2554220882, 2821834349, 2952996808, 3210313671, 3336571891, 3584528711, 113926993, 338241895, 666307205, 773529912, 1294757372, 1396182291, 1695183700, 1986661051, 2177026350, 2456956037, 2730485921, 2820302411, 3259730800, 3345764771, 3516065817, 3600352804, 4094571909, 275423344, 430227734, 506948616, 659060556, 883997877, 958139571, 1322822218, 1537002063, 1747873779, 1955562222, 2024104815, 2227730452, 2361852424, 2428436474, 2756734187, 3204031479, 3329325298]
+sgSha256_offset = 0
+while sgSha256_offset < len(sgSha256_bytes)
+sgSha256_w = []
+sgSha256_j = 0
+while sgSha256_j < 16
+sgSha256_index = sgSha256_offset + sgSha256_j * 4
+sgSha256_w.add(sgU32(sgSha256_bytes[sgSha256_index] * 16777216 + sgSha256_bytes[sgSha256_index + 1] * 65536 + sgSha256_bytes[sgSha256_index + 2] * 256 + sgSha256_bytes[sgSha256_index + 3]))
+sgSha256_j += 1
+end
+while sgSha256_j < 64
+sgSha256_s0 = sgRor32(sgSha256_w[sgSha256_j - 15], 7) ^ sgRor32(sgSha256_w[sgSha256_j - 15], 18) ^ sgShr32(sgSha256_w[sgSha256_j - 15], 3)
+sgSha256_s1 = sgRor32(sgSha256_w[sgSha256_j - 2], 17) ^ sgRor32(sgSha256_w[sgSha256_j - 2], 19) ^ sgShr32(sgSha256_w[sgSha256_j - 2], 10)
+sgSha256_w.add(sgAdd32(sgAdd32(sgAdd32(sgSha256_w[sgSha256_j - 16], sgSha256_s0), sgSha256_w[sgSha256_j - 7]), sgSha256_s1))
+sgSha256_j += 1
+end
+sgSha256_a = sgSha256_h[0]
+sgSha256_b = sgSha256_h[1]
+sgSha256_c = sgSha256_h[2]
+sgSha256_d = sgSha256_h[3]
+sgSha256_e = sgSha256_h[4]
+sgSha256_f = sgSha256_h[5]
+sgSha256_g = sgSha256_h[6]
+sgSha256_hh = sgSha256_h[7]
+sgSha256_j = 0
+while sgSha256_j < 64
+sgSha256_S1 = sgRor32(sgSha256_e, 6) ^ sgRor32(sgSha256_e, 11) ^ sgRor32(sgSha256_e, 25)
+sgSha256_ch = (sgSha256_e & sgSha256_f) ^ (sgNot32(sgSha256_e) & sgSha256_g)
+sgSha256_t1 = sgAdd32(sgAdd32(sgAdd32(sgAdd32(sgSha256_hh, sgSha256_S1), sgSha256_ch), sgSha256_k[sgSha256_j]), sgSha256_w[sgSha256_j])
+sgSha256_S0 = sgRor32(sgSha256_a, 2) ^ sgRor32(sgSha256_a, 13) ^ sgRor32(sgSha256_a, 22)
+sgSha256_maj = (sgSha256_a & sgSha256_b) ^ (sgSha256_a & sgSha256_c) ^ (sgSha256_b & sgSha256_c)
+sgSha256_t2 = sgAdd32(sgSha256_S0, sgSha256_maj)
+sgSha256_hh = sgSha256_g
+sgSha256_g = sgSha256_f
+sgSha256_f = sgSha256_e
+sgSha256_e = sgAdd32(sgSha256_d, sgSha256_t1)
+sgSha256_d = sgSha256_c
+sgSha256_c = sgSha256_b
+sgSha256_b = sgSha256_a
+sgSha256_a = sgAdd32(sgSha256_t1, sgSha256_t2)
+sgSha256_j += 1
+end
+sgSha256_h[0] = sgAdd32(sgSha256_h[0], sgSha256_a)
+sgSha256_h[1] = sgAdd32(sgSha256_h[1], sgSha256_b)
+sgSha256_h[2] = sgAdd32(sgSha256_h[2], sgSha256_c)
+sgSha256_h[3] = sgAdd32(sgSha256_h[3], sgSha256_d)
+sgSha256_h[4] = sgAdd32(sgSha256_h[4], sgSha256_e)
+sgSha256_h[5] = sgAdd32(sgSha256_h[5], sgSha256_f)
+sgSha256_h[6] = sgAdd32(sgSha256_h[6], sgSha256_g)
+sgSha256_h[7] = sgAdd32(sgSha256_h[7], sgSha256_hh)
+sgSha256_offset += 64
+end
+sgSha256_out = ""
+sgSha256_i = 0
+while sgSha256_i < 8
+sgSha256_out += sgHex32(sgSha256_h[sgSha256_i])
+sgSha256_i += 1
+end
+return sgSha256_out
+end
+function sgCryptoRandomBytes(sgCryptoRandomBytes_count)
+    sgCryptoRandomBytes_count = sgWhole(sgCryptoRandomBytes_count, "as the count for crypto.randomBytes")
+    if sgCryptoRandomBytes_count < 0 or sgCryptoRandomBytes_count > 65536
+        assert(false, "crypto.randomBytes expects a whole count between 0 and 65536")
+    end
+    sgCryptoRandomBytes_out = []
+    sgCryptoRandomBytes_i = 0
+    while sgCryptoRandomBytes_i < sgCryptoRandomBytes_count
+    sgCryptoRandomBytes_out.add(floor(random() * 256) % 256)
+    sgCryptoRandomBytes_i += 1
+end
+return sgCryptoRandomBytes_out
+end
+function sgCryptoUuid()
+    sgCryptoUuid_bytes = sgCryptoRandomBytes(16)
+    sgCryptoUuid_bytes[6] = (sgCryptoUuid_bytes[6] % 16) + 64
+    sgCryptoUuid_bytes[8] = (sgCryptoUuid_bytes[8] % 64) + 128
+    sgCryptoUuid_hex = ""
+    sgCryptoUuid_i = 0
+    while sgCryptoUuid_i < 16
+    sgCryptoUuid_hex += sgHexByte(sgCryptoUuid_bytes[sgCryptoUuid_i])
+    sgCryptoUuid_i += 1
+end
+return sgSlice(sgCryptoUuid_hex, 0, 8) + "-" + sgSlice(sgCryptoUuid_hex, 8, 12) + "-" + sgSlice(sgCryptoUuid_hex, 12, 16) + "-" + sgSlice(sgCryptoUuid_hex, 16, 20) + "-" + sgSlice(sgCryptoUuid_hex, 20, 32)
+end
+function sgCryptoModule()
+    return {sha256: sgSha256, randomBytes: sgCryptoRandomBytes, uuid: sgCryptoUuid}
+end
+function sgAllModules()
+    return {time: sgTimeModule(), path: sgPathModule(), regex: sgRegexModule(), process: sgProcessModule(), net: sgNetModule(), crypto: sgCryptoModule()}
+end
+$- ---------------------------------------------------------------------------
+   Self-tests: the native modules are not needed here; every assertion uses a
+   documented constant or a pure result.
+   --------------------------------------------------------------------------- -$
+function sgSelfTest()
+    assert(sgPathJoin("a", "b", null, "c", null, null, null, null) == "a/b/c", "path.join")
+    assert(sgPathJoin("a", "/b", null, null, null, null, null, null) == "a/b", "path.join keeps absolute parts")
+    assert(sgPathDirname("a/b/c.txt") == "a/b", "path.dirname")
+    assert(sgPathDirname("/a") == "/", "path.dirname root")
+    assert(sgPathBasename("a/b/c.txt", null) == "c.txt", "path.basename")
+    assert(sgPathBasename("a/b/c.txt", ".txt") == "c", "path.basename suffix")
+    assert(sgPathExtname("a/b/c.txt") == ".txt", "path.extname")
+    assert(sgPathExtname("a/.bashrc") == "", "path.extname dotfile")
+    assert(sgRegexTest("^a[bc]+d$", "abccd", null), "regex.test")
+    assert(not sgRegexTest("^a[bc]+d$", "abce", null), "regex.test negative")
+    sgSelfMatches = sgRegexMatch("[0-9]+", "a12b345", null)
+    assert(len(sgSelfMatches) == 2 and sgSelfMatches[0] == "12" and sgSelfMatches[1] == "345", "regex.match")
+    assert(sgRegexReplace("a(b+)", "aabb ab", "X$1Y", null) == "aXbbY XbY", "regex.replace captures")
+    assert(sgRegexReplace("cat", "cat cat", "dog", null) == "dog dog", "regex.replace global")
+    assert(sgRegexReplace("a", "aaa", "$$", null) == "$$$", "regex.replace dollar")
+    assert(sgRegexTest("ABC", "abc", "i"), "regex case-insensitive")
+    sgSelfMultiline = sgRegexMatch("^b", "a\nb", "m")
+    assert(len(sgSelfMultiline) == 1 and sgSelfMultiline[0] == "b", "regex multiline")
+    sgSelfCaptures = sgRegexReplace("(a|ab)c", "abc", "$1", null)
+    assert(sgSelfCaptures == "ab", "regex alternation captures")
+    assert(sgTimeFormat("%Y-%m-%d %H:%M:%S", 0) == "1970-01-01 00:00:00", "time.format")
+    assert(sgTimeFormat("%F %T", 0) == "1970-01-01 00:00:00", "time.format short verbs")
+    assert(sgSha256("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "sha256 empty")
+    assert(sgSha256("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "sha256 abc")
+    assert(sgSha256([97, 98, 99]) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "sha256 byte array")
+    sgSelfBytes = sgCryptoRandomBytes(8)
+    assert(len(sgSelfBytes) == 8, "crypto.randomBytes length")
+    sgSelfUuid = sgCryptoUuid()
+    assert(len(sgSelfUuid) == 36 and sgSelfUuid[8] == "-" and sgSelfUuid[14] == "4", "crypto.uuid version 4")
+    assert(type(sgProcessArgs()) == "array", "process.args")
+    sgSelfModules = sgAllModules()
+    for sgSelfName in ["time", "path", "regex", "process", "net", "crypto"]
+        assert(type(sgSelfModules.get(sgSelfName, null)) == "object", "module " + sgSelfName)
+    end
+    say("pure stdlib self-tests passed")
 end
 $- === inlined selfhost/pure_string.enm === -$
 $- Pure Englishmen implementation of the native `string` module and the string

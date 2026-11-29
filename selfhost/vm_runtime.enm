@@ -513,24 +513,51 @@ function rtIsCallable(value)
     end
     return isFunction(value)
 end
+$- Optional argument counts for imported functions. A top-level __arities
+   entry covers wrappers assembled by a driver; a module-local __arities entry
+   keeps same-named functions (for example string.replace and regex.replace)
+   from sharing one padding rule. -$
+function rtModuleArity(rtModuleArity_callee, rtModuleArity_hint)
+    if rtVm == null
+        return null
+    end
+    rtModuleArity_imports = rtObjectGet(rtVm, "imports", {})
+    rtModuleArity_global = rtObjectGet(rtModuleArity_imports, "__arities", {})
+    if isObject(rtModuleArity_global) and rtObjectHas(rtModuleArity_global, rtModuleArity_hint)
+        return rtObjectGet(rtModuleArity_global, rtModuleArity_hint, 0)
+    end
+    rtModuleArity_fallback = null
+    for rtModuleArity_name in keys(rtModuleArity_imports)
+        if rtModuleArity_name == "__arities"
+            continue
+        end
+        rtModuleArity_module = rtObjectGet(rtModuleArity_imports, rtModuleArity_name, null)
+        if isObject(rtModuleArity_module) and rtObjectHas(rtModuleArity_module, "__arities")
+            rtModuleArity_table = rtObjectGet(rtModuleArity_module, "__arities", {})
+            if isObject(rtModuleArity_table) and rtObjectHas(rtModuleArity_table, rtModuleArity_hint)
+                rtModuleArity_value = rtObjectGet(rtModuleArity_table, rtModuleArity_hint, 0)
+                rtModuleArity_candidate = rtObjectGet(rtModuleArity_module, rtModuleArity_hint, null)
+                if isFunction(rtModuleArity_candidate) and rtModuleArity_candidate == rtModuleArity_callee
+                    return rtModuleArity_value
+                end
+                if rtModuleArity_fallback == null
+                    rtModuleArity_fallback = rtModuleArity_value
+                end
+            end
+        end
+    end
+    return rtModuleArity_fallback
+end
 $- rtInvoke returns a tagged result; a frame push means no value is pushed here. -$
 function rtInvoke(callee, args, hint)
     if not rtIsCallable(callee)
         rtError("'" + hint + "' is not callable (found " + rtTypeName(callee) + ")")
     end
     if isFunction(callee)
-$- Imported module objects hold pure Englishmen functions. Englishmen has
-           no function-apply primitive, so dispatch by argument count. An
-           optional __arities table in the import table pads variadic adapters
-           such as bytes.of and bytes.slice up to their fixed Englishmen arity. -$
-        if rtVm != null
-            rtInvokeImports = rtObjectGet(rtVm, "imports", {})
-            rtInvokeArities = rtObjectGet(rtInvokeImports, "__arities", {})
-            if isObject(rtInvokeArities) and rtObjectHas(rtInvokeArities, hint)
-                rtInvokeTargetArity = rtObjectGet(rtInvokeArities, hint, 0)
-                while len(args) < rtInvokeTargetArity
-                args.add(null)
-            end
+        rtInvokeTargetArity = rtModuleArity(callee, hint)
+        if rtInvokeTargetArity != null
+            while len(args) < rtInvokeTargetArity
+            args.add(null)
         end
     end
     rtInvokeArgCount = len(args)

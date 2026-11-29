@@ -463,6 +463,7 @@ project.parse project.name project.version project.main project.write
 |---|---|---|
 | `args()` | array of program args after image path | `os.args`, `args` builtin |
 | `env(name, fallback)` | string or fallback/null | `os.env`, `env` builtin |
+| `envAll()` | object of all environment variables | `process.env()` with no arguments |
 | `readFile(path)` | string, or object with `__hostError` | `fs.read`, `readFile` |
 | `writeFile(path, text)` | bool, or object with `__hostError` | `fs.write`, `writeFile` |
 | `readBytes(path)` | array of byte numbers, or `__hostError` | `fs.readBytes`, `bytes.read` |
@@ -473,6 +474,13 @@ project.parse project.name project.version project.main project.write
 | `cwd()` | string | `fs.cwd` |
 | `tempDir()` | string | `os.tempDir` |
 | `pid()` | number | `os.pid` |
+| `spawn(command, args)` | object with `code`, `stdout` and `stderr` | `process.spawn` |
+| `httpGet(url, headers)` | object with `status`, `headers` and `body`, or `__hostError` | `net.httpGet` |
+| `httpPost(url, body, headers)` | object with `status`, `headers` and `body`, or `__hostError` | `net.httpPost` |
+
+`spawn` waits for the child and captures both output streams. `httpGet` and
+`httpPost` accept only `http://` URLs and cap the complete response at 8 MiB;
+there is no HTTPS/TLS support.
 
 Mapping notes:
 

@@ -51,6 +51,7 @@ The C VM exposes `host` through the existing `Import` opcode. Required keys:
 
 * `args()` -> array of program arguments after the image path
 * `env(name, fallback)` -> string or fallback/null
+* `envAll()` -> object containing every environment variable
 * `readFile(path)` -> string contents, or error object with `__hostError`
 * `writeFile(path, text)` -> bool, or error object with `__hostError`
 * `readBytes(path)` -> array of byte numbers, or error object
@@ -61,6 +62,13 @@ The C VM exposes `host` through the existing `Import` opcode. Required keys:
 * `cwd()` -> string
 * `tempDir()` -> string
 * `pid()` -> number
+* `spawn(command, args)` -> object with `code`, `stdout` and `stderr`
+* `httpGet(url, headers)` -> object with `status`, `headers` and `body`, or error object with `__hostError`
+* `httpPost(url, body, headers)` -> object with `status`, `headers` and `body`, or error object with `__hostError`
+
+`spawn` waits for the child and captures both output streams. `httpGet` and
+`httpPost` accept only `http://` URLs, cap the complete response at 8 MiB and
+never use HTTPS/TLS.
 
 ## Required builtins
 
