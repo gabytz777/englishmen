@@ -57,7 +57,7 @@ say(emb.encodeOp("JumpIfNullPeek"))
 say(len(emb.encode(ir)))
 say(emb.write("IMAGE_PATH", ir))
 "#
-    .replace("IMAGE_PATH", &image.display().to_string());
+    .replace("IMAGE_PATH", &enm_string(&image.display().to_string()));
     fs::write(&program, source).unwrap();
 
     // Header 6 + constant count 4 + constants 19 + function count 4 +

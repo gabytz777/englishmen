@@ -9,6 +9,10 @@ on:
         description: Existing release tag to attach the binaries to
         required: true
         type: string
+      ref:
+        description: Optional git ref to build from (defaults to the release tag)
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -32,7 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.release.tag_name || github.event.inputs.tag }}
+          ref: ${{ github.event.inputs.ref || github.event.release.tag_name || github.event.inputs.tag }}
 
       - uses: dtolnay/rust-toolchain@stable
 
