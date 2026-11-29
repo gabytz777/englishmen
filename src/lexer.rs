@@ -32,6 +32,12 @@ pub enum Token {
     Not,
     Break,
     Continue,
+    /// The start of a catchable-error block.
+    Try,
+    /// The handler clause of a `try` block.
+    Catch,
+    /// Raise an error value to the nearest enclosing `catch`.
+    Raise,
     /// The word spelling of floor division, for lines where `//` would be
     /// read as a comment.
     Div,
@@ -607,6 +613,9 @@ impl Lexer {
             "not" => Token::Not,
             "break" => Token::Break,
             "continue" => Token::Continue,
+            "try" => Token::Try,
+            "catch" => Token::Catch,
+            "raise" => Token::Raise,
             "div" => Token::Div,
             "true" => Token::True,
             "false" => Token::False,
@@ -884,7 +893,7 @@ mod tests {
     #[test]
     fn keywords() {
         assert_eq!(
-            toks("if else end function return repeat while for in import test and or not break continue div true false null"),
+            toks("if else end function return repeat while for in import test and or not break continue try catch raise div true false null"),
             vec![
                 Token::If,
                 Token::Else,
@@ -902,6 +911,9 @@ mod tests {
                 Token::Not,
                 Token::Break,
                 Token::Continue,
+                Token::Try,
+                Token::Catch,
+                Token::Raise,
                 Token::Div,
                 Token::True,
                 Token::False,

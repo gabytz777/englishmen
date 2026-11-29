@@ -106,6 +106,12 @@ pub enum Stmt {
     /// A named `test "name" ... end` block. Normal program execution skips
     /// these; `em test` extracts them and runs each body as its own program.
     Test(String, Vec<Stmt>, Span),
+    /// `try ... catch name ... end`. The first block is the guarded body; the
+    /// second runs when an error is raised, with `name` bound to the error.
+    Try(Vec<Stmt>, String, Vec<Stmt>, Span),
+    /// `raise expr`: unwind to the nearest enclosing `catch`, or report an
+    /// uncaught diagnostic when there is none.
+    Raise(Expr, Span),
 }
 
 #[cfg(test)]

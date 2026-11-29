@@ -22,6 +22,26 @@ pub fn native(name: &str, func: impl Fn(&[Value]) -> Result<Value, String> + 'st
     }))
 }
 
+/// Turn the operand of `raise` into the diagnostic both backends unwind with.
+/// Error values keep their original message, code and span; other values are
+/// treated as user messages. A message built by `error()` has no meaningful
+/// span yet, so the `raise` site supplies one.
+pub fn raise_error(value: &Value, span: Span) -> EmError {
+    match value {
+        Value::Error(error) => {
+            let mut diagnostic = error.error.clone();
+            let missing = diagnostic
+                .span
+                .map_or(true, |existing| existing.line == 0 && existing.col == 0);
+            if missing {
+                diagnostic.span = Some(span);
+            }
+            diagnostic
+        }
+        other => EmError::user(other.display()).with_span(span),
+    }
+}
+
 pub fn expect_number(value: &Value, context: &str) -> Result<f64, String> {
     match value {
         Value::Number(n) => Ok(*n),

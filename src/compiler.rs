@@ -36,6 +36,9 @@ struct LoopCtx {
     head: usize,
     /// Unpatched `break` jumps, collected until the loop's exit is known.
     breaks: Vec<usize>,
+    /// Number of active `try` blocks when the loop began. `break`/`continue`
+    /// must leave any try blocks entered inside the loop.
+    try_depth: usize,
 }
 
 struct Compiler {
@@ -46,6 +49,8 @@ struct Compiler {
     /// Enclosing loops, innermost last. Functions get a fresh compiler, so a
     /// function body never sees the surrounding loop stack.
     loops: Vec<LoopCtx>,
+    /// Number of `try` blocks whose guarded body is currently being compiled.
+    try_depth: usize,
 }
 
 impl Compiler {
@@ -54,6 +59,7 @@ impl Compiler {
             chunk: Chunk::new(),
             span: Span::default(),
             loops: Vec::new(),
+            try_depth: 0,
         }
     }
 
@@ -126,9 +132,11 @@ impl Compiler {
             }
             Stmt::Continue(span) => {
                 self.span = *span;
-                match self.loops.last() {
-                    Some(ctx) => {
-                        self.emit(Op::Jump(ctx.head as u32));
+                let target = self.loops.last().map(|ctx| (ctx.head, ctx.try_depth));
+                match target {
+                    Some((head, depth)) => {
+                        self.leave_tries(depth);
+                        self.emit(Op::Jump(head as u32));
                         Ok(())
                     }
                     None => Err(EmError::syntax("'continue' can only be used inside a loop")
@@ -144,6 +152,14 @@ impl Compiler {
             // Test blocks are extracted and compiled separately by `em test`.
             // A normal program simply ignores them.
             Stmt::Test(_, _, _) => Ok(()),
+            Stmt::Try(body, name, handler, span) => self.try_stmt(body, name, handler, *span),
+            Stmt::Raise(expr, span) => {
+                self.span = *span;
+                self.expr(expr)?;
+                self.span = *span;
+                self.emit(Op::Raise);
+                Ok(())
+            }
         }
     }
 
@@ -195,23 +211,35 @@ impl Compiler {
     /// Emit a `break`, discarding any loop state the target loop keeps on the
     /// VM stack (one counter for `repeat`, two iterator values for `for`).
     fn emit_break(&mut self) -> Result<(), EmError> {
-        let pops = match self.loops.last() {
-            Some(ctx) => match ctx.kind {
-                LoopKind::While => 0,
-                LoopKind::Repeat => 1,
-                LoopKind::ForIn => 2,
-            },
+        let (pops, depth) = match self.loops.last() {
+            Some(ctx) => (
+                match ctx.kind {
+                    LoopKind::While => 0,
+                    LoopKind::Repeat => 1,
+                    LoopKind::ForIn => 2,
+                },
+                ctx.try_depth,
+            ),
             None => {
                 return Err(EmError::syntax("'break' can only be used inside a loop")
                     .with_span(self.span))
             }
         };
+        self.leave_tries(depth);
         for _ in 0..pops {
             self.emit(Op::Pop);
         }
         let jump = self.emit(Op::Jump(0));
         self.loops.last_mut().expect("loop checked above").breaks.push(jump);
         Ok(())
+    }
+
+    /// Close any `try` blocks entered since the target loop began, so jumps
+    /// out of a loop do not leave stale handlers on the VM's frame.
+    fn leave_tries(&mut self, target_depth: usize) {
+        for _ in target_depth..self.try_depth {
+            self.emit(Op::TryEnd);
+        }
     }
 
     /// Compile `target op= value`. The target (including its base and index)
@@ -270,6 +298,7 @@ impl Compiler {
             kind: LoopKind::While,
             head,
             breaks: Vec::new(),
+            try_depth: self.try_depth,
         });
         self.block(body)?;
         let ctx = self.loops.pop().expect("the loop we just pushed");
@@ -322,6 +351,7 @@ impl Compiler {
             kind: LoopKind::Repeat,
             head,
             breaks: Vec::new(),
+            try_depth: self.try_depth,
         });
         self.block(body)?;
         let ctx = self.loops.pop().expect("the loop we just pushed");
@@ -353,6 +383,7 @@ impl Compiler {
             kind: LoopKind::ForIn,
             head,
             breaks: Vec::new(),
+            try_depth: self.try_depth,
         });
         self.block(body)?;
         let ctx = self.loops.pop().expect("the loop we just pushed");
@@ -363,6 +394,36 @@ impl Compiler {
         for jump in ctx.breaks {
             self.chunk.patch_jump(jump, end);
         }
+        Ok(())
+    }
+
+    /// Compile `try ... catch ... end`. On the normal path the handler is
+    /// skipped; on error the VM resets the stack to the entry height, pushes
+    /// the error value and jumps here, where `DefineVar` binds the catch name.
+    fn try_stmt(
+        &mut self,
+        body: &[Stmt],
+        name: &str,
+        handler: &[Stmt],
+        span: Span,
+    ) -> Result<(), EmError> {
+        self.span = span;
+        let start = self.emit(Op::TryStart(0));
+        self.try_depth += 1;
+        self.block(body)?;
+        self.try_depth -= 1;
+        self.span = span;
+        self.emit(Op::TryEnd);
+        let skip_handler = self.emit(Op::Jump(0));
+        let handler_start = self.chunk.here();
+        self.chunk.patch_jump(start, handler_start);
+        let name_idx = self.chunk.add_name(name);
+        self.span = span;
+        self.emit(Op::DefineVar(name_idx));
+        self.block(handler)?;
+        self.span = span;
+        let end = self.chunk.here();
+        self.chunk.patch_jump(skip_handler, end);
         Ok(())
     }
 

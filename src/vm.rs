@@ -11,7 +11,7 @@ use crate::environment::Environment;
 use crate::error::{suggest_closest, EmError, Span};
 use crate::modules;
 use crate::runtime;
-use crate::value::{CompiledFunction, Value};
+use crate::value::{CompiledFunction, ErrorValue, Value};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -36,6 +36,15 @@ impl CodeUnit {
     }
 }
 
+/// One active `try` block in a frame.
+struct TryCtx {
+    /// Address of the `catch` handler.
+    handler: u32,
+    /// Stack height on entry, so the handler always starts with an empty
+    /// operand stack for this frame.
+    stack_height: usize,
+}
+
 struct Frame {
     unit: CodeUnit,
     ip: usize,
@@ -43,6 +52,16 @@ struct Frame {
     /// Stack height when the frame was pushed; anything above it belongs to
     /// this frame and is discarded when it returns.
     stack_base: usize,
+    /// Innermost active handler first.
+    tries: Vec<TryCtx>,
+}
+
+/// What the instruction dispatcher wants the outer loop to do next.
+enum Step {
+    Next,
+    /// A call pushed a frame (or the program finished a frame).
+    NewFrame,
+    Done,
 }
 
 pub struct Vm {
@@ -84,6 +103,7 @@ impl Vm {
             ip: 0,
             env: Rc::clone(&self.globals),
             stack_base: 0,
+            tries: Vec::new(),
         });
         let result = self.execute();
         // Leave the VM reusable (the REPL keeps globals between inputs).
@@ -113,6 +133,9 @@ impl Vm {
                 self.frames.last_mut().expect("a frame to run").ip = ip + 1;
                 let span = chunk.span(ip);
 
+                // Execute one instruction. Errors are collected here so a
+                // `try` handler can unwind the frame before they escape.
+                let outcome: Result<Step, EmError> = (|| {
                 match op {
                     Op::LoadConst(idx) => {
                         let value = const_to_value(chunk.constant(idx));
@@ -243,7 +266,7 @@ impl Vm {
                         let args = self.drain(argc as usize)?;
                         let callee = self.pop()?;
                         if self.call(&callee, args, span, chunk.name(name_idx))? {
-                            continue 'frames;
+                            return Ok(Step::NewFrame);
                         }
                     }
                     Op::MethodCall(name_idx, argc) => {
@@ -251,7 +274,7 @@ impl Vm {
                         let receiver = self.pop()?;
                         let method = chunk.name(name_idx);
                         if self.method_call(&receiver, method, args, span)? {
-                            continue 'frames;
+                            return Ok(Step::NewFrame);
                         }
                     }
                     Op::Say(argc) => {
@@ -412,15 +435,15 @@ impl Vm {
                     Op::Return => {
                         let value = self.pop()?;
                         if self.pop_frame(value) {
-                            return Ok(());
+                            return Ok(Step::Done);
                         }
-                        continue 'frames;
+                        return Ok(Step::NewFrame);
                     }
                     Op::ReturnNull => {
                         if self.pop_frame(Value::Null) {
-                            return Ok(());
+                            return Ok(Step::Done);
                         }
-                        continue 'frames;
+                        return Ok(Step::NewFrame);
                     }
 
                     Op::Import(idx) => {
@@ -430,9 +453,65 @@ impl Vm {
                             None => return Err(at(unknown_module(name), span)),
                         }
                     }
+
+                    Op::TryStart(handler) => {
+                        self.frames.last_mut().expect("a frame to run").tries.push(TryCtx {
+                            handler,
+                            stack_height: self.stack.len(),
+                        });
+                    }
+                    Op::TryEnd => {
+                        self.frames
+                            .last_mut()
+                            .expect("a frame to run")
+                            .tries
+                            .pop();
+                    }
+                    Op::Raise => {
+                        let value = self.pop()?;
+                        return Err(runtime::raise_error(&value, span));
+                    }
+                }
+                Ok(Step::Next)
+                })();
+
+                match outcome {
+                    Ok(Step::Next) => {}
+                    Ok(Step::NewFrame) => continue 'frames,
+                    Ok(Step::Done) => return Ok(()),
+                    Err(error) => {
+                        if !self.unwind(&error) {
+                            return Err(error);
+                        }
+                        // The handler may live in a different frame (and
+                        // therefore a different chunk) from the failing one,
+                        // so re-read the current frame before dispatching it.
+                        continue 'frames;
+                    }
                 }
             }
         }
+    }
+
+    /// Find the innermost `try` that can handle `error`, discard any frames
+    /// entered since it began, and position that frame at its handler with the
+    /// error value on the stack. Returns false when nothing can catch it.
+    fn unwind(&mut self, error: &EmError) -> bool {
+        while let Some(frame) = self.frames.last_mut() {
+            if let Some(ctx) = frame.tries.pop() {
+                self.stack.truncate(ctx.stack_height);
+                self.stack.push(Value::Error(Rc::new(ErrorValue::from(error.clone()))));
+                self.frames.last_mut().expect("a frame to run").ip = ctx.handler as usize;
+                return true;
+            }
+            let base = frame.stack_base;
+            self.frames.pop();
+            self.stack.truncate(base);
+            if self.frames.is_empty() {
+                return false;
+            }
+        }
+        false
     }
 
     /// Call a value. Returns `true` when a new frame was pushed and the
@@ -491,6 +570,7 @@ impl Vm {
                     ip: 0,
                     env: call_env,
                     stack_base: self.stack.len(),
+                    tries: Vec::new(),
                 });
                 Ok(true)
             }
@@ -659,6 +739,12 @@ fn get_property(base: &Value, name: &str) -> Result<Value, EmError> {
             }
             Err(err)
         }
+        Value::Error(error) => error.property(name).ok_or_else(|| {
+            EmError::name(format!("Unknown property '{name}'")).with_hint(format!(
+                "An error value has: {}.",
+                "message, code, span"
+            ))
+        }),
         other => Err(EmError::new(format!(
             "Cannot access property '{name}' on a {}",
             other.type_name()
@@ -1323,5 +1409,87 @@ t = true ? "a" : "b"
         ] {
             assert_matches_interpreter(src);
         }
+    }
+
+    #[test]
+    fn try_catch_exposes_the_error_in_both_backends() {
+        let src = r#"
+try
+  raise error("boom", "E400")
+catch err
+  caught = isError(err)
+  message = err.message
+  code = err.code
+  line = err.span.line
+  kind = type(err)
+end
+"#;
+        assert_both(
+            src,
+            &[
+                ("caught", "true"),
+                ("message", "boom"),
+                ("code", "E400"),
+                ("line", "3"),
+                ("kind", "error"),
+            ],
+        );
+    }
+
+    #[test]
+    fn runtime_errors_are_catchable_in_both_backends() {
+        let src = r#"
+try
+  x = 1 / 0
+catch err
+  message = err.message
+  code = err.code
+end
+"#;
+        assert_both(src, &[("message", "Division by zero"), ("code", "E008")]);
+    }
+
+    #[test]
+    fn errors_unwind_out_of_functions_to_the_callers_handler() {
+        let src = r#"
+function explode()
+  raise error("deep", "E500")
+end
+try
+  explode()
+catch err
+  message = err.message
+  code = err.code
+end
+"#;
+        assert_both(src, &[("message", "deep"), ("code", "E500")]);
+    }
+
+    #[test]
+    fn break_does_not_leave_a_stale_try_handler() {
+        let src = r#"
+try
+  repeat 2
+    try
+      break
+    catch inner
+      surprise = "inner"
+    end
+  end
+  raise error("outer", "E600")
+catch outer
+  message = outer.message
+end
+"#;
+        assert_both(src, &[("message", "outer")]);
+    }
+
+    #[test]
+    fn uncaught_raise_keeps_its_message_code_and_span() {
+        let err = run_err("say(\"before\")\nraise error(\"boom\", \"E400\")\n");
+        assert_eq!(err.message, "boom");
+        assert_eq!(err.resolved_code(), "E400");
+        assert_eq!(err.span, Some(Span::new(2, 1)));
+        assert_matches_interpreter("say(\"before\")\nraise error(\"boom\", \"E400\")\n");
     }
 }

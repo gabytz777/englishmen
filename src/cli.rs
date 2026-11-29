@@ -1234,9 +1234,16 @@ Statement forms
     for name in people                    Iterate an array
         say(name)
     end
+    try                                   Catch a raised or runtime error
+        raise error("boom", "E400")
+    catch err
+        say(err.message)
+    end
 
 Builtins
     say(value, ...)          Print values to stdout, separated by spaces
+    error(message, code?)    Build an error value for `raise`
+    isError(value)           True when a value is an error
     value.length()           Length of a string or array
     array.add(value)         Append an item
     array.remove(value)      Remove the first matching item
@@ -1734,6 +1741,9 @@ fn token_text(token: &Token) -> String {
         Token::Not => "not".to_string(),
         Token::Break => "break".to_string(),
         Token::Continue => "continue".to_string(),
+        Token::Try => "try".to_string(),
+        Token::Catch => "catch".to_string(),
+        Token::Raise => "raise".to_string(),
         Token::Div => "div".to_string(),
         Token::Plus => "+".to_string(),
         Token::Minus => "-".to_string(),
@@ -1824,6 +1834,9 @@ fn prefix_position(previous: Option<&Token>) -> bool {
             | Token::Test
             | Token::Break
             | Token::Continue
+            | Token::Try
+            | Token::Catch
+            | Token::Raise
             | Token::Div
             | Token::LParen
             | Token::LBracket

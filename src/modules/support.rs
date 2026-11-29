@@ -65,6 +65,7 @@ fn type_rank(value: &Value) -> u8 {
         Value::Array(_) => 4,
         Value::Object(_) => 5,
         Value::Function(_) | Value::Compiled(_) | Value::Native(_) => 6,
+        Value::Error(_) => 7,
     }
 }
 

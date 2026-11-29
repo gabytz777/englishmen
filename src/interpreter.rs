@@ -3,7 +3,7 @@ use crate::environment::Environment;
 use crate::error::{suggest_closest, EmError, Span};
 use crate::modules;
 use crate::runtime::{self, Signal};
-use crate::value::{FunctionValue, Value};
+use crate::value::{ErrorValue, FunctionValue, Value};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -143,6 +143,19 @@ impl Interpreter {
             }
             Stmt::Break(_) => Ok(Signal::Break),
             Stmt::Continue(_) => Ok(Signal::Continue),
+            Stmt::Try(body, name, handler, _span) => match self.exec_block(body, env) {
+                // Control-flow signals pass through; only errors are caught.
+                Ok(Signal::Normal) => Ok(Signal::Normal),
+                Ok(signal) => Ok(signal),
+                Err(error) => {
+                    env.define(name, Value::Error(Rc::new(ErrorValue::from(error))));
+                    self.exec_block(handler, env)
+                }
+            },
+            Stmt::Raise(expr, span) => {
+                let value = self.eval(expr, env)?;
+                Err(runtime::raise_error(&value, *span))
+            }
             Stmt::Import(name, span) => {
                 if let Some(module) = modules::load_module(name) {
                     env.define(name, module);
@@ -578,6 +591,12 @@ fn property_value(base: &Value, name: &str) -> Result<Value, EmError> {
             }
             Err(err)
         }
+        Value::Error(error) => error.property(name).ok_or_else(|| {
+            EmError::name(format!("Unknown property '{name}'")).with_hint(format!(
+                "An error value has: {}.",
+                "message, code, span"
+            ))
+        }),
         other => Err(EmError::new(format!(
             "Cannot access property '{name}' on a {}",
             other.type_name()
