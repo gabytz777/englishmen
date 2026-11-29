@@ -25,6 +25,15 @@ vmFrames = []
 vmCallHook = null
 vmMethodHook = null
 vmImportHook = null
+$- A scope-shaped object ({vars: {...}, parent: null}) supplied by callers
+   such as the built-in test runner. It is the parent of the root scope and
+   lets hooks resolve global builtins without changing ordinary VM runs. -$
+vmGlobals = null
+$- Optional seed vars and the root scope of the most recent run. The test
+   runner uses these to run setup once and give each test a snapshot of the
+   resulting globals. -$
+vmSeedVars = null
+vmLastScope = null
 vmCallPushedFrame = false
 vmMaxFrames = 512
 function vmErr(vmErr_kind, vmErr_message, vmErr_op, vmErr_line, vmErr_col)
@@ -1091,7 +1100,12 @@ function vmRun(vmRun_ir)
     if not vmValidate(vmRun_ir)
         return vmError
     end
-    vmRun_scope = {vars: {}, parent: null}
+    vmRun_vars = {}
+    if vmSeedVars != null
+        vmRun_vars = vmSeedVars
+    end
+    vmRun_scope = {vars: vmRun_vars, parent: vmGlobals}
+    vmLastScope = vmRun_scope
     vmFrames.add({chunk: vmRun_ir, ip: 0, scope: vmRun_scope, base: 0})
     while len(vmFrames) > 0 and vmError == null
     vmStep()

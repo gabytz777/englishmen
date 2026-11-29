@@ -18,6 +18,7 @@ em hello.enm
 | `em hello.enm` | Compile and run a program |
 | `em hello.enm --interpret` | Run on the reference tree-walking interpreter |
 | `em check hello.enm` | Report syntax/compiler errors without writing files |
+| `em test [path]` | Run `test "name" ... end` blocks; add `--filter <substring>` to narrow them |
 | `em fmt hello.enm` | Format in place; `--check` only reports differences |
 | `em eval '1 + 2'` | Compile and run one expression |
 | `em doc` | List builtins, modules, and language keywords |

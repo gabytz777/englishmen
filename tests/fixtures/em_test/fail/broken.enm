@@ -1,0 +1,6 @@
+test "gamma passes"
+    assert(true)
+end
+test "delta fails"
+    assert(1 == 2, "expected numbers to match")
+end

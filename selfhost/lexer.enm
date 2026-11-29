@@ -429,6 +429,8 @@ else if name == "in"
     return token("In", null, line, col)
 else if name == "import"
     return token("Import", null, line, col)
+else if name == "test"
+    return token("Test", null, line, col)
 else if name == "and"
     return token("And", null, line, col)
 else if name == "or"

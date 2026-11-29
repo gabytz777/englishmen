@@ -367,7 +367,7 @@ function lxReadIdentifier()
         break
     end
 end
-lxReadIdentifier_keywords = {if: "If", else: "Else", end: "End", function: "Function", return: "Return", repeat: "Repeat", while: "While", for: "For", in: "In", import: "Import", and: "And", or: "Or", not: "Not", break: "Break", continue: "Continue", div: "Div", true: "True", false: "False", null: "Null"}
+lxReadIdentifier_keywords = {if: "If", else: "Else", end: "End", function: "Function", return: "Return", repeat: "Repeat", while: "While", for: "For", in: "In", import: "Import", test: "Test", and: "And", or: "Or", not: "Not", break: "Break", continue: "Continue", div: "Div", true: "True", false: "False", null: "Null"}
 lxReadIdentifier_kw = lxReadIdentifier_keywords.get(lxReadIdentifier_s)
 if lxReadIdentifier_kw != null
     return lxMake(lxReadIdentifier_kw, lxReadIdentifier_s)
@@ -663,7 +663,7 @@ function paAtEnd()
     return paCheck("Eof")
 end
 function paKeywordName(paKeywordName_type)
-    paKeywordName_names = {True: "true", False: "false", Null: "null", If: "if", Else: "else", End: "end", Function: "function", Return: "return", Repeat: "repeat", While: "while", For: "for", In: "in", Import: "import", And: "and", Or: "or", Not: "not", Break: "break", Continue: "continue", Div: "div"}
+    paKeywordName_names = {True: "true", False: "false", Null: "null", If: "if", Else: "else", End: "end", Function: "function", Return: "return", Repeat: "repeat", While: "while", For: "for", In: "in", Import: "import", Test: "test", And: "and", Or: "or", Not: "not", Break: "break", Continue: "continue", Div: "div"}
     return paKeywordName_names.get(paKeywordName_type)
 end
 function paExpectIdentifier(paExpectIdentifier_context)
@@ -799,6 +799,9 @@ end
 function sImport(sImport_span, sImport_name)
     return {kind: "Import", span: sImport_span, name: sImport_name}
 end
+function sTest(sTest_span, sTest_name, sTest_body)
+    return {kind: "Test", span: sTest_span, name: sTest_name, body: sTest_body}
+end
 function paToAssignable(paToAssignable_expr, paToAssignable_span)
     if paToAssignable_expr.kind == "Variable"
         return aVariable(paToAssignable_expr.name)
@@ -822,6 +825,18 @@ function paParseBlockUntil(paParseBlockUntil_terminators)
     paSkipNewlines()
 end
 return paParseBlockUntil_stmts
+end
+function paParseTest()
+    paParseTest_span = paSpan()
+    paAdvance()
+    assert(paCheck("String"), "test name must be a string")
+    paParseTest_name = paPeek().value
+    paAdvance()
+    paEndOfStatement()
+    paParseTest_body = paParseBlockUntil(["End"])
+    paExpect("End", "to close 'test'")
+    paEndOfStatement()
+    return sTest(paParseTest_span, paParseTest_name, paParseTest_body)
 end
 function paParseIf()
     paParseIf_span = paSpan()
@@ -933,6 +948,9 @@ end
 function paParseStatement()
     paParseStatement_span = paSpan()
     paParseStatement_t = paType()
+    if paParseStatement_t == "Test"
+        return paParseTest()
+    end
     if paParseStatement_t == "If"
         return paParseIf()
     end
@@ -1394,6 +1412,1811 @@ $- ---------------------------------------------------------------------------
    the script path is present scan for the first non-flag argument after it.
    This also works if the parent later narrows `args` to script-only values.
    --------------------------------------------------------------------------- -$
+$- === inlined selfhost/parser.enm === -$
+$- Englishmen self-hosted parser (contract v1). -$
+$- Englishmen cannot import local .enm files yet, so the lexer lives here too. -$
+$- Native module imports are replaced by global builtins, so this source runs
+   both standalone and inside the regenerated compiler image. -$
+pLexFailure = null
+parseState = {tokens: [], pos: 0, loopDepth: 0, err: null}
+function lx_token(lx, type, value, line, col)
+    t = {type: type, value: value, line: line, col: col}
+    lx.tokens.add(t)
+    return t
+end
+function lx_fail(lx, line, col, message)
+    lx.err = {error: message, line: line, col: col}
+    return null
+end
+function lx_peek(lx, offset)
+    index = lx.i + offset
+    if index < 0 or index >= len(lx.chars)
+        return ""
+    end
+    return lx.chars[index]
+end
+function lx_advance(lx)
+    c = lx_peek(lx, 0)
+    if c == ""
+        return ""
+    end
+    lx.i += 1
+    if c == "\n"
+        lx.line += 1
+        lx.col = 1
+    else
+        lx.col += 1
+    end
+    return c
+end
+function lx_code(c)
+    n = charCode(c)
+    if n == null
+        return -1
+    end
+    return n
+end
+function lx_is_digit(c)
+    n = lx_code(c)
+    return n >= 48 and n <= 57
+end
+function lx_is_alpha(c)
+    n = lx_code(c)
+    return (n >= 97 and n <= 122) or (n >= 65 and n <= 90) or c == "_"
+end
+function lx_digit_value(c)
+    n = lx_code(c)
+    if n >= 48 and n <= 57
+        return n - 48
+    end
+    if n >= 97 and n <= 102
+        return n - 87
+    end
+    if n >= 65 and n <= 70
+        return n - 55
+    end
+    return -1
+end
+function lx_keyword_type(word)
+    if word == "if"
+        return "If"
+    end
+    if word == "else"
+        return "Else"
+    end
+    if word == "end"
+        return "End"
+    end
+    if word == "function"
+        return "Function"
+    end
+    if word == "return"
+        return "Return"
+    end
+    if word == "repeat"
+        return "Repeat"
+    end
+    if word == "while"
+        return "While"
+    end
+    if word == "for"
+        return "For"
+    end
+    if word == "in"
+        return "In"
+    end
+    if word == "import"
+        return "Import"
+    end
+    if word == "test"
+        return "Test"
+    end
+    if word == "and"
+        return "And"
+    end
+    if word == "or"
+        return "Or"
+    end
+    if word == "not"
+        return "Not"
+    end
+    if word == "break"
+        return "Break"
+    end
+    if word == "continue"
+        return "Continue"
+    end
+    if word == "div"
+        return "Div"
+    end
+    if word == "true"
+        return "True"
+    end
+    if word == "false"
+        return "False"
+    end
+    if word == "null"
+        return "Null"
+    end
+    return null
+end
+function lx_ends_expression(type)
+    return type == "Number" or type == "String" or type == "Interpolated" or type == "Identifier" or type == "True" or type == "False" or type == "Null" or type == "RParen" or type == "RBracket" or type == "RBrace" or type == "PlusPlus" or type == "MinusMinus"
+end
+function lx_skip_to_eol(lx)
+    while lx_peek(lx, 0) != "" and lx_peek(lx, 0) != "\n"
+    lx_advance(lx)
+end
+end
+function lx_skip_space(lx)
+    while true
+    c = lx_peek(lx, 0)
+    if c == " " or c == "\t" or (c != "" and charCode(c) == 13)
+        lx_advance(lx)
+    else if c == "$" and lx_peek(lx, 1) == "-"
+        cl = lx.line
+        cc = lx.col
+        lx_advance(lx)
+        lx_advance(lx)
+        closed = false
+        while lx_peek(lx, 0) != ""
+        ch = lx_advance(lx)
+        if ch == "-" and lx_peek(lx, 0) == "$"
+            lx_advance(lx)
+            closed = true
+            break
+        end
+    end
+    if not closed
+        lx_fail(lx, cl, cc, "Unterminated comment")
+        return null
+    end
+else
+    return true
+end
+end
+end
+function lx_read_number(lx, line, col)
+    c = lx_peek(lx, 0)
+    next = lx_peek(lx, 1)
+    if c == "0" and (next == "x" or next == "X" or next == "b" or next == "B" or next == "o" or next == "O")
+        radix = 10
+        if next == "x" or next == "X"
+            radix = 16
+        else if next == "b" or next == "B"
+            radix = 2
+        else
+            radix = 8
+        end
+        lx_advance(lx)
+        lx_advance(lx)
+        digits = ""
+        while lx_peek(lx, 0) != ""
+        d = lx_peek(lx, 0)
+        if d == "_"
+            lx_advance(lx)
+        else if lx_digit_value(d) >= 0 and lx_digit_value(d) < radix
+            digits += d
+            lx_advance(lx)
+        else
+            break
+        end
+    end
+    if digits == ""
+        lx_fail(lx, line, col, "Invalid numeric literal")
+        return null
+    end
+    return lx_token(lx, "Number", parseInt(digits, radix), line, col)
+end
+text = ""
+lastWasDigit = false
+while lx_peek(lx, 0) != ""
+c = lx_peek(lx, 0)
+if lx_is_digit(c)
+    text += c
+    lx_advance(lx)
+    lastWasDigit = true
+else if c == "_" and lastWasDigit and lx_is_digit(lx_peek(lx, 1))
+    lx_advance(lx)
+    lastWasDigit = false
+else
+    break
+end
+end
+if lx_peek(lx, 0) == "." and lx_is_digit(lx_peek(lx, 1))
+    text += "."
+    lx_advance(lx)
+    while lx_peek(lx, 0) != ""
+    c = lx_peek(lx, 0)
+    if lx_is_digit(c)
+        text += c
+        lx_advance(lx)
+    else if c == "_" and lx_is_digit(lx_peek(lx, 1))
+        lx_advance(lx)
+    else
+        break
+    end
+end
+end
+if lx_peek(lx, 0) == "e" or lx_peek(lx, 0) == "E"
+    expLine = lx.line
+    expCol = lx.col
+    lx_advance(lx)
+    exponent = ""
+    if lx_peek(lx, 0) == "+" or lx_peek(lx, 0) == "-"
+        exponent += lx_advance(lx)
+    end
+    sawDigit = false
+    while lx_peek(lx, 0) != ""
+    c = lx_peek(lx, 0)
+    if lx_is_digit(c)
+        exponent += c
+        lx_advance(lx)
+        sawDigit = true
+    else if c == "_" and sawDigit and lx_is_digit(lx_peek(lx, 1))
+        lx_advance(lx)
+    else
+        break
+    end
+end
+if not sawDigit
+    lx_fail(lx, expLine, expCol, "Invalid exponent in numeric literal")
+    return null
+end
+text += "e"
+text += exponent
+end
+return lx_token(lx, "Number", parseFloat(text), line, col)
+end
+function lx_read_interpolation(lx, stringLine, stringCol, exprLine, exprCol)
+    raw = ""
+    depth = 0
+    closed = false
+    while lx_peek(lx, 0) != ""
+    c = lx_peek(lx, 0)
+    if c == "\\"
+        raw += lx_advance(lx)
+        if lx_peek(lx, 0) != ""
+            raw += lx_advance(lx)
+        end
+    else if c == "\""
+        raw += lx_advance(lx)
+        while lx_peek(lx, 0) != ""
+        q = lx_advance(lx)
+        raw += q
+        if q == "\""
+            break
+        end
+        if q == "\\" and lx_peek(lx, 0) != ""
+            raw += lx_advance(lx)
+        end
+    end
+else if c == "$" and lx_peek(lx, 1) == "-"
+    raw += lx_advance(lx)
+    raw += lx_advance(lx)
+    while lx_peek(lx, 0) != ""
+    h = lx_advance(lx)
+    raw += h
+    if h == "-" and lx_peek(lx, 0) == "$"
+        raw += lx_advance(lx)
+        break
+    end
+end
+else if c == "\{"
+depth += 1
+raw += lx_advance(lx)
+else if c == "\}"
+lx_advance(lx)
+if depth == 0
+    closed = true
+    break
+end
+depth -= 1
+raw += "\}"
+else
+    raw += lx_advance(lx)
+end
+end
+if not closed
+    lx_fail(lx, exprLine, exprCol, "Unclosed interpolation")
+    return null
+end
+fragment = pLex(raw)
+if pLexFailure != null
+    lx.err = pLexFailure
+    return null
+end
+fixed = []
+for t in fragment
+    line = exprLine + t.line - 1
+    col = t.col
+    if t.line == 1
+        col = exprCol + t.col - 1
+    end
+    fixedTok = {type: t.type, value: t.value, line: line, col: col}
+    if t.type == "CompoundAssign"
+        fixedTok.op = t.op
+    end
+    fixed.add(fixedTok)
+end
+return fixed
+end
+function lx_read_string(lx, line, col)
+    lx_advance(lx)
+    literal = ""
+    parts = []
+    while true
+    c = lx_advance(lx)
+    if c == ""
+        lx_fail(lx, line, col, "Unterminated string literal")
+        return null
+    end
+    if c == "\""
+        break
+    end
+    if c == "\\"
+        e = lx_advance(lx)
+        if e == ""
+            lx_fail(lx, line, col, "Unterminated string literal")
+            return null
+        end
+        if e == "n"
+            literal += "\n"
+        else if e == "t"
+            literal += "\t"
+        else if e == "r"
+            literal += "\n"
+        else if e == "0"
+            literal += fromCharCode(0)
+        else if e == "u"
+            if lx_peek(lx, 0) != "\{"
+                lx_fail(lx, line, col, "Invalid unicode escape")
+                return null
+            end
+            lx_advance(lx)
+            hex = ""
+            closed = false
+            while lx_peek(lx, 0) != ""
+            h = lx_advance(lx)
+            if h == "\}"
+                closed = true
+                break
+            end
+            if lx_digit_value(h) < 0
+                lx_fail(lx, line, col, "Invalid unicode escape")
+                return null
+            end
+            hex += h
+        end
+        code = -1
+        if closed and len(hex) > 0
+            code = parseInt(hex, 16)
+        end
+        if not closed or code < 0 or code > 1114111 or (code >= 55296 and code <= 57343)
+            lx_fail(lx, line, col, "Invalid unicode escape")
+            return null
+        end
+        literal += fromCharCode(code)
+    else if e == "\""
+        literal += "\""
+    else if e == "\\"
+        literal += "\\"
+    else if e == "\{"
+        literal += "\{"
+    else if e == "\}"
+        literal += "\}"
+    else
+        literal += e
+    end
+else if c == "\{"
+    if lx_peek(lx, 0) == "\{"
+        lx_advance(lx)
+        literal += "\{"
+    else
+        if len(literal) > 0
+        parts.add({type: "Literal", value: literal})
+        literal = ""
+    end
+    exprLine = lx.line
+    exprCol = lx.col
+    fragment = lx_read_interpolation(lx, line, col, exprLine, exprCol)
+    if lx.err != null
+        return null
+    end
+    if len(fragment) == 0 or fragment[0].type == "Eof"
+        lx_fail(lx, exprLine, exprCol, "Empty interpolation")
+        return null
+    end
+    parts.add({type: "Expr", value: fragment})
+end
+else if c == "\}"
+if lx_peek(lx, 0) == "\}"
+    lx_advance(lx)
+end
+literal += "\}"
+else
+    literal += c
+end
+end
+if len(parts) == 0
+    return lx_token(lx, "String", literal, line, col)
+end
+if len(literal) > 0
+    parts.add({type: "Literal", value: literal})
+end
+return lx_token(lx, "Interpolated", parts, line, col)
+end
+function lx_compound(lx, op, line, col)
+    t = lx_token(lx, "CompoundAssign", op, line, col)
+    t.op = op
+    return t
+end
+function lx_read_symbol(lx, line, col)
+    c = lx_advance(lx)
+    next = lx_peek(lx, 0)
+    after = lx_peek(lx, 1)
+    if c == "+"
+        if next == "+"
+            lx_advance(lx)
+            return lx_token(lx, "PlusPlus", null, line, col)
+        end
+        if next == "="
+            lx_advance(lx)
+            return lx_compound(lx, "+", line, col)
+        end
+        return lx_token(lx, "Plus", null, line, col)
+    end
+    if c == "-"
+        if next == "-"
+            lx_advance(lx)
+            return lx_token(lx, "MinusMinus", null, line, col)
+        end
+        if next == "="
+            lx_advance(lx)
+            return lx_compound(lx, "-", line, col)
+        end
+        return lx_token(lx, "Minus", null, line, col)
+    end
+    if c == "*"
+        if next == "*" and after == "="
+            lx_advance(lx)
+            lx_advance(lx)
+            return lx_compound(lx, "**", line, col)
+        end
+        if next == "*"
+            lx_advance(lx)
+            return lx_token(lx, "Pow", null, line, col)
+        end
+        if next == "="
+            lx_advance(lx)
+            return lx_compound(lx, "*", line, col)
+        end
+        return lx_token(lx, "Star", null, line, col)
+    end
+    if c == "/"
+        if next == "/" and after == "="
+            lx_advance(lx)
+            lx_advance(lx)
+            return lx_compound(lx, "//", line, col)
+        end
+        if next == "/"
+            lx_advance(lx)
+            return lx_token(lx, "FloorDiv", null, line, col)
+        end
+        if next == "="
+            lx_advance(lx)
+            return lx_compound(lx, "/", line, col)
+        end
+        return lx_token(lx, "Slash", null, line, col)
+    end
+    if c == "%"
+        if next == "="
+            lx_advance(lx)
+            return lx_compound(lx, "%", line, col)
+        end
+        return lx_token(lx, "Percent", null, line, col)
+    end
+    if c == "("
+        return lx_token(lx, "LParen", null, line, col)
+    end
+    if c == ")"
+        return lx_token(lx, "RParen", null, line, col)
+    end
+    if c == "["
+        return lx_token(lx, "LBracket", null, line, col)
+    end
+    if c == "]"
+        return lx_token(lx, "RBracket", null, line, col)
+    end
+    if c == "\{"
+        return lx_token(lx, "LBrace", null, line, col)
+    end
+    if c == "\}"
+        return lx_token(lx, "RBrace", null, line, col)
+    end
+    if c == "."
+        return lx_token(lx, "Dot", null, line, col)
+    end
+    if c == ","
+        return lx_token(lx, "Comma", null, line, col)
+    end
+    if c == ":"
+        return lx_token(lx, "Colon", null, line, col)
+    end
+    if c == "&"
+        if next == "&"
+            lx_advance(lx)
+            return lx_token(lx, "AndAlso", null, line, col)
+        end
+        if next == "="
+            lx_advance(lx)
+            return lx_compound(lx, "&", line, col)
+        end
+        return lx_token(lx, "BitAnd", null, line, col)
+    end
+    if c == "|"
+        if next == "|"
+            lx_advance(lx)
+            return lx_token(lx, "OrElse", null, line, col)
+        end
+        if next == "="
+            lx_advance(lx)
+            return lx_compound(lx, "|", line, col)
+        end
+        return lx_token(lx, "BitOr", null, line, col)
+    end
+    if c == "^"
+        if next == "="
+            lx_advance(lx)
+            return lx_compound(lx, "^", line, col)
+        end
+        return lx_token(lx, "BitXor", null, line, col)
+    end
+    if c == "~"
+        return lx_token(lx, "BitNot", null, line, col)
+    end
+    if c == "?"
+        if next == "?"
+            lx_advance(lx)
+            return lx_token(lx, "NullCoalesce", null, line, col)
+        end
+        return lx_token(lx, "Question", null, line, col)
+    end
+    if c == "="
+        if next == "="
+            lx_advance(lx)
+            return lx_token(lx, "Eq", null, line, col)
+        end
+        return lx_token(lx, "Assign", null, line, col)
+    end
+    if c == "!"
+        if next == "="
+            lx_advance(lx)
+            return lx_token(lx, "NotEq", null, line, col)
+        end
+        return lx_token(lx, "Bang", null, line, col)
+    end
+    if c == ">"
+        if next == "="
+            lx_advance(lx)
+            return lx_token(lx, "GtEq", null, line, col)
+        end
+        if next == ">" and after == "="
+            lx_advance(lx)
+            lx_advance(lx)
+            return lx_compound(lx, ">>", line, col)
+        end
+        if next == ">"
+            lx_advance(lx)
+            return lx_token(lx, "Shr", null, line, col)
+        end
+        return lx_token(lx, "Gt", null, line, col)
+    end
+    if c == "<"
+        if next == "="
+            lx_advance(lx)
+            return lx_token(lx, "LtEq", null, line, col)
+        end
+        if next == "<" and after == "="
+            lx_advance(lx)
+            lx_advance(lx)
+            return lx_compound(lx, "<<", line, col)
+        end
+        if next == "<"
+            lx_advance(lx)
+            return lx_token(lx, "Shl", null, line, col)
+        end
+        return lx_token(lx, "Lt", null, line, col)
+    end
+    lx_fail(lx, line, col, "Unexpected character '" + c + "'")
+    return null
+end
+function lx_read_identifier(lx, line, col)
+    word = ""
+    while lx_is_alpha(lx_peek(lx, 0)) or lx_is_digit(lx_peek(lx, 0))
+    word += lx_advance(lx)
+end
+tokType = lx_keyword_type(word)
+if tokType == null
+    tokType = "Identifier"
+end
+return lx_token(lx, tokType, word, line, col)
+end
+function pLex(source)
+    pLexFailure = null
+    lx = {chars: source.split(""), i: 0, line: 1, col: 1, tokens: [], err: null}
+    while true
+    if lx_skip_space(lx) == null
+        break
+    end
+    line = lx.line
+    col = lx.col
+    c = lx_peek(lx, 0)
+    if c == ""
+        lx_token(lx, "Eof", null, line, col)
+        break
+    end
+    if c == "\n"
+        lx_advance(lx)
+        lx_token(lx, "Newline", null, line, col)
+        continue
+    end
+    if c == "#"
+        lx_skip_to_eol(lx)
+        continue
+    end
+    if c == "/" and lx_peek(lx, 1) == "/" and lx_peek(lx, 2) != "="
+        isOperator = false
+        if len(lx.tokens) > 0
+            previous = lx.tokens[len(lx.tokens) - 1]
+            if lx_ends_expression(previous.type) and previous.line == lx.line
+                isOperator = true
+            end
+        end
+        if not isOperator
+            lx_skip_to_eol(lx)
+            continue
+        end
+    end
+    if lx_is_digit(c)
+        lx_read_number(lx, line, col)
+        if lx.err != null
+            break
+        end
+        continue
+    end
+    if c == "\""
+        lx_read_string(lx, line, col)
+        if lx.err != null
+            break
+        end
+        continue
+    end
+    if lx_is_alpha(c)
+        lx_read_identifier(lx, line, col)
+        continue
+    end
+    lx_read_symbol(lx, line, col)
+    if lx.err != null
+        break
+    end
+end
+if lx.err != null
+    pLexFailure = lx.err
+    return null
+end
+return lx.tokens
+end
+$- ---------- Parser state and token helpers ---------- -$
+function p_span(tok)
+    return {line: tok.line, col: tok.col}
+end
+function p_fail(message, tok)
+    parseState.err = {error: message, line: tok.line, col: tok.col}
+    return null
+end
+function p_fail_span(message, span)
+    parseState.err = {error: message, line: span.line, col: span.col}
+    return null
+end
+function p_peek()
+    return parseState.tokens[parseState.pos]
+end
+function p_type()
+    return p_peek().type
+end
+function p_at_end()
+    return p_type() == "Eof"
+end
+function p_advance()
+    tok = p_peek()
+    if tok.type != "Eof"
+        parseState.pos += 1
+    end
+    return tok
+end
+function p_check(type)
+    return p_type() == type
+end
+function p_matches(type)
+    if p_check(type)
+        p_advance()
+        return true
+    end
+    return false
+end
+function p_skip_newlines()
+    while p_check("Newline")
+    p_advance()
+end
+end
+function p_describe(tok)
+    if tok.type == "Number"
+        return "number '" + toString(tok.value) + "'"
+    end
+    if tok.type == "String"
+        return "string \"" + tok.value + "\""
+    end
+    if tok.type == "Identifier"
+        return "identifier '" + tok.value + "'"
+    end
+    if tok.type == "Eof"
+        return "end of file"
+    end
+    if tok.type == "Newline"
+        return "newline"
+    end
+    return "'" + tok.type + "'"
+end
+function p_expect(type, context)
+    if p_check(type)
+        return p_advance()
+    end
+    tok = p_peek()
+    return p_fail("Expected " + type + " " + context + ", found " + p_describe(tok), tok)
+end
+function p_end_of_statement()
+    tok = p_peek()
+    if tok.type == "Newline" or tok.type == "Eof"
+        p_skip_newlines()
+        return true
+    end
+    p_fail("Expected end of line, found " + p_describe(tok), tok)
+    return null
+end
+function p_expect_identifier(context)
+    tok = p_peek()
+    if tok.type == "Identifier"
+        p_advance()
+        return tok.value
+    end
+    p_fail("Expected identifier " + context + ", found " + p_describe(tok), tok)
+    return null
+end
+function p_keyword_name(tok)
+    if tok.type == "True"
+        return "true"
+    end
+    if tok.type == "False"
+        return "false"
+    end
+    if tok.type == "Null"
+        return "null"
+    end
+    if tok.type == "If"
+        return "if"
+    end
+    if tok.type == "Else"
+        return "else"
+    end
+    if tok.type == "End"
+        return "end"
+    end
+    if tok.type == "Function"
+        return "function"
+    end
+    if tok.type == "Return"
+        return "return"
+    end
+    if tok.type == "Repeat"
+        return "repeat"
+    end
+    if tok.type == "While"
+        return "while"
+    end
+    if tok.type == "For"
+        return "for"
+    end
+    if tok.type == "In"
+        return "in"
+    end
+    if tok.type == "Import"
+        return "import"
+    end
+    if tok.type == "Test"
+        return "test"
+    end
+    if tok.type == "And"
+        return "and"
+    end
+    if tok.type == "Or"
+        return "or"
+    end
+    if tok.type == "Not"
+        return "not"
+    end
+    if tok.type == "Break"
+        return "break"
+    end
+    if tok.type == "Continue"
+        return "continue"
+    end
+    if tok.type == "Div"
+        return "div"
+    end
+    return null
+end
+function p_expect_member_name(context)
+    tok = p_peek()
+    name = null
+    if tok.type == "Identifier"
+        name = tok.value
+    else
+        name = p_keyword_name(tok)
+    end
+    if name == null
+        p_fail("Expected member name " + context + ", found " + p_describe(tok), tok)
+        return null
+    end
+    p_advance()
+    return name
+end
+function p_to_assignable(expr, span)
+    if expr.kind == "Variable"
+        return {kind: "Variable", name: expr.name}
+    end
+    if expr.kind == "PropertyAccess"
+        return {kind: "Property", base: expr.base, name: expr.name}
+    end
+    if expr.kind == "Index"
+        return {kind: "Index", base: expr.base, index: expr.index}
+    end
+    p_fail_span("Invalid assignment target", span)
+    return null
+end
+$- ---------- Statements ---------- -$
+function p_parse_program()
+    statements = []
+    p_skip_newlines()
+    while not p_at_end()
+    stmt = p_statement()
+    if parseState.err != null
+        return null
+    end
+    statements.add(stmt)
+    p_skip_newlines()
+end
+return statements
+end
+function p_parse_block_until(terminators)
+    statements = []
+    p_skip_newlines()
+    while not terminators.contains(p_type()) and not p_at_end()
+    stmt = p_statement()
+    if parseState.err != null
+        return null
+    end
+    statements.add(stmt)
+    p_skip_newlines()
+end
+return statements
+end
+function p_repeat_is_call()
+    if not p_check("Repeat")
+        return false
+    end
+    if parseState.pos + 1 >= len(parseState.tokens)
+        return false
+    end
+    if parseState.tokens[parseState.pos + 1].type != "LParen"
+        return false
+    end
+    depth = 0
+    i = parseState.pos + 1
+    while i < len(parseState.tokens)
+    t = parseState.tokens[i].type
+    if t == "LParen"
+        depth += 1
+    else if t == "RParen"
+        depth -= 1
+        if depth == 0
+            return false
+        end
+    else if t == "Comma" and depth == 1
+        return true
+    end
+    i += 1
+end
+return false
+end
+function p_parse_test()
+    tok = p_peek()
+    span = p_span(tok)
+    p_advance()
+    nameTok = p_peek()
+    if nameTok.type != "String"
+        return p_fail("test name must be a string", nameTok)
+    end
+    name = nameTok.value
+    p_advance()
+    if p_end_of_statement() == null
+        return null
+    end
+    body = p_parse_block_until(["End"])
+    if parseState.err != null
+        return null
+    end
+    endTok = p_peek()
+    if endTok.type != "End"
+        return p_fail("Expected 'end' to close 'test'", endTok)
+    end
+    p_advance()
+    if p_end_of_statement() == null
+        return null
+    end
+    return {kind: "Test", span: span, name: name, body: body}
+end
+function p_statement()
+    tok = p_peek()
+    span = p_span(tok)
+    t = tok.type
+    if t == "Test"
+        return p_parse_test()
+    end
+    if t == "If"
+        return p_parse_if()
+    end
+    if t == "Function"
+        return p_parse_function()
+    end
+    if t == "Return"
+        p_advance()
+        if p_check("Newline") or p_at_end()
+            if p_end_of_statement() == null
+                return null
+            end
+            return {kind: "Return", span: span, value: null}
+        end
+        value = p_expression()
+        if parseState.err != null
+            return null
+        end
+        if p_end_of_statement() == null
+            return null
+        end
+        return {kind: "Return", span: span, value: value}
+    end
+    if t == "Repeat"
+        if p_repeat_is_call()
+            return p_assign_or_expr()
+        end
+        return p_parse_repeat()
+    end
+    if t == "While"
+        return p_parse_while()
+    end
+    if t == "For"
+        return p_parse_for()
+    end
+    if t == "Break"
+        p_advance()
+        if parseState.loopDepth == 0
+            return p_fail("'break' can only be used inside a loop", tok)
+        end
+        if p_end_of_statement() == null
+            return null
+        end
+        return {kind: "Break", span: span}
+    end
+    if t == "Continue"
+        p_advance()
+        if parseState.loopDepth == 0
+            return p_fail("'continue' can only be used inside a loop", tok)
+        end
+        if p_end_of_statement() == null
+            return null
+        end
+        return {kind: "Continue", span: span}
+    end
+    if t == "Import"
+        p_advance()
+        name = p_expect_identifier("after 'import'")
+        if parseState.err != null
+            return null
+        end
+        if p_end_of_statement() == null
+            return null
+        end
+        return {kind: "Import", span: span, name: name}
+    end
+    return p_assign_or_expr()
+end
+function p_parse_if()
+    tok = p_peek()
+    span = p_span(tok)
+    p_advance()
+    branches = []
+    condition = p_expression()
+    if parseState.err != null
+        return null
+    end
+    if p_end_of_statement() == null
+        return null
+    end
+    body = p_parse_block_until(["Else", "End"])
+    if parseState.err != null
+        return null
+    end
+    branches.add({condition: condition, body: body})
+    elseBody = null
+    while p_check("Else")
+    p_advance()
+    if p_check("If")
+        p_advance()
+        nextCondition = p_expression()
+        if parseState.err != null
+            return null
+        end
+        if p_end_of_statement() == null
+            return null
+        end
+        nextBody = p_parse_block_until(["Else", "End"])
+        if parseState.err != null
+            return null
+        end
+        branches.add({condition: nextCondition, body: nextBody})
+    else
+        if p_end_of_statement() == null
+        return null
+    end
+    elseBody = p_parse_block_until(["End"])
+    if parseState.err != null
+        return null
+    end
+    break
+end
+end
+if p_expect("End", "to close 'if'") == null
+    return null
+end
+if p_end_of_statement() == null
+    return null
+end
+return {kind: "If", span: span, branches: branches, else: elseBody}
+end
+function p_parse_function()
+    tok = p_peek()
+    span = p_span(tok)
+    p_advance()
+    name = p_expect_identifier("for function name")
+    if parseState.err != null
+        return null
+    end
+    if p_expect("LParen", "after function name") == null
+        return null
+    end
+    params = []
+    if not p_check("RParen")
+        while true
+        param = p_expect_identifier("in parameter list")
+        if parseState.err != null
+            return null
+        end
+        params.add(param)
+        if not p_matches("Comma")
+            break
+        end
+    end
+end
+if p_expect("RParen", "to close parameter list") == null
+    return null
+end
+if p_end_of_statement() == null
+    return null
+end
+outerDepth = parseState.loopDepth
+parseState.loopDepth = 0
+body = p_parse_block_until(["End"])
+parseState.loopDepth = outerDepth
+if parseState.err != null
+    return null
+end
+if p_expect("End", "to close function") == null
+    return null
+end
+if p_end_of_statement() == null
+    return null
+end
+return {kind: "FunctionDef", span: span, name: name, params: params, body: body}
+end
+function p_parse_repeat()
+    tok = p_peek()
+    span = p_span(tok)
+    p_advance()
+    count = p_expression()
+    if parseState.err != null
+        return null
+    end
+    if p_end_of_statement() == null
+        return null
+    end
+    parseState.loopDepth += 1
+    body = p_parse_block_until(["End"])
+    parseState.loopDepth -= 1
+    if parseState.err != null
+        return null
+    end
+    if p_expect("End", "to close 'repeat'") == null
+        return null
+    end
+    if p_end_of_statement() == null
+        return null
+    end
+    return {kind: "Repeat", span: span, count: count, body: body}
+end
+function p_parse_while()
+    tok = p_peek()
+    span = p_span(tok)
+    p_advance()
+    condition = p_expression()
+    if parseState.err != null
+        return null
+    end
+    if p_end_of_statement() == null
+        return null
+    end
+    parseState.loopDepth += 1
+    body = p_parse_block_until(["End"])
+    parseState.loopDepth -= 1
+    if parseState.err != null
+        return null
+    end
+    if p_expect("End", "to close 'while'") == null
+        return null
+    end
+    if p_end_of_statement() == null
+        return null
+    end
+    return {kind: "While", span: span, condition: condition, body: body}
+end
+function p_parse_for()
+    tok = p_peek()
+    span = p_span(tok)
+    p_advance()
+    name = p_expect_identifier("after 'for'")
+    if parseState.err != null
+        return null
+    end
+    if p_expect("In", "after loop variable") == null
+        return null
+    end
+    iterable = p_expression()
+    if parseState.err != null
+        return null
+    end
+    if p_end_of_statement() == null
+        return null
+    end
+    parseState.loopDepth += 1
+    body = p_parse_block_until(["End"])
+    parseState.loopDepth -= 1
+    if parseState.err != null
+        return null
+    end
+    if p_expect("End", "to close 'for'") == null
+        return null
+    end
+    if p_end_of_statement() == null
+        return null
+    end
+    return {kind: "ForIn", span: span, name: name, iterable: iterable, body: body}
+end
+function p_assign_or_expr()
+    tok = p_peek()
+    span = p_span(tok)
+    expr = p_expression()
+    if parseState.err != null
+        return null
+    end
+    if p_matches("Assign")
+        value = p_expression()
+        if parseState.err != null
+            return null
+        end
+        if p_end_of_statement() == null
+            return null
+        end
+        target = p_to_assignable(expr, span)
+        if parseState.err != null
+            return null
+        end
+        return {kind: "Assign", span: span, target: target, value: value}
+    end
+    if p_check("CompoundAssign")
+        opTok = p_peek()
+        opSpan = p_span(opTok)
+        p_advance()
+        value = p_expression()
+        if parseState.err != null
+            return null
+        end
+        if p_end_of_statement() == null
+            return null
+        end
+        target = p_to_assignable(expr, opSpan)
+        if parseState.err != null
+            return null
+        end
+        return {kind: "CompoundAssign", span: opSpan, target: target, op: opTok.op, value: value}
+    end
+    if p_end_of_statement() == null
+        return null
+    end
+    return {kind: "ExprStmt", span: span, expr: expr}
+end
+$- ---------- Expressions (precedence climbing) ---------- -$
+function p_binary(op, left, right, tok)
+    return {kind: "Binary", op: op, left: left, right: right, span: p_span(tok)}
+end
+function p_unary_node(op, operand, tok)
+    return {kind: "Unary", op: op, operand: operand, span: p_span(tok)}
+end
+function p_expression()
+    condition = p_coalesce()
+    if parseState.err != null
+        return null
+    end
+    if p_check("Question")
+        tok = p_peek()
+        p_advance()
+        whenTrue = p_expression()
+        if parseState.err != null
+            return null
+        end
+        if p_expect("Colon", "after the true branch of '?'") == null
+            return null
+        end
+        whenFalse = p_expression()
+        if parseState.err != null
+            return null
+        end
+        return {kind: "Ternary", condition: condition, whenTrue: whenTrue, whenFalse: whenFalse, span: p_span(tok)}
+    end
+    return condition
+end
+function p_coalesce()
+    left = p_or()
+    if parseState.err != null
+        return null
+    end
+    if p_check("NullCoalesce")
+        tok = p_peek()
+        p_advance()
+        right = p_coalesce()
+        if parseState.err != null
+            return null
+        end
+        return p_binary("??", left, right, tok)
+    end
+    return left
+end
+function p_or()
+    left = p_bit_or()
+    if parseState.err != null
+        return null
+    end
+    while p_check("Or") or p_check("OrElse")
+    tok = p_peek()
+    p_advance()
+    right = p_bit_or()
+    if parseState.err != null
+        return null
+    end
+    left = p_binary("or", left, right, tok)
+end
+return left
+end
+function p_bit_or()
+    left = p_bit_xor()
+    if parseState.err != null
+        return null
+    end
+    while p_check("BitOr")
+    tok = p_peek()
+    p_advance()
+    right = p_bit_xor()
+    if parseState.err != null
+        return null
+    end
+    left = p_binary("|", left, right, tok)
+end
+return left
+end
+function p_bit_xor()
+    left = p_bit_and()
+    if parseState.err != null
+        return null
+    end
+    while p_check("BitXor")
+    tok = p_peek()
+    p_advance()
+    right = p_bit_and()
+    if parseState.err != null
+        return null
+    end
+    left = p_binary("^", left, right, tok)
+end
+return left
+end
+function p_bit_and()
+    left = p_shift()
+    if parseState.err != null
+        return null
+    end
+    while p_check("BitAnd")
+    tok = p_peek()
+    p_advance()
+    right = p_shift()
+    if parseState.err != null
+        return null
+    end
+    left = p_binary("&", left, right, tok)
+end
+return left
+end
+function p_shift()
+    left = p_and()
+    if parseState.err != null
+        return null
+    end
+    while p_check("Shl") or p_check("Shr")
+    tok = p_peek()
+    op = "<<"
+    if tok.type == "Shr"
+        op = ">>"
+    end
+    p_advance()
+    right = p_and()
+    if parseState.err != null
+        return null
+    end
+    left = p_binary(op, left, right, tok)
+end
+return left
+end
+function p_and()
+    left = p_not()
+    if parseState.err != null
+        return null
+    end
+    while p_check("And") or p_check("AndAlso")
+    tok = p_peek()
+    p_advance()
+    right = p_not()
+    if parseState.err != null
+        return null
+    end
+    left = p_binary("and", left, right, tok)
+end
+return left
+end
+function p_not()
+    if p_check("Not") or p_check("Bang")
+        tok = p_peek()
+        p_advance()
+        operand = p_not()
+        if parseState.err != null
+            return null
+        end
+        return p_unary_node("not", operand, tok)
+    end
+    return p_comparison()
+end
+function p_comparison()
+    left = p_additive()
+    if parseState.err != null
+        return null
+    end
+    while true
+    tok = p_peek()
+    op = ""
+    if tok.type == "Eq"
+        op = "=="
+    end
+    if tok.type == "NotEq"
+        op = "!="
+    end
+    if tok.type == "Gt"
+        op = ">"
+    end
+    if tok.type == "Lt"
+        op = "<"
+    end
+    if tok.type == "GtEq"
+        op = ">="
+    end
+    if tok.type == "LtEq"
+        op = "<="
+    end
+    if op == ""
+        break
+    end
+    p_advance()
+    right = p_additive()
+    if parseState.err != null
+        return null
+    end
+    left = p_binary(op, left, right, tok)
+end
+return left
+end
+function p_additive()
+    left = p_multiplicative()
+    if parseState.err != null
+        return null
+    end
+    while p_check("Plus") or p_check("Minus")
+    tok = p_peek()
+    op = "+"
+    if tok.type == "Minus"
+        op = "-"
+    end
+    p_advance()
+    right = p_multiplicative()
+    if parseState.err != null
+        return null
+    end
+    left = p_binary(op, left, right, tok)
+end
+return left
+end
+function p_multiplicative()
+    left = p_unary()
+    if parseState.err != null
+        return null
+    end
+    while true
+    tok = p_peek()
+    op = ""
+    if tok.type == "Star"
+        op = "*"
+    end
+    if tok.type == "Slash"
+        op = "/"
+    end
+    if tok.type == "Percent"
+        op = "%"
+    end
+    if tok.type == "FloorDiv" or tok.type == "Div"
+        op = "//"
+    end
+    if op == ""
+        break
+    end
+    p_advance()
+    right = p_unary()
+    if parseState.err != null
+        return null
+    end
+    left = p_binary(op, left, right, tok)
+end
+return left
+end
+function p_unary()
+    if p_check("Minus") or p_check("Not") or p_check("Bang") or p_check("BitNot")
+        tok = p_peek()
+        op = "not"
+        if tok.type == "Minus"
+            op = "-"
+        end
+        if tok.type == "BitNot"
+            op = "~"
+        end
+        p_advance()
+        operand = p_unary()
+        if parseState.err != null
+            return null
+        end
+        return p_unary_node(op, operand, tok)
+    end
+    return p_power()
+end
+function p_power()
+    left = p_postfix()
+    if parseState.err != null
+        return null
+    end
+    if p_check("Pow")
+        tok = p_peek()
+        p_advance()
+        right = p_unary()
+        if parseState.err != null
+            return null
+        end
+        return p_binary("**", left, right, tok)
+    end
+    return left
+end
+function p_call_args()
+    if p_expect("LParen", "to start argument list") == null
+        return null
+    end
+    callArgs = []
+    if not p_check("RParen")
+        while true
+        arg = p_expression()
+        if parseState.err != null
+            return null
+        end
+        callArgs.add(arg)
+        if not p_matches("Comma")
+            break
+        end
+    end
+end
+if p_expect("RParen", "to close argument list") == null
+    return null
+end
+return callArgs
+end
+function p_postfix()
+    expr = p_primary()
+    if parseState.err != null
+        return null
+    end
+    while true
+    if p_matches("Dot")
+        name = p_expect_member_name("after '.'")
+        if parseState.err != null
+            return null
+        end
+        if p_check("LParen")
+            callArgs = p_call_args()
+            if parseState.err != null
+                return null
+            end
+            expr = {kind: "MethodCall", receiver: expr, name: name, args: callArgs}
+        else
+            expr = {kind: "PropertyAccess", base: expr, name: name}
+        end
+    else if p_matches("LBracket")
+        index = p_expression()
+        if parseState.err != null
+            return null
+        end
+        if p_expect("RBracket", "to close index expression") == null
+            return null
+        end
+        expr = {kind: "Index", base: expr, index: index}
+    else if p_check("LParen")
+        callArgs = p_call_args()
+        if parseState.err != null
+            return null
+        end
+        expr = {kind: "Call", callee: expr, args: callArgs}
+    else if p_check("PlusPlus") or p_check("MinusMinus")
+        tok = p_peek()
+        op = "++"
+        if tok.type == "MinusMinus"
+            op = "--"
+        end
+        target = p_to_assignable(expr, p_span(tok))
+        if parseState.err != null
+            return null
+        end
+        p_advance()
+        expr = {kind: "Postfix", op: op, target: target, span: p_span(tok)}
+    else
+        break
+    end
+end
+return expr
+end
+function p_parse_interpolated(parts, outerSpan)
+    hasExpression = false
+    for part in parts
+        if part.type == "Expr"
+            hasExpression = true
+        end
+    end
+    acc = null
+    if hasExpression
+        acc = {kind: "String", value: ""}
+    end
+    for part in parts
+        span = outerSpan
+        expr = null
+        if part.type == "Literal"
+            expr = {kind: "String", value: part.value}
+        else
+            fragment = part.value
+            for tok in fragment
+                if tok.type != "Newline" and tok.type != "Eof"
+                    span = p_span(tok)
+                    break
+                end
+            end
+            savedTokens = parseState.tokens
+            savedPos = parseState.pos
+            savedLoopDepth = parseState.loopDepth
+            savedError = parseState.err
+            parseState.tokens = fragment
+            parseState.pos = 0
+            parseState.loopDepth = 0
+            parseState.err = null
+            p_skip_newlines()
+            expr = p_expression()
+            if parseState.err == null
+                p_skip_newlines()
+                if not p_at_end()
+                    tok = p_peek()
+                    p_fail("Unexpected token " + p_describe(tok) + " in interpolation", tok)
+                end
+            end
+            innerError = parseState.err
+            parseState.tokens = savedTokens
+            parseState.pos = savedPos
+            parseState.loopDepth = savedLoopDepth
+            parseState.err = savedError
+            if innerError != null
+                parseState.err = innerError
+                return null
+            end
+        end
+        if acc == null
+            acc = expr
+        else
+            acc = {kind: "Binary", op: "+", left: acc, right: expr, span: span}
+        end
+    end
+    if acc == null
+        acc = {kind: "String", value: ""}
+    end
+    return acc
+end
+function p_primary()
+    tok = p_peek()
+    span = p_span(tok)
+    nextIsCall = false
+    if parseState.pos + 1 < len(parseState.tokens)
+        if parseState.tokens[parseState.pos + 1].type == "LParen"
+            nextIsCall = true
+        end
+    end
+    t = tok.type
+    if t == "Number"
+        p_advance()
+        return {kind: "Number", value: tok.value}
+    end
+    if t == "String"
+        p_advance()
+        return {kind: "String", value: tok.value}
+    end
+    if t == "Interpolated"
+        p_advance()
+        return p_parse_interpolated(tok.value, span)
+    end
+    if t == "True"
+        p_advance()
+        return {kind: "Bool", value: true}
+    end
+    if t == "False"
+        p_advance()
+        return {kind: "Bool", value: false}
+    end
+    if t == "Null"
+        p_advance()
+        return {kind: "Null"}
+    end
+    if t == "Identifier"
+        p_advance()
+        return {kind: "Variable", name: tok.value}
+    end
+    if t == "LParen"
+        p_advance()
+        p_skip_newlines()
+        inner = p_expression()
+        if parseState.err != null
+            return null
+        end
+        p_skip_newlines()
+        if p_expect("RParen", "to close parenthesized expression") == null
+            return null
+        end
+        return inner
+    end
+    if t == "LBracket"
+        return p_array_literal()
+    end
+    if t == "LBrace"
+        return p_object_literal()
+    end
+    keyword = p_keyword_name(tok)
+    if nextIsCall and keyword != null
+        p_advance()
+        return {kind: "Variable", name: keyword}
+    end
+    p_fail("Unexpected token " + p_describe(tok), tok)
+    return null
+end
+function p_array_literal()
+    if p_expect("LBracket", "to start array literal") == null
+        return null
+    end
+    items = []
+    p_skip_newlines()
+    if not p_check("RBracket")
+        while true
+        p_skip_newlines()
+        item = p_expression()
+        if parseState.err != null
+            return null
+        end
+        items.add(item)
+        p_skip_newlines()
+        if not p_matches("Comma")
+            break
+        end
+    end
+end
+p_skip_newlines()
+if p_expect("RBracket", "to close array literal") == null
+    return null
+end
+return {kind: "Array", items: items}
+end
+function p_object_literal()
+    if p_expect("LBrace", "to start object literal") == null
+        return null
+    end
+    fields = []
+    p_skip_newlines()
+    if not p_check("RBrace")
+        while true
+        p_skip_newlines()
+        name = p_expect_member_name("as object key")
+        if parseState.err != null
+            return null
+        end
+        if p_expect("Colon", "after object key") == null
+            return null
+        end
+        p_skip_newlines()
+        value = p_expression()
+        if parseState.err != null
+            return null
+        end
+        fields.add({name: name, value: value})
+        p_skip_newlines()
+        if not p_matches("Comma")
+            break
+        end
+    end
+end
+p_skip_newlines()
+if p_expect("RBrace", "to close object literal") == null
+    return null
+end
+return {kind: "Object", fields: fields}
+end
+function pParse(tokens)
+    parseState = {tokens: tokens, pos: 0, loopDepth: 0, err: null}
+    statements = p_parse_program()
+    if parseState.err != null
+        return parseState.err
+    end
+    return {version: 1, statements: statements}
+end
 $- === inlined selfhost/codegen_ir.enm === -$
 $- Pure-Englishmen AST -> emb IR code generator.
    Self-contained: no local .enm imports and no native module imports in the
@@ -2025,6 +3848,11 @@ end
 if cgStmt_kind == "Import"
     cgStmt_name = cgExpectString(cgNeed(cgStmt_stmt, "name", "Import"), "module name")
     cgEmit(cgStmt_ctx, "Import", cgName(cgStmt_ctx, cgStmt_name), 0, cgStmt_span)
+    return null
+end
+$- `test` blocks are compiled only by the test runner. Normal programs skip
+   them, so adding tests to a source file never changes its runtime output. -$
+if cgStmt_kind == "Test"
     return null
 end
 assert(false, "cgCodegen: unsupported statement kind '" + toString(cgStmt_kind) + "'")
@@ -4301,6 +6129,15 @@ vmFrames = []
 vmCallHook = null
 vmMethodHook = null
 vmImportHook = null
+$- A scope-shaped object ({vars: {...}, parent: null}) supplied by callers
+   such as the built-in test runner. It is the parent of the root scope and
+   lets hooks resolve global builtins without changing ordinary VM runs. -$
+vmGlobals = null
+$- Optional seed vars and the root scope of the most recent run. The test
+   runner uses these to run setup once and give each test a snapshot of the
+   resulting globals. -$
+vmSeedVars = null
+vmLastScope = null
 vmCallPushedFrame = false
 vmMaxFrames = 512
 function vmErr(vmErr_kind, vmErr_message, vmErr_op, vmErr_line, vmErr_col)
@@ -7418,6 +9255,799 @@ function rtExecute()
     end
 end
 return null
+end
+$- === inlined selfhost/test_runner.enm === -$
+$-!
+    selfhost/test_runner.enm
+
+    The Englishmen half of the built-in test runner. It is inlined into
+    selfhost/full.enm by tools/regen_selfhost.py; the driver in full.enm calls
+    `emTestMain(argv, start)` when its first program argument is `test`.
+
+    The runner discovers `*.enm` files, collects `test "name" ... end` blocks
+    from their AST, and executes each block on the self-hosted VM with the
+    file's non-test statements as setup. Global builtins are resolved through
+    a scope supplied to vm_core and a call hook, so a failing `assert` becomes
+    a structured VM error instead of aborting the whole run. The driver prints
+    the TAP-like summary; no new bytecode opcodes or host builtins are needed.
+
+    All helpers use the `emTest` prefix so this file is safe to inline.
+!-$
+function emTestScope(emTestScope_vars)
+    return {vars: emTestScope_vars, parent: null}
+end
+function emTestNative(emTestNative_name)
+    return {__emTestNative: emTestNative_name}
+end
+function emTestArg(emTestArg_args, emTestArg_index, emTestArg_fallback)
+    if emTestArg_index >= 0 and emTestArg_index < len(emTestArg_args)
+        return emTestArg_args[emTestArg_index]
+    end
+    return emTestArg_fallback
+end
+function emTestNumber(emTestNumber_args, emTestNumber_index, emTestNumber_fallback)
+    value = emTestArg(emTestNumber_args, emTestNumber_index, emTestNumber_fallback)
+    if isNumber(value)
+        return value
+    end
+    return emTestNumber_fallback
+end
+function emTestString(emTestString_args, emTestString_index, emTestString_fallback)
+    value = emTestArg(emTestString_args, emTestString_index, emTestString_fallback)
+    if isString(value)
+        return value
+    end
+    return emTestString_fallback
+end
+function emTestTruthy(emTestTruthy_value)
+    if emTestTruthy_value == null or emTestTruthy_value == false
+        return false
+    end
+    if emTestTruthy_value == true
+        return true
+    end
+    if isNumber(emTestTruthy_value)
+        return emTestTruthy_value != 0
+    end
+    if isString(emTestTruthy_value)
+        return emTestTruthy_value != ""
+    end
+    if isArray(emTestTruthy_value)
+        return len(emTestTruthy_value) > 0
+    end
+    return true
+end
+function emTestError(emTestError_message, emTestError_name)
+    return vmErr("assert", emTestError_message, emTestError_name, 1, 1)
+end
+$- These are the global builtins a test body may call. The runner deliberately
+   supports `assert` plus the common value/string/array helpers; an unsupported
+   builtin is reported as a failed test rather than crashing the runner. -$
+function emTestGlobals()
+    emTestGlobals_names = ["assert", "say", "len", "type", "toString", "toNumber", "toBool", "isNumber", "isString", "isArray", "isObject", "isBool", "isNull", "range", "sum", "min", "max", "abs", "floor", "ceil", "round", "pow", "sqrt", "sign", "trim", "upper", "lower", "split", "join", "contains", "indexOf", "slice", "startsWith", "endsWith", "repeat", "padStart", "padEnd", "charCode", "fromCharCode", "format", "sorted", "reversed", "keys", "values", "entries", "first", "last", "zip", "take", "drop", "jsonEncode", "jsonDecode", "args"]
+    emTestGlobals_vars = {}
+    for emTestGlobals_name in emTestGlobals_names
+        emTestGlobals_vars.set(emTestGlobals_name, emTestNative(emTestGlobals_name))
+    end
+    return emTestScope(emTestGlobals_vars)
+end
+function emTestInvoke(emTestInvoke_name, emTestInvoke_args)
+    if emTestInvoke_name == "len"
+        return len(emTestArg(emTestInvoke_args, 0, null))
+    end
+    if emTestInvoke_name == "type"
+        return type(emTestArg(emTestInvoke_args, 0, null))
+    end
+    if emTestInvoke_name == "toString"
+        return toString(emTestArg(emTestInvoke_args, 0, null))
+    end
+    if emTestInvoke_name == "toNumber"
+        return toNumber(emTestArg(emTestInvoke_args, 0, null))
+    end
+    if emTestInvoke_name == "toBool"
+        return toBool(emTestArg(emTestInvoke_args, 0, null))
+    end
+    if emTestInvoke_name == "isNumber"
+        return isNumber(emTestArg(emTestInvoke_args, 0, null))
+    end
+    if emTestInvoke_name == "isString"
+        return isString(emTestArg(emTestInvoke_args, 0, null))
+    end
+    if emTestInvoke_name == "isArray"
+        return isArray(emTestArg(emTestInvoke_args, 0, null))
+    end
+    if emTestInvoke_name == "isObject"
+        return isObject(emTestArg(emTestInvoke_args, 0, null))
+    end
+    if emTestInvoke_name == "isBool"
+        return isBool(emTestArg(emTestInvoke_args, 0, null))
+    end
+    if emTestInvoke_name == "isNull"
+        return isNull(emTestArg(emTestInvoke_args, 0, null))
+    end
+    if emTestInvoke_name == "range"
+        if len(emTestInvoke_args) == 1
+            return range(emTestNumber(emTestInvoke_args, 0, 0))
+        end
+        if len(emTestInvoke_args) == 2
+            return range(emTestNumber(emTestInvoke_args, 0, 0), emTestNumber(emTestInvoke_args, 1, 0))
+        end
+        return range(emTestNumber(emTestInvoke_args, 0, 0), emTestNumber(emTestInvoke_args, 1, 0), emTestNumber(emTestInvoke_args, 2, 1))
+    end
+    if emTestInvoke_name == "sum"
+        return sum(emTestArg(emTestInvoke_args, 0, []))
+    end
+    if emTestInvoke_name == "min"
+        return min(emTestArg(emTestInvoke_args, 0, []))
+    end
+    if emTestInvoke_name == "max"
+        return max(emTestArg(emTestInvoke_args, 0, []))
+    end
+    if emTestInvoke_name == "abs"
+        return abs(emTestNumber(emTestInvoke_args, 0, 0))
+    end
+    if emTestInvoke_name == "floor"
+        return floor(emTestNumber(emTestInvoke_args, 0, 0))
+    end
+    if emTestInvoke_name == "ceil"
+        return ceil(emTestNumber(emTestInvoke_args, 0, 0))
+    end
+    if emTestInvoke_name == "round"
+        return round(emTestNumber(emTestInvoke_args, 0, 0))
+    end
+    if emTestInvoke_name == "pow"
+        return pow(emTestNumber(emTestInvoke_args, 0, 0), emTestNumber(emTestInvoke_args, 1, 0))
+    end
+    if emTestInvoke_name == "sqrt"
+        return sqrt(emTestNumber(emTestInvoke_args, 0, 0))
+    end
+    if emTestInvoke_name == "sign"
+        return sign(emTestNumber(emTestInvoke_args, 0, 0))
+    end
+    if emTestInvoke_name == "trim"
+        return trim(emTestString(emTestInvoke_args, 0, ""))
+    end
+    if emTestInvoke_name == "upper"
+        return upper(emTestString(emTestInvoke_args, 0, ""))
+    end
+    if emTestInvoke_name == "lower"
+        return lower(emTestString(emTestInvoke_args, 0, ""))
+    end
+    if emTestInvoke_name == "split"
+        return split(emTestString(emTestInvoke_args, 0, ""), emTestString(emTestInvoke_args, 1, ""))
+    end
+    if emTestInvoke_name == "join"
+        return join(emTestArg(emTestInvoke_args, 0, []), emTestString(emTestInvoke_args, 1, ""))
+    end
+    if emTestInvoke_name == "contains"
+        return contains(emTestArg(emTestInvoke_args, 0, ""), emTestArg(emTestInvoke_args, 1, null))
+    end
+    if emTestInvoke_name == "indexOf"
+        return indexOf(emTestArg(emTestInvoke_args, 0, ""), emTestArg(emTestInvoke_args, 1, null))
+    end
+    if emTestInvoke_name == "slice"
+        if len(emTestInvoke_args) == 2
+            return slice(emTestArg(emTestInvoke_args, 0, ""), emTestNumber(emTestInvoke_args, 1, 0))
+        end
+        return slice(emTestArg(emTestInvoke_args, 0, ""), emTestNumber(emTestInvoke_args, 1, 0), emTestNumber(emTestInvoke_args, 2, 0))
+    end
+    if emTestInvoke_name == "startsWith"
+        return startsWith(emTestString(emTestInvoke_args, 0, ""), emTestString(emTestInvoke_args, 1, ""))
+    end
+    if emTestInvoke_name == "endsWith"
+        return endsWith(emTestString(emTestInvoke_args, 0, ""), emTestString(emTestInvoke_args, 1, ""))
+    end
+    if emTestInvoke_name == "repeat"
+        return repeat(emTestString(emTestInvoke_args, 0, ""), emTestNumber(emTestInvoke_args, 1, 0))
+    end
+    if emTestInvoke_name == "charCode"
+        return charCode(emTestString(emTestInvoke_args, 0, ""))
+    end
+    if emTestInvoke_name == "fromCharCode"
+        return fromCharCode(emTestNumber(emTestInvoke_args, 0, 0))
+    end
+    if emTestInvoke_name == "sorted"
+        return sorted(emTestArg(emTestInvoke_args, 0, []))
+    end
+    if emTestInvoke_name == "reversed"
+        return reversed(emTestArg(emTestInvoke_args, 0, []))
+    end
+    if emTestInvoke_name == "keys"
+        return keys(emTestArg(emTestInvoke_args, 0, {}))
+    end
+    if emTestInvoke_name == "values"
+        return values(emTestArg(emTestInvoke_args, 0, {}))
+    end
+    if emTestInvoke_name == "entries"
+        return entries(emTestArg(emTestInvoke_args, 0, {}))
+    end
+    if emTestInvoke_name == "first"
+        return first(emTestArg(emTestInvoke_args, 0, []))
+    end
+    if emTestInvoke_name == "last"
+        return last(emTestArg(emTestInvoke_args, 0, []))
+    end
+    if emTestInvoke_name == "jsonEncode"
+        return jsonEncode(emTestArg(emTestInvoke_args, 0, null))
+    end
+    if emTestInvoke_name == "jsonDecode"
+        return jsonDecode(emTestString(emTestInvoke_args, 0, ""))
+    end
+    if emTestInvoke_name == "args"
+        return []
+    end
+    return emTestError("builtin '" + emTestInvoke_name + "' is not available in em test", emTestInvoke_name)
+end
+function emTestCallHook(emTestCallHook_callee, emTestCallHook_name, emTestCallHook_args)
+    if type(emTestCallHook_callee) != "object" or not emTestCallHook_callee.has("__emTestNative")
+        return emTestError("'" + emTestCallHook_name + "' is not callable in em test", emTestCallHook_name)
+    end
+    emTestCallHook_native = emTestCallHook_callee.get("__emTestNative")
+    if emTestCallHook_native == "assert"
+        if not emTestTruthy(emTestArg(emTestCallHook_args, 0, false))
+            return emTestError(emTestString(emTestCallHook_args, 1, "assertion failed"), "assert")
+        end
+        return null
+    end
+    if emTestCallHook_native == "say" or emTestCallHook_native == "print"
+        return null
+    end
+    return emTestInvoke(emTestCallHook_native, emTestCallHook_args)
+end
+function emTestMethodHook(emTestMethodHook_receiver, emTestMethodHook_method, emTestMethodHook_args)
+    if isArray(emTestMethodHook_receiver)
+        if emTestMethodHook_method == "length" or emTestMethodHook_method == "len"
+            return len(emTestMethodHook_receiver)
+        end
+        if emTestMethodHook_method == "join"
+            return join(emTestMethodHook_receiver, emTestString(emTestMethodHook_args, 0, ""))
+        end
+        if emTestMethodHook_method == "contains"
+            return contains(emTestMethodHook_receiver, emTestArg(emTestMethodHook_args, 0, null))
+        end
+        if emTestMethodHook_method == "indexOf"
+            return indexOf(emTestMethodHook_receiver, emTestArg(emTestMethodHook_args, 0, null))
+        end
+        if emTestMethodHook_method == "first"
+            return first(emTestMethodHook_receiver)
+        end
+        if emTestMethodHook_method == "last"
+            return last(emTestMethodHook_receiver)
+        end
+        if emTestMethodHook_method == "add" or emTestMethodHook_method == "push"
+            emTestMethodHook_receiver.add(emTestArg(emTestMethodHook_args, 0, null))
+            return emTestMethodHook_receiver
+        end
+        if emTestMethodHook_method == "pop"
+            if len(emTestMethodHook_receiver) == 0
+                return null
+            end
+            emTestMethodHook_value = emTestMethodHook_receiver[len(emTestMethodHook_receiver) - 1]
+            emTestMethodHook_receiver.pop()
+            return emTestMethodHook_value
+        end
+        if emTestMethodHook_method == "shift"
+            if len(emTestMethodHook_receiver) == 0
+                return null
+            end
+            emTestMethodHook_value = emTestMethodHook_receiver[0]
+            emTestMethodHook_receiver.shift()
+            return emTestMethodHook_value
+        end
+        if emTestMethodHook_method == "unshift"
+            emTestMethodHook_receiver.unshift(emTestArg(emTestMethodHook_args, 0, null))
+            return emTestMethodHook_receiver
+        end
+        if emTestMethodHook_method == "clear"
+            emTestMethodHook_receiver.clear()
+            return emTestMethodHook_receiver
+        end
+        if emTestMethodHook_method == "reverse"
+            return reversed(emTestMethodHook_receiver)
+        end
+        if emTestMethodHook_method == "sort"
+            return sorted(emTestMethodHook_receiver)
+        end
+    end
+    if isString(emTestMethodHook_receiver)
+        if emTestMethodHook_method == "length" or emTestMethodHook_method == "len"
+            return len(emTestMethodHook_receiver)
+        end
+        if emTestMethodHook_method == "upper"
+            return upper(emTestMethodHook_receiver)
+        end
+        if emTestMethodHook_method == "lower"
+            return lower(emTestMethodHook_receiver)
+        end
+        if emTestMethodHook_method == "trim"
+            return trim(emTestMethodHook_receiver)
+        end
+    end
+    if isObject(emTestMethodHook_receiver) and emTestMethodHook_method == "get"
+        return emTestMethodHook_receiver.get(emTestString(emTestMethodHook_args, 0, ""), emTestArg(emTestMethodHook_args, 1, null))
+    end
+    return emTestError("method '" + emTestMethodHook_method + "' is not available in em test", emTestMethodHook_method)
+end
+function emTestImportHook(emTestImportHook_name)
+    return {}
+end
+function emTestJoinPath(emTestJoinPath_dir, emTestJoinPath_name)
+    if emTestJoinPath_dir == "" or emTestJoinPath_dir == "."
+        return emTestJoinPath_name
+    end
+    if emTestJoinPath_dir.endsWith("/")
+        return emTestJoinPath_dir + emTestJoinPath_name
+    end
+    return emTestJoinPath_dir + "/" + emTestJoinPath_name
+end
+function emTestFiles(emTestFiles_path)
+    emTestFiles_out = []
+    if emTestFiles_path.endsWith(".enm")
+        emTestFiles_out.add(emTestFiles_path)
+        return emTestFiles_out
+    end
+    emTestFiles_names = listFiles(emTestFiles_path)
+    for emTestFiles_name in emTestFiles_names
+        if emTestFiles_name.endsWith(".enm")
+            emTestFiles_out.add(emTestJoinPath(emTestFiles_path, emTestFiles_name))
+        end
+    end
+    return emTestFiles_out
+end
+function emTestHasTestToken(emTestHasTestToken_source)
+    emTestHasTestToken_tokens = pLex(emTestHasTestToken_source)
+    if pLexFailure != null
+        return false
+    end
+    for emTestHasTestToken_tok in emTestHasTestToken_tokens
+        if emTestHasTestToken_tok.type == "Test"
+            return true
+        end
+    end
+    return false
+end
+function emTestMatches(emTestMatches_name, emTestMatches_filter)
+    if emTestMatches_filter == null or emTestMatches_filter == ""
+        return true
+    end
+    return contains(emTestMatches_name, emTestMatches_filter)
+end
+$- A failed `assert` message is already clean; other VM errors may contain
+   newlines. Keep every TAP line to a single line, just like the native runner. -$
+function emTestTapError(emTestTapError_text)
+    emTestTapError_text = toString(emTestTapError_text)
+    if emTestTapError_text.startsWith("Assertion failed: ")
+        emTestTapError_text = emTestTapError_text.slice(18, len(emTestTapError_text))
+    end
+    emTestTapError_words = split(trim(emTestTapError_text), " ")
+    emTestTapError_parts = []
+    for emTestTapError_word in emTestTapError_words
+        if emTestTapError_word != ""
+            emTestTapError_parts.add(emTestTapError_word)
+        end
+    end
+    if len(emTestTapError_parts) == 0
+        return "assertion failed"
+    end
+    return emTestTapError_parts.join(" ")
+end
+$- The self-hosted code generator reports unsupported nodes with `assert`,
+   which cannot be caught by the host. Preflight the AST so a bad test file
+   becomes a TAP failure instead of aborting the whole run. -$
+function emTestValidateAssignable(emTestValidateAssignable_target)
+    if type(emTestValidateAssignable_target) != "object"
+        return "invalid assignment target"
+    end
+    emTestValidateAssignable_kind = emTestValidateAssignable_target.get("kind", "")
+    if emTestValidateAssignable_kind == "Variable"
+        if not isString(emTestValidateAssignable_target.get("name", null))
+            return "invalid variable name"
+        end
+        return null
+    end
+    if emTestValidateAssignable_kind == "Property"
+        return emTestValidateAssignableExpr(emTestValidateAssignable_target.get("base", null), 0)
+    end
+    if emTestValidateAssignable_kind == "Index"
+        emTestValidateAssignable_error = emTestValidateAssignableExpr(emTestValidateAssignable_target.get("base", null), 0)
+        if emTestValidateAssignable_error != null
+            return emTestValidateAssignable_error
+        end
+        return emTestValidateAssignableExpr(emTestValidateAssignable_target.get("index", null), 0)
+    end
+    return "invalid assignment target"
+end
+function emTestValidateExpr(emTestValidateExpr_expr, emTestValidateExpr_loopDepth)
+    if type(emTestValidateExpr_expr) != "object"
+        return "invalid expression"
+    end
+    emTestValidateExpr_kind = emTestValidateExpr_expr.get("kind", "")
+    if emTestValidateExpr_kind == "Null"
+        return null
+    end
+    if emTestValidateExpr_kind == "Number" or emTestValidateExpr_kind == "String" or emTestValidateExpr_kind == "Bool"
+        if not emTestValidateExpr_expr.has("value")
+            return "missing " + emTestValidateExpr_kind + " value"
+        end
+        return null
+    end
+    if emTestValidateExpr_kind == "Variable"
+        if not isString(emTestValidateExpr_expr.get("name", null))
+            return "invalid variable name"
+        end
+        return null
+    end
+    emTestValidateExpr_error = null
+    if emTestValidateExpr_kind == "PropertyAccess"
+        emTestValidateExpr_error = emTestValidateExpr(emTestValidateExpr_expr.get("base", null), emTestValidateExpr_loopDepth)
+        if emTestValidateExpr_error == null and not isString(emTestValidateExpr_expr.get("name", null))
+            emTestValidateExpr_error = "invalid property name"
+        end
+        return emTestValidateExpr_error
+    end
+    if emTestValidateExpr_kind == "Index"
+        emTestValidateExpr_error = emTestValidateExpr(emTestValidateExpr_expr.get("base", null), emTestValidateExpr_loopDepth)
+        if emTestValidateExpr_error == null
+            emTestValidateExpr_error = emTestValidateExpr(emTestValidateExpr_expr.get("index", null), emTestValidateExpr_loopDepth)
+        end
+        return emTestValidateExpr_error
+    end
+    if emTestValidateExpr_kind == "Array"
+        for emTestValidateExpr_item in emTestValidateExpr_expr.get("items", [])
+            emTestValidateExpr_error = emTestValidateExpr(emTestValidateExpr_item, emTestValidateExpr_loopDepth)
+            if emTestValidateExpr_error != null
+                return emTestValidateExpr_error
+            end
+        end
+        return null
+    end
+    if emTestValidateExpr_kind == "Object"
+        for emTestValidateExpr_field in emTestValidateExpr_expr.get("fields", [])
+            if type(emTestValidateExpr_field) != "object" or not isString(emTestValidateExpr_field.get("name", null))
+                return "invalid object field"
+            end
+            emTestValidateExpr_error = emTestValidateExpr(emTestValidateExpr_field.get("value", null), emTestValidateExpr_loopDepth)
+            if emTestValidateExpr_error != null
+                return emTestValidateExpr_error
+            end
+        end
+        return null
+    end
+    if emTestValidateExpr_kind == "Call"
+        emTestValidateExpr_error = emTestValidateExpr(emTestValidateExpr_expr.get("callee", null), emTestValidateExpr_loopDepth)
+        if emTestValidateExpr_error != null
+            return emTestValidateExpr_error
+        end
+        for emTestValidateExpr_arg in emTestValidateExpr_expr.get("args", [])
+            emTestValidateExpr_error = emTestValidateExpr(emTestValidateExpr_arg, emTestValidateExpr_loopDepth)
+            if emTestValidateExpr_error != null
+                return emTestValidateExpr_error
+            end
+        end
+        return null
+    end
+    if emTestValidateExpr_kind == "MethodCall"
+        emTestValidateExpr_error = emTestValidateExpr(emTestValidateExpr_expr.get("receiver", null), emTestValidateExpr_loopDepth)
+        if emTestValidateExpr_error != null
+            return emTestValidateExpr_error
+        end
+        if not isString(emTestValidateExpr_expr.get("name", null))
+            return "invalid method name"
+        end
+        for emTestValidateExpr_arg in emTestValidateExpr_expr.get("args", [])
+            emTestValidateExpr_error = emTestValidateExpr(emTestValidateExpr_arg, emTestValidateExpr_loopDepth)
+            if emTestValidateExpr_error != null
+                return emTestValidateExpr_error
+            end
+        end
+        return null
+    end
+    if emTestValidateExpr_kind == "Binary"
+        emTestValidateExpr_error = emTestValidateExpr(emTestValidateExpr_expr.get("left", null), emTestValidateExpr_loopDepth)
+        if emTestValidateExpr_error != null
+            return emTestValidateExpr_error
+        end
+        return emTestValidateExpr(emTestValidateExpr_expr.get("right", null), emTestValidateExpr_loopDepth)
+    end
+    if emTestValidateExpr_kind == "Unary"
+        return emTestValidateExpr(emTestValidateExpr_expr.get("operand", null), emTestValidateExpr_loopDepth)
+    end
+    if emTestValidateExpr_kind == "Ternary"
+        for emTestValidateExpr_key in ["condition", "whenTrue", "whenFalse"]
+            emTestValidateExpr_error = emTestValidateExpr(emTestValidateExpr_expr.get(emTestValidateExpr_key, null), emTestValidateExpr_loopDepth)
+            if emTestValidateExpr_error != null
+                return emTestValidateExpr_error
+            end
+        end
+        return null
+    end
+    if emTestValidateExpr_kind == "Postfix"
+        return emTestValidateAssignable(emTestValidateExpr_expr.get("target", null))
+    end
+    return "unsupported expression kind '" + toString(emTestValidateExpr_kind) + "'"
+end
+function emTestValidateAssignableExpr(emTestValidateAssignableExpr_target, emTestValidateAssignableExpr_loopDepth)
+    return emTestValidateAssignable(emTestValidateAssignableExpr_target)
+end
+function emTestValidateBlock(emTestValidateBlock_statements, emTestValidateBlock_loopDepth)
+    for emTestValidateBlock_stmt in emTestValidateBlock_statements
+        emTestValidateBlock_error = emTestValidateStmt(emTestValidateBlock_stmt, emTestValidateBlock_loopDepth)
+        if emTestValidateBlock_error != null
+            return emTestValidateBlock_error
+        end
+    end
+    return null
+end
+function emTestValidateStmt(emTestValidateStmt_stmt, emTestValidateStmt_loopDepth)
+    if type(emTestValidateStmt_stmt) != "object"
+        return "invalid statement"
+    end
+    emTestValidateStmt_kind = emTestValidateStmt_stmt.get("kind", "")
+    emTestValidateStmt_error = null
+    if emTestValidateStmt_kind == "Assign"
+        emTestValidateStmt_error = emTestValidateExpr(emTestValidateStmt_stmt.get("value", null), emTestValidateStmt_loopDepth)
+        if emTestValidateStmt_error == null
+            emTestValidateStmt_error = emTestValidateAssignable(emTestValidateStmt_stmt.get("target", null))
+        end
+        return emTestValidateStmt_error
+    end
+    if emTestValidateStmt_kind == "CompoundAssign"
+        if not isString(emTestValidateStmt_stmt.get("op", null))
+            return "invalid compound assignment operator"
+        end
+        emTestValidateStmt_error = emTestValidateExpr(emTestValidateStmt_stmt.get("value", null), emTestValidateStmt_loopDepth)
+        if emTestValidateStmt_error == null
+            emTestValidateStmt_error = emTestValidateAssignable(emTestValidateStmt_stmt.get("target", null))
+        end
+        return emTestValidateStmt_error
+    end
+    if emTestValidateStmt_kind == "ExprStmt"
+        return emTestValidateExpr(emTestValidateStmt_stmt.get("expr", null), emTestValidateStmt_loopDepth)
+    end
+    if emTestValidateStmt_kind == "If"
+        emTestValidateStmt_branches = emTestValidateStmt_stmt.get("branches", [])
+        if len(emTestValidateStmt_branches) == 0
+            return "if statement needs at least one branch"
+        end
+        for emTestValidateStmt_branch in emTestValidateStmt_branches
+            if type(emTestValidateStmt_branch) != "object"
+                return "invalid if branch"
+            end
+            emTestValidateStmt_error = emTestValidateExpr(emTestValidateStmt_branch.get("condition", null), emTestValidateStmt_loopDepth)
+            if emTestValidateStmt_error != null
+                return emTestValidateStmt_error
+            end
+            emTestValidateStmt_error = emTestValidateBlock(emTestValidateStmt_branch.get("body", []), emTestValidateStmt_loopDepth)
+            if emTestValidateStmt_error != null
+                return emTestValidateStmt_error
+            end
+        end
+        emTestValidateStmt_else = emTestValidateStmt_stmt.get("else", null)
+        if emTestValidateStmt_else != null
+            return emTestValidateBlock(emTestValidateStmt_else, emTestValidateStmt_loopDepth)
+        end
+        return null
+    end
+    if emTestValidateStmt_kind == "FunctionDef"
+        if not isString(emTestValidateStmt_stmt.get("name", null))
+            return "invalid function name"
+        end
+        emTestValidateStmt_params = emTestValidateStmt_stmt.get("params", [])
+        emTestValidateStmt_seen = []
+        for emTestValidateStmt_param in emTestValidateStmt_params
+            if not isString(emTestValidateStmt_param) or emTestValidateStmt_seen.contains(emTestValidateStmt_param)
+                return "invalid function parameters"
+            end
+            emTestValidateStmt_seen.add(emTestValidateStmt_param)
+        end
+        return emTestValidateBlock(emTestValidateStmt_stmt.get("body", []), 0)
+    end
+    if emTestValidateStmt_kind == "Return"
+        emTestValidateStmt_value = emTestValidateStmt_stmt.get("value", null)
+        if emTestValidateStmt_value == null
+            return null
+        end
+        return emTestValidateExpr(emTestValidateStmt_value, emTestValidateStmt_loopDepth)
+    end
+    if emTestValidateStmt_kind == "While"
+        emTestValidateStmt_error = emTestValidateExpr(emTestValidateStmt_stmt.get("condition", null), emTestValidateStmt_loopDepth)
+        if emTestValidateStmt_error != null
+            return emTestValidateStmt_error
+        end
+        return emTestValidateBlock(emTestValidateStmt_stmt.get("body", []), emTestValidateStmt_loopDepth + 1)
+    end
+    if emTestValidateStmt_kind == "Repeat"
+        emTestValidateStmt_error = emTestValidateExpr(emTestValidateStmt_stmt.get("count", null), emTestValidateStmt_loopDepth)
+        if emTestValidateStmt_error != null
+            return emTestValidateStmt_error
+        end
+        return emTestValidateBlock(emTestValidateStmt_stmt.get("body", []), emTestValidateStmt_loopDepth + 1)
+    end
+    if emTestValidateStmt_kind == "ForIn"
+        if not isString(emTestValidateStmt_stmt.get("name", null))
+            return "invalid loop variable"
+        end
+        emTestValidateStmt_error = emTestValidateExpr(emTestValidateStmt_stmt.get("iterable", null), emTestValidateStmt_loopDepth)
+        if emTestValidateStmt_error != null
+            return emTestValidateStmt_error
+        end
+        return emTestValidateBlock(emTestValidateStmt_stmt.get("body", []), emTestValidateStmt_loopDepth + 1)
+    end
+    if emTestValidateStmt_kind == "Break" or emTestValidateStmt_kind == "Continue"
+        if emTestValidateStmt_loopDepth == 0
+            return "'" + emTestValidateStmt_kind.lower() + "' can only be used inside a loop"
+        end
+        return null
+    end
+    if emTestValidateStmt_kind == "Import"
+        if not isString(emTestValidateStmt_stmt.get("name", null))
+            return "invalid import name"
+        end
+        return null
+    end
+    return "unsupported statement kind '" + toString(emTestValidateStmt_kind) + "'"
+end
+$- Snapshot the globals produced by setup. Closures and native wrappers are
+   shared; plain arrays and objects are copied so tests cannot leak mutations. -$
+function emTestCopyValue(emTestCopyValue_value)
+    if isArray(emTestCopyValue_value)
+        emTestCopyValue_out = []
+        for emTestCopyValue_item in emTestCopyValue_value
+            emTestCopyValue_out.add(emTestCopyValue(emTestCopyValue_item))
+        end
+        return emTestCopyValue_out
+    end
+    if isObject(emTestCopyValue_value)
+        if emTestCopyValue_value.get("__vmClosure", false) == true or emTestCopyValue_value.has("__emTestNative")
+            return emTestCopyValue_value
+        end
+        emTestCopyValue_out = {}
+        for emTestCopyValue_key in keys(emTestCopyValue_value)
+            emTestCopyValue_out.set(emTestCopyValue_key, emTestCopyValue(emTestCopyValue_value.get(emTestCopyValue_key, null)))
+        end
+        return emTestCopyValue_out
+    end
+    return emTestCopyValue_value
+end
+function emTestSetHooks()
+    vmCallHook = emTestCallHook
+    vmMethodHook = emTestMethodHook
+    vmImportHook = emTestImportHook
+    vmGlobals = emTestGlobals()
+    return null
+end
+function emTestClearHooks()
+    vmCallHook = null
+    vmMethodHook = null
+    vmImportHook = null
+    vmGlobals = null
+    vmSeedVars = null
+    vmLastScope = null
+    return null
+end
+function emTestPrepareFile(emTestPrepareFile_file, emTestPrepareFile_filter, emTestPrepareFile_source)
+    emTestPrepareFile_tokens = pLex(emTestPrepareFile_source)
+    if pLexFailure != null
+        return {error: "could not parse test file"}
+    end
+    emTestPrepareFile_ast = pParse(emTestPrepareFile_tokens)
+    if isObject(emTestPrepareFile_ast) and emTestPrepareFile_ast.has("error")
+        return {error: "could not parse test file"}
+    end
+    emTestPrepareFile_setup = []
+    emTestPrepareFile_tests = []
+    for emTestPrepareFile_stmt in emTestPrepareFile_ast.get("statements", [])
+        if emTestPrepareFile_stmt.kind == "Test"
+            emTestPrepareFile_name = emTestPrepareFile_stmt.get("name", "")
+            if emTestMatches(emTestPrepareFile_name, emTestPrepareFile_filter)
+                emTestPrepareFile_tests.add({name: emTestPrepareFile_name, body: emTestPrepareFile_stmt.get("body", [])})
+            end
+        else
+            emTestPrepareFile_setup.add(emTestPrepareFile_stmt)
+        end
+    end
+    emTestPrepareFile_error = emTestValidateBlock(emTestPrepareFile_setup, 0)
+    if emTestPrepareFile_error != null
+        return {error: emTestPrepareFile_error}
+    end
+    emTestPrepareFile_ir = cgCodegen({version: 1, statements: emTestPrepareFile_setup})
+    emTestSetHooks()
+    vmSeedVars = null
+    emTestPrepareFile_result = vmRun(emTestPrepareFile_ir)
+    emTestPrepareFile_fixture = null
+    if vmLastScope != null
+        emTestPrepareFile_fixture = emTestCopyValue(vmLastScope.vars)
+    end
+    emTestClearHooks()
+    if vmIsError(emTestPrepareFile_result)
+        return {error: emTestTapError(emTestPrepareFile_result.get("error", "setup failed"))}
+    end
+    return {tests: emTestPrepareFile_tests, fixture: emTestPrepareFile_fixture}
+end
+function emTestRunOne(emTestRunOne_test, emTestRunOne_fixture)
+    emTestRunOne_error = emTestValidateBlock(emTestRunOne_test.get("body", []), 0)
+    if emTestRunOne_error != null
+        return emTestRunOne_error
+    end
+    emTestRunOne_ir = cgCodegen({version: 1, statements: emTestRunOne_test.get("body", [])})
+    emTestSetHooks()
+    vmSeedVars = emTestCopyValue(emTestRunOne_fixture)
+    emTestRunOne_result = vmRun(emTestRunOne_ir)
+    emTestClearHooks()
+    if vmIsError(emTestRunOne_result)
+        return emTestTapError(emTestRunOne_result.get("error", "assertion failed"))
+    end
+    return null
+end
+function emTestRun(emTestRun_path, emTestRun_filter)
+    emTestRun_isDir = not emTestRun_path.endsWith(".enm")
+    say("TAP version 13")
+    emTestRun_index = 0
+    emTestRun_passed = 0
+    emTestRun_failures = 0
+    for emTestRun_file in emTestFiles(emTestRun_path)
+        emTestRun_source = readFile(emTestRun_file)
+        if emTestRun_isDir and not emTestHasTestToken(emTestRun_source)
+            continue
+        end
+        emTestRun_prepared = emTestPrepareFile(emTestRun_file, emTestRun_filter, emTestRun_source)
+        if emTestRun_prepared.has("error")
+            emTestRun_index += 1
+            emTestRun_failures += 1
+            say("not ok " + emTestRun_index + " - " + emTestRun_file + " # " + emTestRun_prepared.get("error", "test file failed"))
+            continue
+        end
+        for emTestRun_test in emTestRun_prepared.get("tests", [])
+            emTestRun_index += 1
+            emTestRun_message = emTestRunOne(emTestRun_test, emTestRun_prepared.get("fixture", null))
+            if emTestRun_message == null
+                emTestRun_passed += 1
+                say("ok " + emTestRun_index + " - " + emTestRun_test.get("name", ""))
+            else
+                emTestRun_failures += 1
+                say("not ok " + emTestRun_index + " - " + emTestRun_test.get("name", "") + " # " + emTestRun_message)
+            end
+        end
+    end
+    say("1.." + emTestRun_index)
+    say("# pass " + emTestRun_passed)
+    say("# fail " + emTestRun_failures)
+    if emTestRun_failures > 0
+        assert(false, "em test: " + emTestRun_failures + " test(s) failed")
+    end
+    return null
+end
+function emTestMain(emTestMain_argv, emTestMain_start)
+    emTestMain_path = "."
+    emTestMain_filter = null
+    emTestMain_pathSet = false
+    emTestMain_i = emTestMain_start
+    while emTestMain_i < len(emTestMain_argv)
+    emTestMain_arg = emTestMain_argv[emTestMain_i]
+    if emTestMain_arg == "--filter"
+        assert(emTestMain_i + 1 < len(emTestMain_argv), "--filter expects a substring")
+        emTestMain_filter = emTestMain_argv[emTestMain_i + 1]
+        emTestMain_i += 2
+        continue
+    end
+    if emTestMain_arg.startsWith("--filter=")
+        emTestMain_filter = emTestMain_arg.slice(9, len(emTestMain_arg))
+    else if not emTestMain_arg.startsWith("-")
+$- Compatibility alias: hosts that strip `--filter` before script
+           arguments can pass a second positional as the filter. The canonical
+           CLI form remains `--filter <substring>`. -$
+        if emTestMain_pathSet
+            if emTestMain_filter == null
+                emTestMain_filter = emTestMain_arg
+            end
+        else
+            emTestMain_path = emTestMain_arg
+            emTestMain_pathSet = true
+        end
+    end
+    emTestMain_i += 1
+end
+return emTestRun(emTestMain_path, emTestMain_filter)
 end
 $- === inlined selfhost/pure_bytes.enm === -$
 $- Pure Englishmen module object builder for the native `bytes` module.

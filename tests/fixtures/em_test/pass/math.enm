@@ -1,0 +1,11 @@
+say("setup ran")
+setup = 2
+function double(value)
+    return value * 2
+end
+test "alpha adds"
+    assert(1 + setup == 3, "addition failed")
+end
+test "beta doubles"
+    assert(double(setup) == 4, "double failed")
+end

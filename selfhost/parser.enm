@@ -2,7 +2,7 @@ $- Englishmen self-hosted parser (contract v1). -$
 $- Englishmen cannot import local .enm files yet, so the lexer lives here too. -$
 $- Native module imports are replaced by global builtins, so this source runs
    both standalone and inside the regenerated compiler image. -$
-lexFailure = null
+pLexFailure = null
 parseState = {tokens: [], pos: 0, loopDepth: 0, err: null}
 function lx_token(lx, type, value, line, col)
     t = {type: type, value: value, line: line, col: col}
@@ -93,6 +93,9 @@ function lx_keyword_type(word)
     if word == "import"
         return "Import"
     end
+    if word == "test"
+        return "Test"
+    end
     if word == "and"
         return "And"
     end
@@ -133,7 +136,7 @@ end
 function lx_skip_space(lx)
     while true
     c = lx_peek(lx, 0)
-    if c == " " or c == "\t" or c == ""
+    if c == " " or c == "\t" or (c != "" and charCode(c) == 13)
         lx_advance(lx)
     else if c == "$" and lx_peek(lx, 1) == "-"
         cl = lx.line
@@ -303,9 +306,9 @@ if not closed
     lx_fail(lx, exprLine, exprCol, "Unclosed interpolation")
     return null
 end
-fragment = lex(raw)
-if lexFailure != null
-    lx.err = lexFailure
+fragment = pLex(raw)
+if pLexFailure != null
+    lx.err = pLexFailure
     return null
 end
 fixed = []
@@ -618,14 +621,14 @@ function lx_read_identifier(lx, line, col)
     while lx_is_alpha(lx_peek(lx, 0)) or lx_is_digit(lx_peek(lx, 0))
     word += lx_advance(lx)
 end
-type = lx_keyword_type(word)
-if type == null
-    type = "Identifier"
+tokType = lx_keyword_type(word)
+if tokType == null
+    tokType = "Identifier"
 end
-return lx_token(lx, type, word, line, col)
+return lx_token(lx, tokType, word, line, col)
 end
-function lex(source)
-    lexFailure = null
+function pLex(source)
+    pLexFailure = null
     lx = {chars: source.split(""), i: 0, line: 1, col: 1, tokens: [], err: null}
     while true
     if lx_skip_space(lx) == null
@@ -684,7 +687,7 @@ function lex(source)
     end
 end
 if lx.err != null
-    lexFailure = lx.err
+    pLexFailure = lx.err
     return null
 end
 return lx.tokens
@@ -815,6 +818,9 @@ function p_keyword_name(tok)
     if tok.type == "Import"
         return "import"
     end
+    if tok.type == "Test"
+        return "test"
+    end
     if tok.type == "And"
         return "and"
     end
@@ -918,10 +924,40 @@ function p_repeat_is_call()
 end
 return false
 end
+function p_parse_test()
+    tok = p_peek()
+    span = p_span(tok)
+    p_advance()
+    nameTok = p_peek()
+    if nameTok.type != "String"
+        return p_fail("test name must be a string", nameTok)
+    end
+    name = nameTok.value
+    p_advance()
+    if p_end_of_statement() == null
+        return null
+    end
+    body = p_parse_block_until(["End"])
+    if parseState.err != null
+        return null
+    end
+    endTok = p_peek()
+    if endTok.type != "End"
+        return p_fail("Expected 'end' to close 'test'", endTok)
+    end
+    p_advance()
+    if p_end_of_statement() == null
+        return null
+    end
+    return {kind: "Test", span: span, name: name, body: body}
+end
 function p_statement()
     tok = p_peek()
     span = p_span(tok)
     t = tok.type
+    if t == "Test"
+        return p_parse_test()
+    end
     if t == "If"
         return p_parse_if()
     end
@@ -1758,7 +1794,7 @@ if p_expect("RBrace", "to close object literal") == null
 end
 return {kind: "Object", fields: fields}
 end
-function parse(tokens)
+function pParse(tokens)
     parseState = {tokens: tokens, pos: 0, loopDepth: 0, err: null}
     statements = p_parse_program()
     if parseState.err != null
@@ -1804,11 +1840,11 @@ if path == null
     say(jsonEncode({error: "Missing source file argument", line: 1, col: 1}))
 else
     source = readFile(path)
-    tokens = lex(source)
-    if lexFailure != null
-        say(jsonEncode(lexFailure))
+    tokens = pLex(source)
+    if pLexFailure != null
+        say(jsonEncode(pLexFailure))
     else
-        ast = parse(tokens)
+        ast = pParse(tokens)
         say(jsonEncode(ast))
     end
 end
