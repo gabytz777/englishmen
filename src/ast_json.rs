@@ -153,6 +153,16 @@ fn expr_json(expr: &Expr) -> Result<String, String> {
             ("base", expr_json(base)?),
             ("index", expr_json(index)?),
         ]),
+        Expr::OptionalPropertyAccess(base, name) => object(vec![
+            ("kind", string("OptionalPropertyAccess")?),
+            ("base", expr_json(base)?),
+            ("name", string(name)?),
+        ]),
+        Expr::OptionalIndex(base, index) => object(vec![
+            ("kind", string("OptionalIndex")?),
+            ("base", expr_json(base)?),
+            ("index", expr_json(index)?),
+        ]),
         Expr::Array(items) => {
             let items = items.iter().map(expr_json).collect::<Result<Vec<_>, _>>()?;
             object(vec![("kind", string("Array")?), ("items", array(items))])
@@ -181,6 +191,23 @@ fn expr_json(expr: &Expr) -> Result<String, String> {
             let args = args.iter().map(expr_json).collect::<Result<Vec<_>, _>>()?;
             object(vec![
                 ("kind", string("MethodCall")?),
+                ("receiver", expr_json(receiver)?),
+                ("name", string(name)?),
+                ("args", array(args)),
+            ])
+        }
+        Expr::OptionalCall(callee, args) => {
+            let args = args.iter().map(expr_json).collect::<Result<Vec<_>, _>>()?;
+            object(vec![
+                ("kind", string("OptionalCall")?),
+                ("callee", expr_json(callee)?),
+                ("args", array(args)),
+            ])
+        }
+        Expr::OptionalMethodCall(receiver, name, args) => {
+            let args = args.iter().map(expr_json).collect::<Result<Vec<_>, _>>()?;
+            object(vec![
+                ("kind", string("OptionalMethodCall")?),
                 ("receiver", expr_json(receiver)?),
                 ("name", string(name)?),
                 ("args", array(args)),

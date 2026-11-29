@@ -607,6 +607,25 @@ impl Parser {
                 } else {
                     expr = Expr::PropertyAccess(Box::new(expr), name);
                 }
+            } else if self.matches(&Token::OptionalChain) {
+                // `?.(args)` calls the value itself; `?.name` reads a field and
+                // `?.name(args)` invokes a method on it.
+                if self.check(&Token::LParen) {
+                    let args = self.parse_call_args()?;
+                    expr = Expr::OptionalCall(Box::new(expr), args);
+                } else {
+                    let name = self.expect_member_name("after '?.'")?;
+                    if self.check(&Token::LParen) {
+                        let args = self.parse_call_args()?;
+                        expr = Expr::OptionalMethodCall(Box::new(expr), name, args);
+                    } else {
+                        expr = Expr::OptionalPropertyAccess(Box::new(expr), name);
+                    }
+                }
+            } else if self.matches(&Token::OptionalBracket) {
+                let index = self.parse_expression()?;
+                self.expect(Token::RBracket, "to close optional index expression")?;
+                expr = Expr::OptionalIndex(Box::new(expr), Box::new(index));
             } else if self.matches(&Token::LBracket) {
                 let index = self.parse_expression()?;
                 self.expect(Token::RBracket, "to close index expression")?;
@@ -876,6 +895,68 @@ mod tests {
             },
             other => panic!("unexpected stmt: {other:?}"),
         }
+    }
+
+    #[test]
+    fn optional_chain_ast_shapes() {
+        let stmts = parse_src(
+            "p = a?.b\nq = a?[i]\nr = f?.(1)\ns = a?.m(2, 3)\nt = a?.repeat(2)\n",
+        );
+        assert!(matches!(
+            &stmts[0],
+            Stmt::Assign(
+                _,
+                Expr::OptionalPropertyAccess(base, name),
+                _
+            ) if matches!(**base, Expr::Variable(ref v) if v == "a") && name == "b"
+        ));
+        assert!(matches!(
+            &stmts[1],
+            Stmt::Assign(_, Expr::OptionalIndex(base, index), _)
+                if matches!(**base, Expr::Variable(ref v) if v == "a")
+                    && matches!(**index, Expr::Variable(ref v) if v == "i")
+        ));
+        assert!(matches!(
+            &stmts[2],
+            Stmt::Assign(_, Expr::OptionalCall(callee, args), _)
+                if matches!(**callee, Expr::Variable(ref v) if v == "f") && args.len() == 1
+        ));
+        assert!(matches!(
+            &stmts[3],
+            Stmt::Assign(_, Expr::OptionalMethodCall(base, name, args), _)
+                if name == "m" && args.len() == 2
+        ));
+        assert!(matches!(
+            &stmts[4],
+            Stmt::Assign(_, Expr::OptionalMethodCall(_, name, _), _) if name == "repeat"
+        ));
+    }
+
+    #[test]
+    fn optional_chain_is_not_an_assignment_target() {
+        for src in [
+            "a?.b = 1\n",
+            "a?[0] = 1\n",
+            "a?.b += 1\n",
+            "a?.b++\n",
+            "f?.() = 1\n",
+        ] {
+            let err = parse(tokenize(src).unwrap()).unwrap_err();
+            assert!(
+                err.message.contains("Invalid assignment target"),
+                "{src}: {}",
+                err.message
+            );
+        }
+    }
+
+    #[test]
+    fn a_spaced_question_bracket_is_still_a_ternary() {
+        let stmts = parse_src("x = true ? [1] : [2]\n");
+        assert!(matches!(
+            &stmts[0],
+            Stmt::Assign(_, Expr::Ternary(_, _, _, _), _)
+        ));
     }
 
     #[test]

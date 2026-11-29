@@ -65,6 +65,11 @@ pub enum Token {
     Bang,
     Question,
     NullCoalesce,
+    /// `?.` — optional property access or optional method call.
+    OptionalChain,
+    /// `?[` — optional index access. A separate token keeps a spaced-out
+    /// ternary such as `flag ? [1] : [2]` unambiguous.
+    OptionalBracket,
     LParen,
     RParen,
     LBracket,
@@ -713,14 +718,21 @@ impl Lexer {
                 }
             }
             '~' => Token::BitNot,
-            '?' => {
-                if self.peek() == Some('?') {
+            '?' => match self.peek() {
+                Some('?') => {
                     self.advance();
                     Token::NullCoalesce
-                } else {
-                    Token::Question
                 }
-            }
+                Some('.') => {
+                    self.advance();
+                    Token::OptionalChain
+                }
+                Some('[') => {
+                    self.advance();
+                    Token::OptionalBracket
+                }
+                _ => Token::Question,
+            },
             '=' => {
                 if self.peek() == Some('=') {
                     self.advance();
@@ -1026,7 +1038,7 @@ mod tests {
     #[test]
     fn new_operators_are_recognised() {
         assert_eq!(
-            toks("** & | ^ ~ << >> && || ! ? ?? ++ -- += -= *= /= %= **= //= &= |= ^= <<= >>="),
+            toks("** & | ^ ~ << >> && || ! ? ?? ?. ?[ ++ -- += -= *= /= %= **= //= &= |= ^= <<= >>="),
             vec![
                 Token::Pow,
                 Token::BitAnd,
@@ -1040,6 +1052,8 @@ mod tests {
                 Token::Bang,
                 Token::Question,
                 Token::NullCoalesce,
+                Token::OptionalChain,
+                Token::OptionalBracket,
                 Token::PlusPlus,
                 Token::MinusMinus,
                 Token::CompoundAssign(BinOp::Add),
@@ -1059,6 +1073,42 @@ mod tests {
         );
         // `!=` is still inequality, not `!` followed by `=`.
         assert_eq!(toks("!="), vec![Token::NotEq, Token::Eof]);
+    }
+
+    #[test]
+    fn optional_chain_tokens_are_distinct_from_ternary_question() {
+        assert_eq!(
+            toks("obj?.field?[0]?.(arg)"),
+            vec![
+                Token::Identifier("obj".into()),
+                Token::OptionalChain,
+                Token::Identifier("field".into()),
+                Token::OptionalBracket,
+                Token::Number(0.0),
+                Token::RBracket,
+                Token::OptionalChain,
+                Token::LParen,
+                Token::Identifier("arg".into()),
+                Token::RParen,
+                Token::Eof,
+            ]
+        );
+        // A space after `?` keeps the ternary form unambiguous.
+        assert_eq!(
+            toks("flag ? [1] : [2]"),
+            vec![
+                Token::Identifier("flag".into()),
+                Token::Question,
+                Token::LBracket,
+                Token::Number(1.0),
+                Token::RBracket,
+                Token::Colon,
+                Token::LBracket,
+                Token::Number(2.0),
+                Token::RBracket,
+                Token::Eof,
+            ]
+        );
     }
 
     #[test]

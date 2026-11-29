@@ -1397,6 +1397,8 @@ fn token_text(token: &Token) -> String {
         Token::Bang => "!".to_string(),
         Token::Question => "?".to_string(),
         Token::NullCoalesce => "??".to_string(),
+        Token::OptionalChain => "?.".to_string(),
+        Token::OptionalBracket => "?[".to_string(),
         Token::LParen => "(".to_string(),
         Token::RParen => ")".to_string(),
         Token::LBracket => "[".to_string(),
@@ -1442,6 +1444,8 @@ fn prefix_position(previous: Option<&Token>) -> bool {
             | Token::Bang
             | Token::Question
             | Token::NullCoalesce
+            | Token::OptionalChain
+            | Token::OptionalBracket
             | Token::And
             | Token::Or
             | Token::Not
@@ -1514,16 +1518,24 @@ fn needs_space(tokens: &[Token], i: usize) -> bool {
             | Token::RBracket
             | Token::RBrace
             | Token::Dot
+            | Token::OptionalChain
+            | Token::OptionalBracket
             | Token::Colon
             | Token::PlusPlus
             | Token::MinusMinus
     ) {
         return false;
     }
-    // An opening delimiter never has a space after it.
+    // An opening delimiter never has a space after it. Optional chaining
+    // punctuation hugs both the receiver and the operation that follows.
     if matches!(
         prev,
-        Token::LParen | Token::LBracket | Token::LBrace | Token::Dot
+        Token::LParen
+            | Token::LBracket
+            | Token::LBrace
+            | Token::Dot
+            | Token::OptionalChain
+            | Token::OptionalBracket
     ) {
         return false;
     }

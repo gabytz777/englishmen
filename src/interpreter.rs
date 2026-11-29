@@ -308,6 +308,21 @@ impl Interpreter {
                 let index_val = self.eval(index, env)?;
                 index_value(&base_val, &index_val, Span::default())
             }
+            Expr::OptionalPropertyAccess(base, name) => {
+                let base_val = self.eval(base, env)?;
+                if matches!(&base_val, Value::Null) {
+                    return Ok(Value::Null);
+                }
+                property_value(&base_val, name)
+            }
+            Expr::OptionalIndex(base, index) => {
+                let base_val = self.eval(base, env)?;
+                if matches!(&base_val, Value::Null) {
+                    return Ok(Value::Null);
+                }
+                let index_val = self.eval(index, env)?;
+                index_value(&base_val, &index_val, Span::default())
+            }
             Expr::Array(items) => {
                 let mut values = Vec::with_capacity(items.len());
                 for item in items {
@@ -338,23 +353,23 @@ impl Interpreter {
             Expr::MethodCall(base, method, args) => {
                 let base_val = self.eval(base, env)?;
                 let arg_values = self.eval_args(args, env)?;
-                let span = Span::default();
-                match &base_val {
-                    Value::Array(arr) => runtime::call_array_method(arr, method, &arg_values, span),
-                    Value::Object(obj) => {
-                        if let Some(func) = obj.borrow().get(method).cloned() {
-                            return self.call_value(&func, &arg_values, method.clone());
-                        }
-                        runtime::call_object_method(obj, method, &arg_values, span)
-                    }
-                    Value::String(s) => runtime::call_string_method(s, method, &arg_values, span),
-                    Value::Number(n) => runtime::call_number_method(*n, method, &arg_values, span),
-                    Value::Bool(b) => runtime::call_bool_method(*b, method, &arg_values, span),
-                    other => Err(EmError::new(format!(
-                        "Cannot call method '{method}' on a {}",
-                        other.type_name()
-                    ))),
+                self.call_method(&base_val, method, &arg_values)
+            }
+            Expr::OptionalCall(callee, args) => {
+                let callee_val = self.eval(callee, env)?;
+                if matches!(&callee_val, Value::Null) {
+                    return Ok(Value::Null);
                 }
+                let arg_values = self.eval_args(args, env)?;
+                self.call_value(&callee_val, &arg_values, describe_callee(callee))
+            }
+            Expr::OptionalMethodCall(base, method, args) => {
+                let base_val = self.eval(base, env)?;
+                if matches!(&base_val, Value::Null) {
+                    return Ok(Value::Null);
+                }
+                let arg_values = self.eval_args(args, env)?;
+                self.call_method(&base_val, method, &arg_values)
             }
             Expr::Binary(left, op, right, span) => self.eval_binary(left, *op, right, env, *span),
             Expr::Unary(op, operand, span) => self.eval_unary(*op, operand, env, *span),
@@ -396,6 +411,33 @@ impl Interpreter {
             Value::Native(native) => (native.func)(args).map_err(EmError::new),
             other => Err(EmError::new(format!(
                 "'{name_hint}' is not callable (found {})",
+                other.type_name()
+            ))),
+        }
+    }
+
+    /// Shared by `receiver.method(args)` and `receiver?.method(args)` so both
+    /// forms dispatch identically once the receiver is known to be non-null.
+    fn call_method(
+        &mut self,
+        receiver: &Value,
+        method: &str,
+        args: &[Value],
+    ) -> Result<Value, EmError> {
+        let span = Span::default();
+        match receiver {
+            Value::Array(arr) => runtime::call_array_method(arr, method, args, span),
+            Value::Object(obj) => {
+                if let Some(func) = obj.borrow().get(method).cloned() {
+                    return self.call_value(&func, args, method.to_string());
+                }
+                runtime::call_object_method(obj, method, args, span)
+            }
+            Value::String(s) => runtime::call_string_method(s, method, args, span),
+            Value::Number(n) => runtime::call_number_method(*n, method, args, span),
+            Value::Bool(b) => runtime::call_bool_method(*b, method, args, span),
+            other => Err(EmError::new(format!(
+                "Cannot call method '{method}' on a {}",
                 other.type_name()
             ))),
         }
@@ -717,7 +759,8 @@ fn repeat_count(n: f64) -> usize {
 fn describe_callee(expr: &Expr) -> String {
     match expr {
         Expr::Variable(name) => name.clone(),
-        Expr::PropertyAccess(_, name) => name.clone(),
+        Expr::PropertyAccess(_, name) | Expr::OptionalPropertyAccess(_, name) => name.clone(),
+        Expr::MethodCall(_, name, _) | Expr::OptionalMethodCall(_, name, _) => name.clone(),
         _ => "value".to_string(),
     }
 }
@@ -777,6 +820,31 @@ mod tests {
             "n",
         );
         assert!(matches!(v, Value::Number(n) if n == 3.0));
+    }
+
+    #[test]
+    fn optional_chains_short_circuit_on_null() {
+        assert_eq!(eval_var("o = null\nx = o?.a\n", "x").display(), "null");
+        assert_eq!(eval_var("o = null\nx = o?[0]\n", "x").display(), "null");
+        assert_eq!(eval_var("f = null\nx = f?.(1)\n", "x").display(), "null");
+        assert_eq!(eval_var("o = null\nx = o?.m(1)\n", "x").display(), "null");
+    }
+
+    #[test]
+    fn optional_chains_read_and_call_non_null_receivers() {
+        assert_eq!(eval_var("o = {a: 7}\nx = o?.a\n", "x").display(), "7");
+        assert_eq!(eval_var("o = [4, 5]\nx = o?[1]\n", "x").display(), "5");
+        let src = "function twice(n)\n  return n * 2\nend\nf = twice\nx = f?.(3)\n";
+        assert_eq!(eval_var(src, "x").display(), "6");
+        assert_eq!(eval_var("o = [1]\nx = o?.length()\n", "x").display(), "1");
+        let src = "function inc(n)\n  return n + 1\nend\no = {m: inc}\nx = o?.m(4)\n";
+        assert_eq!(eval_var(src, "x").display(), "5");
+    }
+
+    #[test]
+    fn optional_chains_skip_index_and_argument_evaluation() {
+        let src = "hits = 0\nfunction bump()\n  hits = hits + 1\n  return 0\nend\no = null\na = o?[bump()]\nb = o?.m(bump())\nf = null\nc = f?.(bump())\n";
+        assert!(matches!(eval_var(src, "hits"), Value::Number(n) if n == 0.0));
     }
 
     #[test]
