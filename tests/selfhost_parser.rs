@@ -200,6 +200,9 @@ x <<= 1
 x >>= 1
 x++
 x--
+test "smoke"
+    assert(true)
+end
 repeat 3
     break
 end
@@ -232,6 +235,7 @@ s = "value={x} done"
         "Break",
         "Continue",
         "Import",
+        "Test",
         "Number",
         "String",
         "Bool",

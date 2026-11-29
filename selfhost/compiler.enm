@@ -366,7 +366,7 @@ function lxReadIdentifier()
         break
     end
 end
-lxReadIdentifier_keywords = {if: "If", else: "Else", end: "End", function: "Function", return: "Return", repeat: "Repeat", while: "While", for: "For", in: "In", import: "Import", and: "And", or: "Or", not: "Not", break: "Break", continue: "Continue", div: "Div", true: "True", false: "False", null: "Null"}
+lxReadIdentifier_keywords = {if: "If", else: "Else", end: "End", function: "Function", return: "Return", repeat: "Repeat", while: "While", for: "For", in: "In", import: "Import", test: "Test", and: "And", or: "Or", not: "Not", break: "Break", continue: "Continue", div: "Div", true: "True", false: "False", null: "Null"}
 lxReadIdentifier_kw = lxReadIdentifier_keywords.get(lxReadIdentifier_s)
 if lxReadIdentifier_kw != null
     return lxMake(lxReadIdentifier_kw, lxReadIdentifier_s)
@@ -662,7 +662,7 @@ function paAtEnd()
     return paCheck("Eof")
 end
 function paKeywordName(paKeywordName_type)
-    paKeywordName_names = {True: "true", False: "false", Null: "null", If: "if", Else: "else", End: "end", Function: "function", Return: "return", Repeat: "repeat", While: "while", For: "for", In: "in", Import: "import", And: "and", Or: "or", Not: "not", Break: "break", Continue: "continue", Div: "div"}
+    paKeywordName_names = {True: "true", False: "false", Null: "null", If: "if", Else: "else", End: "end", Function: "function", Return: "return", Repeat: "repeat", While: "while", For: "for", In: "in", Import: "import", Test: "test", And: "and", Or: "or", Not: "not", Break: "break", Continue: "continue", Div: "div"}
     return paKeywordName_names.get(paKeywordName_type)
 end
 function paExpectIdentifier(paExpectIdentifier_context)
@@ -798,6 +798,9 @@ end
 function sImport(sImport_span, sImport_name)
     return {kind: "Import", span: sImport_span, name: sImport_name}
 end
+function sTest(sTest_span, sTest_name, sTest_body)
+    return {kind: "Test", span: sTest_span, name: sTest_name, body: sTest_body}
+end
 function paToAssignable(paToAssignable_expr, paToAssignable_span)
     if paToAssignable_expr.kind == "Variable"
         return aVariable(paToAssignable_expr.name)
@@ -821,6 +824,18 @@ function paParseBlockUntil(paParseBlockUntil_terminators)
     paSkipNewlines()
 end
 return paParseBlockUntil_stmts
+end
+function paParseTest()
+    paParseTest_span = paSpan()
+    paAdvance()
+    assert(paCheck("String"), "test name must be a string")
+    paParseTest_name = paPeek().value
+    paAdvance()
+    paEndOfStatement()
+    paParseTest_body = paParseBlockUntil(["End"])
+    paExpect("End", "to close 'test'")
+    paEndOfStatement()
+    return sTest(paParseTest_span, paParseTest_name, paParseTest_body)
 end
 function paParseIf()
     paParseIf_span = paSpan()
@@ -932,6 +947,9 @@ end
 function paParseStatement()
     paParseStatement_span = paSpan()
     paParseStatement_t = paType()
+    if paParseStatement_t == "Test"
+        return paParseTest()
+    end
     if paParseStatement_t == "If"
         return paParseIf()
     end

@@ -37,6 +37,22 @@ Round-2 parity tests verified output identical to `em run <example>` for
 `objects-api.enm`. `cargo test --all-targets` passes with those parity tests
 enabled.
 
+## Built-in test runner
+
+`selfhost/test_runner.enm` is inlined into `selfhost/full.enm`. When the first
+program argument is `test`, the driver calls it instead of compiling the source
+file:
+
+```sh
+em run selfhost/full.enm test tests/fixtures/em_test/pass
+```
+
+It uses the self-hosted lexer/parser, IR generator, and VM. The non-test
+statements run once as a fixture; each test body gets a snapshot of the
+resulting globals. Parse, compile, and setup failures become one synthetic
+`not ok <n> - <filename> # <error>` line, matching the native `em test` runner.
+See [the testing guide](../guides/11-testing.md).
+
 ## C bootstrap host
 
 `bootstrap-c/emrun` loads a version 2 `.emb` image, registers the global
@@ -120,5 +136,6 @@ Literals, `say`, variable define/get/assign (including compound and postfix),
 unary and binary operators, short-circuit `and`/`or`/`??`, blocks,
 `if`/`else`, `while`/`repeat`/`for`, `break`/`continue`, function declarations
 and calls, closures, ternaries, arrays, and object literals and property/index
-access. Unsupported AST nodes raise explicit errors instead of emitting bad
-bytecode.
+access. `test "name" ... end` blocks are parsed into the AST but skipped by
+normal compilation; only the built-in test runner executes them. Unsupported
+AST nodes raise explicit errors instead of emitting bad bytecode.

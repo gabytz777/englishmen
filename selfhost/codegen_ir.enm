@@ -630,6 +630,11 @@ if cgStmt_kind == "Import"
     cgEmit(cgStmt_ctx, "Import", cgName(cgStmt_ctx, cgStmt_name), 0, cgStmt_span)
     return null
 end
+$- `test` blocks are compiled only by the test runner. Normal programs skip
+   them, so adding tests to a source file never changes its runtime output. -$
+if cgStmt_kind == "Test"
+    return null
+end
 assert(false, "cgCodegen: unsupported statement kind '" + toString(cgStmt_kind) + "'")
 end
 function cgBlock(cgBlock_ctx, cgBlock_statements, cgBlock_inheritedSpan)

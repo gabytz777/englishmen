@@ -335,6 +335,7 @@ em hello.enm --interpret
 ```bash
 em run hello.enm            # Same as `em hello.enm`; accepts .enm or .emb
 em check hello.enm          # Report syntax/compiler errors without writing files
+em test [path]              # Run `test "name" ... end` blocks with TAP output
 em fmt hello.enm            # Format in place; --check only reports differences
 em eval '1 + 2'             # Compile and run a one-line program
 em doc                      # Print the built-in language quick reference
@@ -624,18 +625,18 @@ binary — no Python, Node, or other external runtimes required. See
 
 ## Feature catalogue and guides
 
-The current language surface has **227 named language features** across five
+The current language surface has **228 named language features** across five
 groups, before counting developer tooling:
 
 | Group | Count | What it covers |
 | --- | --- | --- |
 | Global builtins | 84 | Conversions, collections, strings, math, files, JSON, assertions |
 | Runtime methods | 95 | Array (29), object (13), string (29), number (17), boolean (7) |
-| Syntax and operator features | 18 | Loops, loop control, compound assignment, bitwise/ternary/coalescing operators, literals, interpolation |
+| Syntax and operator features | 19 | Loops, loop control, compound assignment, bitwise/ternary/coalescing operators, literals, interpolation, test blocks |
 | Standard modules | 15 | `math` through `gfx`, plus `text`, `bytes`, `emb` and `project`, all bundled into `em` |
 | REPL meta-commands | 16 | Help, variables, history, loading/saving, timing, inspection, repetition, exit |
 
-On top of that are developer commands (`check`, `fmt`, `eval`, `doc`,
+On top of that are developer commands (`check`, `test`, `fmt`, `eval`, `doc`,
 `--emit`, `--stats`, `--run`), structured diagnostics with source spans and
 hints, and the Englishmen-written 3D renderer under `renderer/`.
 
@@ -651,6 +652,7 @@ Step-by-step guides:
 8. [Numbers and math](docs/guides/08-numbers-and-math.md)
 9. [Modules](docs/guides/09-modules.md)
 10. [Global builtins](docs/guides/10-builtins.md)
+11. [Testing with `em test`](docs/guides/11-testing.md)
 
 ## Project structure
 

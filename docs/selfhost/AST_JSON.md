@@ -31,7 +31,12 @@ positions from the original source. End columns are intentionally omitted.
 {"kind":"Break","span":S}
 {"kind":"Continue","span":S}
 {"kind":"Import","span":S,"name":"json"}
+{"kind":"Test","span":S,"name":"smoke","body":[StmtJSON, ...]}
 ```
+
+`Test` statements are parsed like other statements but are ignored by normal
+`em run`, `em build`, and `em check`. The built-in test runner reads the same
+AST and executes each `body` on its own VM run.
 
 ## Assignment targets
 

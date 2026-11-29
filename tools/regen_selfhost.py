@@ -2,7 +2,8 @@
 """Regenerate the round-4 no-Rust-bootstrap Englishmen scripts.
 
 Based on the round-3 parent `regen.py`.  In addition to the original sources
-this tool inlines every `selfhost/pure_*.enm` file (in dependency order), cuts
+and `selfhost/test_runner.enm`, this tool inlines every `selfhost/pure_*.enm`
+file (in dependency order), cuts
 all guarded self-tests, rewrites the old `os.env("EM_SELFTEST", ...)` guard to
 the global `env` builtin, and strips every non-guarded `import` statement.
 
@@ -41,6 +42,7 @@ from typing import Iterable
 
 SOURCES = [
     "compiler",
+    "parser",
     "codegen_ir",
     "ir_encode",
     "lib_bytes",
@@ -48,6 +50,7 @@ SOURCES = [
     "lib_modules",
     "vm_core",
     "vm_runtime",
+    "test_runner",
 ]
 
 NATIVE_MODULES = frozenset(
@@ -62,6 +65,7 @@ GUARD_OLD = 'os.env("EM_SELFTEST", "")'
 GUARD_NEW = 'env("EM_SELFTEST")'
 
 COMPILER_DRIVER_PREFIXES = ("argv = args()", "argvFull = args()")
+PARSER_CLI_MARKER = "$- ---------- CLI entry point ---------- -$"
 SELFTEST_GUARD_PREFIXES = (
     'if os.env("EM_SELFTEST", "") == "1"',
     'if env("EM_SELFTEST") == "1"',
@@ -115,6 +119,8 @@ def cut_source(text: str, name: str) -> str:
     lines = split_lines(text)
     if name == "compiler":
         cut = _first_cut(lines, COMPILER_DRIVER_PREFIXES)
+    elif name == "parser":
+        cut = _first_cut(lines, [PARSER_CLI_MARKER])
     else:
         cut = _first_cut(lines, SELFTEST_GUARD_PREFIXES)
     return "".join(lines[:cut]) if cut is not None else text

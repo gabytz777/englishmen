@@ -1,0 +1,792 @@
+$-!
+    selfhost/test_runner.enm
+
+    The Englishmen half of the built-in test runner. It is inlined into
+    selfhost/full.enm by tools/regen_selfhost.py; the driver in full.enm calls
+    `emTestMain(argv, start)` when its first program argument is `test`.
+
+    The runner discovers `*.enm` files, collects `test "name" ... end` blocks
+    from their AST, and executes each block on the self-hosted VM with the
+    file's non-test statements as setup. Global builtins are resolved through
+    a scope supplied to vm_core and a call hook, so a failing `assert` becomes
+    a structured VM error instead of aborting the whole run. The driver prints
+    the TAP-like summary; no new bytecode opcodes or host builtins are needed.
+
+    All helpers use the `emTest` prefix so this file is safe to inline.
+!-$
+function emTestScope(emTestScope_vars)
+    return {vars: emTestScope_vars, parent: null}
+end
+function emTestNative(emTestNative_name)
+    return {__emTestNative: emTestNative_name}
+end
+function emTestArg(emTestArg_args, emTestArg_index, emTestArg_fallback)
+    if emTestArg_index >= 0 and emTestArg_index < len(emTestArg_args)
+        return emTestArg_args[emTestArg_index]
+    end
+    return emTestArg_fallback
+end
+function emTestNumber(emTestNumber_args, emTestNumber_index, emTestNumber_fallback)
+    value = emTestArg(emTestNumber_args, emTestNumber_index, emTestNumber_fallback)
+    if isNumber(value)
+        return value
+    end
+    return emTestNumber_fallback
+end
+function emTestString(emTestString_args, emTestString_index, emTestString_fallback)
+    value = emTestArg(emTestString_args, emTestString_index, emTestString_fallback)
+    if isString(value)
+        return value
+    end
+    return emTestString_fallback
+end
+function emTestTruthy(emTestTruthy_value)
+    if emTestTruthy_value == null or emTestTruthy_value == false
+        return false
+    end
+    if emTestTruthy_value == true
+        return true
+    end
+    if isNumber(emTestTruthy_value)
+        return emTestTruthy_value != 0
+    end
+    if isString(emTestTruthy_value)
+        return emTestTruthy_value != ""
+    end
+    if isArray(emTestTruthy_value)
+        return len(emTestTruthy_value) > 0
+    end
+    return true
+end
+function emTestError(emTestError_message, emTestError_name)
+    return vmErr("assert", emTestError_message, emTestError_name, 1, 1)
+end
+$- These are the global builtins a test body may call. The runner deliberately
+   supports `assert` plus the common value/string/array helpers; an unsupported
+   builtin is reported as a failed test rather than crashing the runner. -$
+function emTestGlobals()
+    emTestGlobals_names = ["assert", "say", "len", "type", "toString", "toNumber", "toBool", "isNumber", "isString", "isArray", "isObject", "isBool", "isNull", "range", "sum", "min", "max", "abs", "floor", "ceil", "round", "pow", "sqrt", "sign", "trim", "upper", "lower", "split", "join", "contains", "indexOf", "slice", "startsWith", "endsWith", "repeat", "padStart", "padEnd", "charCode", "fromCharCode", "format", "sorted", "reversed", "keys", "values", "entries", "first", "last", "zip", "take", "drop", "jsonEncode", "jsonDecode", "args"]
+    emTestGlobals_vars = {}
+    for emTestGlobals_name in emTestGlobals_names
+        emTestGlobals_vars.set(emTestGlobals_name, emTestNative(emTestGlobals_name))
+    end
+    return emTestScope(emTestGlobals_vars)
+end
+function emTestInvoke(emTestInvoke_name, emTestInvoke_args)
+    if emTestInvoke_name == "len"
+        return len(emTestArg(emTestInvoke_args, 0, null))
+    end
+    if emTestInvoke_name == "type"
+        return type(emTestArg(emTestInvoke_args, 0, null))
+    end
+    if emTestInvoke_name == "toString"
+        return toString(emTestArg(emTestInvoke_args, 0, null))
+    end
+    if emTestInvoke_name == "toNumber"
+        return toNumber(emTestArg(emTestInvoke_args, 0, null))
+    end
+    if emTestInvoke_name == "toBool"
+        return toBool(emTestArg(emTestInvoke_args, 0, null))
+    end
+    if emTestInvoke_name == "isNumber"
+        return isNumber(emTestArg(emTestInvoke_args, 0, null))
+    end
+    if emTestInvoke_name == "isString"
+        return isString(emTestArg(emTestInvoke_args, 0, null))
+    end
+    if emTestInvoke_name == "isArray"
+        return isArray(emTestArg(emTestInvoke_args, 0, null))
+    end
+    if emTestInvoke_name == "isObject"
+        return isObject(emTestArg(emTestInvoke_args, 0, null))
+    end
+    if emTestInvoke_name == "isBool"
+        return isBool(emTestArg(emTestInvoke_args, 0, null))
+    end
+    if emTestInvoke_name == "isNull"
+        return isNull(emTestArg(emTestInvoke_args, 0, null))
+    end
+    if emTestInvoke_name == "range"
+        if len(emTestInvoke_args) == 1
+            return range(emTestNumber(emTestInvoke_args, 0, 0))
+        end
+        if len(emTestInvoke_args) == 2
+            return range(emTestNumber(emTestInvoke_args, 0, 0), emTestNumber(emTestInvoke_args, 1, 0))
+        end
+        return range(emTestNumber(emTestInvoke_args, 0, 0), emTestNumber(emTestInvoke_args, 1, 0), emTestNumber(emTestInvoke_args, 2, 1))
+    end
+    if emTestInvoke_name == "sum"
+        return sum(emTestArg(emTestInvoke_args, 0, []))
+    end
+    if emTestInvoke_name == "min"
+        return min(emTestArg(emTestInvoke_args, 0, []))
+    end
+    if emTestInvoke_name == "max"
+        return max(emTestArg(emTestInvoke_args, 0, []))
+    end
+    if emTestInvoke_name == "abs"
+        return abs(emTestNumber(emTestInvoke_args, 0, 0))
+    end
+    if emTestInvoke_name == "floor"
+        return floor(emTestNumber(emTestInvoke_args, 0, 0))
+    end
+    if emTestInvoke_name == "ceil"
+        return ceil(emTestNumber(emTestInvoke_args, 0, 0))
+    end
+    if emTestInvoke_name == "round"
+        return round(emTestNumber(emTestInvoke_args, 0, 0))
+    end
+    if emTestInvoke_name == "pow"
+        return pow(emTestNumber(emTestInvoke_args, 0, 0), emTestNumber(emTestInvoke_args, 1, 0))
+    end
+    if emTestInvoke_name == "sqrt"
+        return sqrt(emTestNumber(emTestInvoke_args, 0, 0))
+    end
+    if emTestInvoke_name == "sign"
+        return sign(emTestNumber(emTestInvoke_args, 0, 0))
+    end
+    if emTestInvoke_name == "trim"
+        return trim(emTestString(emTestInvoke_args, 0, ""))
+    end
+    if emTestInvoke_name == "upper"
+        return upper(emTestString(emTestInvoke_args, 0, ""))
+    end
+    if emTestInvoke_name == "lower"
+        return lower(emTestString(emTestInvoke_args, 0, ""))
+    end
+    if emTestInvoke_name == "split"
+        return split(emTestString(emTestInvoke_args, 0, ""), emTestString(emTestInvoke_args, 1, ""))
+    end
+    if emTestInvoke_name == "join"
+        return join(emTestArg(emTestInvoke_args, 0, []), emTestString(emTestInvoke_args, 1, ""))
+    end
+    if emTestInvoke_name == "contains"
+        return contains(emTestArg(emTestInvoke_args, 0, ""), emTestArg(emTestInvoke_args, 1, null))
+    end
+    if emTestInvoke_name == "indexOf"
+        return indexOf(emTestArg(emTestInvoke_args, 0, ""), emTestArg(emTestInvoke_args, 1, null))
+    end
+    if emTestInvoke_name == "slice"
+        if len(emTestInvoke_args) == 2
+            return slice(emTestArg(emTestInvoke_args, 0, ""), emTestNumber(emTestInvoke_args, 1, 0))
+        end
+        return slice(emTestArg(emTestInvoke_args, 0, ""), emTestNumber(emTestInvoke_args, 1, 0), emTestNumber(emTestInvoke_args, 2, 0))
+    end
+    if emTestInvoke_name == "startsWith"
+        return startsWith(emTestString(emTestInvoke_args, 0, ""), emTestString(emTestInvoke_args, 1, ""))
+    end
+    if emTestInvoke_name == "endsWith"
+        return endsWith(emTestString(emTestInvoke_args, 0, ""), emTestString(emTestInvoke_args, 1, ""))
+    end
+    if emTestInvoke_name == "repeat"
+        return repeat(emTestString(emTestInvoke_args, 0, ""), emTestNumber(emTestInvoke_args, 1, 0))
+    end
+    if emTestInvoke_name == "charCode"
+        return charCode(emTestString(emTestInvoke_args, 0, ""))
+    end
+    if emTestInvoke_name == "fromCharCode"
+        return fromCharCode(emTestNumber(emTestInvoke_args, 0, 0))
+    end
+    if emTestInvoke_name == "sorted"
+        return sorted(emTestArg(emTestInvoke_args, 0, []))
+    end
+    if emTestInvoke_name == "reversed"
+        return reversed(emTestArg(emTestInvoke_args, 0, []))
+    end
+    if emTestInvoke_name == "keys"
+        return keys(emTestArg(emTestInvoke_args, 0, {}))
+    end
+    if emTestInvoke_name == "values"
+        return values(emTestArg(emTestInvoke_args, 0, {}))
+    end
+    if emTestInvoke_name == "entries"
+        return entries(emTestArg(emTestInvoke_args, 0, {}))
+    end
+    if emTestInvoke_name == "first"
+        return first(emTestArg(emTestInvoke_args, 0, []))
+    end
+    if emTestInvoke_name == "last"
+        return last(emTestArg(emTestInvoke_args, 0, []))
+    end
+    if emTestInvoke_name == "jsonEncode"
+        return jsonEncode(emTestArg(emTestInvoke_args, 0, null))
+    end
+    if emTestInvoke_name == "jsonDecode"
+        return jsonDecode(emTestString(emTestInvoke_args, 0, ""))
+    end
+    if emTestInvoke_name == "args"
+        return []
+    end
+    return emTestError("builtin '" + emTestInvoke_name + "' is not available in em test", emTestInvoke_name)
+end
+function emTestCallHook(emTestCallHook_callee, emTestCallHook_name, emTestCallHook_args)
+    if type(emTestCallHook_callee) != "object" or not emTestCallHook_callee.has("__emTestNative")
+        return emTestError("'" + emTestCallHook_name + "' is not callable in em test", emTestCallHook_name)
+    end
+    emTestCallHook_native = emTestCallHook_callee.get("__emTestNative")
+    if emTestCallHook_native == "assert"
+        if not emTestTruthy(emTestArg(emTestCallHook_args, 0, false))
+            return emTestError(emTestString(emTestCallHook_args, 1, "assertion failed"), "assert")
+        end
+        return null
+    end
+    if emTestCallHook_native == "say" or emTestCallHook_native == "print"
+        return null
+    end
+    return emTestInvoke(emTestCallHook_native, emTestCallHook_args)
+end
+function emTestMethodHook(emTestMethodHook_receiver, emTestMethodHook_method, emTestMethodHook_args)
+    if isArray(emTestMethodHook_receiver)
+        if emTestMethodHook_method == "length" or emTestMethodHook_method == "len"
+            return len(emTestMethodHook_receiver)
+        end
+        if emTestMethodHook_method == "join"
+            return join(emTestMethodHook_receiver, emTestString(emTestMethodHook_args, 0, ""))
+        end
+        if emTestMethodHook_method == "contains"
+            return contains(emTestMethodHook_receiver, emTestArg(emTestMethodHook_args, 0, null))
+        end
+        if emTestMethodHook_method == "indexOf"
+            return indexOf(emTestMethodHook_receiver, emTestArg(emTestMethodHook_args, 0, null))
+        end
+        if emTestMethodHook_method == "first"
+            return first(emTestMethodHook_receiver)
+        end
+        if emTestMethodHook_method == "last"
+            return last(emTestMethodHook_receiver)
+        end
+        if emTestMethodHook_method == "add" or emTestMethodHook_method == "push"
+            emTestMethodHook_receiver.add(emTestArg(emTestMethodHook_args, 0, null))
+            return emTestMethodHook_receiver
+        end
+        if emTestMethodHook_method == "pop"
+            if len(emTestMethodHook_receiver) == 0
+                return null
+            end
+            emTestMethodHook_value = emTestMethodHook_receiver[len(emTestMethodHook_receiver) - 1]
+            emTestMethodHook_receiver.pop()
+            return emTestMethodHook_value
+        end
+        if emTestMethodHook_method == "shift"
+            if len(emTestMethodHook_receiver) == 0
+                return null
+            end
+            emTestMethodHook_value = emTestMethodHook_receiver[0]
+            emTestMethodHook_receiver.shift()
+            return emTestMethodHook_value
+        end
+        if emTestMethodHook_method == "unshift"
+            emTestMethodHook_receiver.unshift(emTestArg(emTestMethodHook_args, 0, null))
+            return emTestMethodHook_receiver
+        end
+        if emTestMethodHook_method == "clear"
+            emTestMethodHook_receiver.clear()
+            return emTestMethodHook_receiver
+        end
+        if emTestMethodHook_method == "reverse"
+            return reversed(emTestMethodHook_receiver)
+        end
+        if emTestMethodHook_method == "sort"
+            return sorted(emTestMethodHook_receiver)
+        end
+    end
+    if isString(emTestMethodHook_receiver)
+        if emTestMethodHook_method == "length" or emTestMethodHook_method == "len"
+            return len(emTestMethodHook_receiver)
+        end
+        if emTestMethodHook_method == "upper"
+            return upper(emTestMethodHook_receiver)
+        end
+        if emTestMethodHook_method == "lower"
+            return lower(emTestMethodHook_receiver)
+        end
+        if emTestMethodHook_method == "trim"
+            return trim(emTestMethodHook_receiver)
+        end
+    end
+    if isObject(emTestMethodHook_receiver) and emTestMethodHook_method == "get"
+        return emTestMethodHook_receiver.get(emTestString(emTestMethodHook_args, 0, ""), emTestArg(emTestMethodHook_args, 1, null))
+    end
+    return emTestError("method '" + emTestMethodHook_method + "' is not available in em test", emTestMethodHook_method)
+end
+function emTestImportHook(emTestImportHook_name)
+    return {}
+end
+function emTestJoinPath(emTestJoinPath_dir, emTestJoinPath_name)
+    if emTestJoinPath_dir == "" or emTestJoinPath_dir == "."
+        return emTestJoinPath_name
+    end
+    if emTestJoinPath_dir.endsWith("/")
+        return emTestJoinPath_dir + emTestJoinPath_name
+    end
+    return emTestJoinPath_dir + "/" + emTestJoinPath_name
+end
+function emTestFiles(emTestFiles_path)
+    emTestFiles_out = []
+    if emTestFiles_path.endsWith(".enm")
+        emTestFiles_out.add(emTestFiles_path)
+        return emTestFiles_out
+    end
+    emTestFiles_names = listFiles(emTestFiles_path)
+    for emTestFiles_name in emTestFiles_names
+        if emTestFiles_name.endsWith(".enm")
+            emTestFiles_out.add(emTestJoinPath(emTestFiles_path, emTestFiles_name))
+        end
+    end
+    return emTestFiles_out
+end
+function emTestHasTestToken(emTestHasTestToken_source)
+    emTestHasTestToken_tokens = pLex(emTestHasTestToken_source)
+    if pLexFailure != null
+        return false
+    end
+    for emTestHasTestToken_tok in emTestHasTestToken_tokens
+        if emTestHasTestToken_tok.type == "Test"
+            return true
+        end
+    end
+    return false
+end
+function emTestMatches(emTestMatches_name, emTestMatches_filter)
+    if emTestMatches_filter == null or emTestMatches_filter == ""
+        return true
+    end
+    return contains(emTestMatches_name, emTestMatches_filter)
+end
+$- A failed `assert` message is already clean; other VM errors may contain
+   newlines. Keep every TAP line to a single line, just like the native runner. -$
+function emTestTapError(emTestTapError_text)
+    emTestTapError_text = toString(emTestTapError_text)
+    if emTestTapError_text.startsWith("Assertion failed: ")
+        emTestTapError_text = emTestTapError_text.slice(18, len(emTestTapError_text))
+    end
+    emTestTapError_words = split(trim(emTestTapError_text), " ")
+    emTestTapError_parts = []
+    for emTestTapError_word in emTestTapError_words
+        if emTestTapError_word != ""
+            emTestTapError_parts.add(emTestTapError_word)
+        end
+    end
+    if len(emTestTapError_parts) == 0
+        return "assertion failed"
+    end
+    return emTestTapError_parts.join(" ")
+end
+$- The self-hosted code generator reports unsupported nodes with `assert`,
+   which cannot be caught by the host. Preflight the AST so a bad test file
+   becomes a TAP failure instead of aborting the whole run. -$
+function emTestValidateAssignable(emTestValidateAssignable_target)
+    if type(emTestValidateAssignable_target) != "object"
+        return "invalid assignment target"
+    end
+    emTestValidateAssignable_kind = emTestValidateAssignable_target.get("kind", "")
+    if emTestValidateAssignable_kind == "Variable"
+        if not isString(emTestValidateAssignable_target.get("name", null))
+            return "invalid variable name"
+        end
+        return null
+    end
+    if emTestValidateAssignable_kind == "Property"
+        return emTestValidateAssignableExpr(emTestValidateAssignable_target.get("base", null), 0)
+    end
+    if emTestValidateAssignable_kind == "Index"
+        emTestValidateAssignable_error = emTestValidateAssignableExpr(emTestValidateAssignable_target.get("base", null), 0)
+        if emTestValidateAssignable_error != null
+            return emTestValidateAssignable_error
+        end
+        return emTestValidateAssignableExpr(emTestValidateAssignable_target.get("index", null), 0)
+    end
+    return "invalid assignment target"
+end
+function emTestValidateExpr(emTestValidateExpr_expr, emTestValidateExpr_loopDepth)
+    if type(emTestValidateExpr_expr) != "object"
+        return "invalid expression"
+    end
+    emTestValidateExpr_kind = emTestValidateExpr_expr.get("kind", "")
+    if emTestValidateExpr_kind == "Null"
+        return null
+    end
+    if emTestValidateExpr_kind == "Number" or emTestValidateExpr_kind == "String" or emTestValidateExpr_kind == "Bool"
+        if not emTestValidateExpr_expr.has("value")
+            return "missing " + emTestValidateExpr_kind + " value"
+        end
+        return null
+    end
+    if emTestValidateExpr_kind == "Variable"
+        if not isString(emTestValidateExpr_expr.get("name", null))
+            return "invalid variable name"
+        end
+        return null
+    end
+    emTestValidateExpr_error = null
+    if emTestValidateExpr_kind == "PropertyAccess"
+        emTestValidateExpr_error = emTestValidateExpr(emTestValidateExpr_expr.get("base", null), emTestValidateExpr_loopDepth)
+        if emTestValidateExpr_error == null and not isString(emTestValidateExpr_expr.get("name", null))
+            emTestValidateExpr_error = "invalid property name"
+        end
+        return emTestValidateExpr_error
+    end
+    if emTestValidateExpr_kind == "Index"
+        emTestValidateExpr_error = emTestValidateExpr(emTestValidateExpr_expr.get("base", null), emTestValidateExpr_loopDepth)
+        if emTestValidateExpr_error == null
+            emTestValidateExpr_error = emTestValidateExpr(emTestValidateExpr_expr.get("index", null), emTestValidateExpr_loopDepth)
+        end
+        return emTestValidateExpr_error
+    end
+    if emTestValidateExpr_kind == "Array"
+        for emTestValidateExpr_item in emTestValidateExpr_expr.get("items", [])
+            emTestValidateExpr_error = emTestValidateExpr(emTestValidateExpr_item, emTestValidateExpr_loopDepth)
+            if emTestValidateExpr_error != null
+                return emTestValidateExpr_error
+            end
+        end
+        return null
+    end
+    if emTestValidateExpr_kind == "Object"
+        for emTestValidateExpr_field in emTestValidateExpr_expr.get("fields", [])
+            if type(emTestValidateExpr_field) != "object" or not isString(emTestValidateExpr_field.get("name", null))
+                return "invalid object field"
+            end
+            emTestValidateExpr_error = emTestValidateExpr(emTestValidateExpr_field.get("value", null), emTestValidateExpr_loopDepth)
+            if emTestValidateExpr_error != null
+                return emTestValidateExpr_error
+            end
+        end
+        return null
+    end
+    if emTestValidateExpr_kind == "Call"
+        emTestValidateExpr_error = emTestValidateExpr(emTestValidateExpr_expr.get("callee", null), emTestValidateExpr_loopDepth)
+        if emTestValidateExpr_error != null
+            return emTestValidateExpr_error
+        end
+        for emTestValidateExpr_arg in emTestValidateExpr_expr.get("args", [])
+            emTestValidateExpr_error = emTestValidateExpr(emTestValidateExpr_arg, emTestValidateExpr_loopDepth)
+            if emTestValidateExpr_error != null
+                return emTestValidateExpr_error
+            end
+        end
+        return null
+    end
+    if emTestValidateExpr_kind == "MethodCall"
+        emTestValidateExpr_error = emTestValidateExpr(emTestValidateExpr_expr.get("receiver", null), emTestValidateExpr_loopDepth)
+        if emTestValidateExpr_error != null
+            return emTestValidateExpr_error
+        end
+        if not isString(emTestValidateExpr_expr.get("name", null))
+            return "invalid method name"
+        end
+        for emTestValidateExpr_arg in emTestValidateExpr_expr.get("args", [])
+            emTestValidateExpr_error = emTestValidateExpr(emTestValidateExpr_arg, emTestValidateExpr_loopDepth)
+            if emTestValidateExpr_error != null
+                return emTestValidateExpr_error
+            end
+        end
+        return null
+    end
+    if emTestValidateExpr_kind == "Binary"
+        emTestValidateExpr_error = emTestValidateExpr(emTestValidateExpr_expr.get("left", null), emTestValidateExpr_loopDepth)
+        if emTestValidateExpr_error != null
+            return emTestValidateExpr_error
+        end
+        return emTestValidateExpr(emTestValidateExpr_expr.get("right", null), emTestValidateExpr_loopDepth)
+    end
+    if emTestValidateExpr_kind == "Unary"
+        return emTestValidateExpr(emTestValidateExpr_expr.get("operand", null), emTestValidateExpr_loopDepth)
+    end
+    if emTestValidateExpr_kind == "Ternary"
+        for emTestValidateExpr_key in ["condition", "whenTrue", "whenFalse"]
+            emTestValidateExpr_error = emTestValidateExpr(emTestValidateExpr_expr.get(emTestValidateExpr_key, null), emTestValidateExpr_loopDepth)
+            if emTestValidateExpr_error != null
+                return emTestValidateExpr_error
+            end
+        end
+        return null
+    end
+    if emTestValidateExpr_kind == "Postfix"
+        return emTestValidateAssignable(emTestValidateExpr_expr.get("target", null))
+    end
+    return "unsupported expression kind '" + toString(emTestValidateExpr_kind) + "'"
+end
+function emTestValidateAssignableExpr(emTestValidateAssignableExpr_target, emTestValidateAssignableExpr_loopDepth)
+    return emTestValidateAssignable(emTestValidateAssignableExpr_target)
+end
+function emTestValidateBlock(emTestValidateBlock_statements, emTestValidateBlock_loopDepth)
+    for emTestValidateBlock_stmt in emTestValidateBlock_statements
+        emTestValidateBlock_error = emTestValidateStmt(emTestValidateBlock_stmt, emTestValidateBlock_loopDepth)
+        if emTestValidateBlock_error != null
+            return emTestValidateBlock_error
+        end
+    end
+    return null
+end
+function emTestValidateStmt(emTestValidateStmt_stmt, emTestValidateStmt_loopDepth)
+    if type(emTestValidateStmt_stmt) != "object"
+        return "invalid statement"
+    end
+    emTestValidateStmt_kind = emTestValidateStmt_stmt.get("kind", "")
+    emTestValidateStmt_error = null
+    if emTestValidateStmt_kind == "Assign"
+        emTestValidateStmt_error = emTestValidateExpr(emTestValidateStmt_stmt.get("value", null), emTestValidateStmt_loopDepth)
+        if emTestValidateStmt_error == null
+            emTestValidateStmt_error = emTestValidateAssignable(emTestValidateStmt_stmt.get("target", null))
+        end
+        return emTestValidateStmt_error
+    end
+    if emTestValidateStmt_kind == "CompoundAssign"
+        if not isString(emTestValidateStmt_stmt.get("op", null))
+            return "invalid compound assignment operator"
+        end
+        emTestValidateStmt_error = emTestValidateExpr(emTestValidateStmt_stmt.get("value", null), emTestValidateStmt_loopDepth)
+        if emTestValidateStmt_error == null
+            emTestValidateStmt_error = emTestValidateAssignable(emTestValidateStmt_stmt.get("target", null))
+        end
+        return emTestValidateStmt_error
+    end
+    if emTestValidateStmt_kind == "ExprStmt"
+        return emTestValidateExpr(emTestValidateStmt_stmt.get("expr", null), emTestValidateStmt_loopDepth)
+    end
+    if emTestValidateStmt_kind == "If"
+        emTestValidateStmt_branches = emTestValidateStmt_stmt.get("branches", [])
+        if len(emTestValidateStmt_branches) == 0
+            return "if statement needs at least one branch"
+        end
+        for emTestValidateStmt_branch in emTestValidateStmt_branches
+            if type(emTestValidateStmt_branch) != "object"
+                return "invalid if branch"
+            end
+            emTestValidateStmt_error = emTestValidateExpr(emTestValidateStmt_branch.get("condition", null), emTestValidateStmt_loopDepth)
+            if emTestValidateStmt_error != null
+                return emTestValidateStmt_error
+            end
+            emTestValidateStmt_error = emTestValidateBlock(emTestValidateStmt_branch.get("body", []), emTestValidateStmt_loopDepth)
+            if emTestValidateStmt_error != null
+                return emTestValidateStmt_error
+            end
+        end
+        emTestValidateStmt_else = emTestValidateStmt_stmt.get("else", null)
+        if emTestValidateStmt_else != null
+            return emTestValidateBlock(emTestValidateStmt_else, emTestValidateStmt_loopDepth)
+        end
+        return null
+    end
+    if emTestValidateStmt_kind == "FunctionDef"
+        if not isString(emTestValidateStmt_stmt.get("name", null))
+            return "invalid function name"
+        end
+        emTestValidateStmt_params = emTestValidateStmt_stmt.get("params", [])
+        emTestValidateStmt_seen = []
+        for emTestValidateStmt_param in emTestValidateStmt_params
+            if not isString(emTestValidateStmt_param) or emTestValidateStmt_seen.contains(emTestValidateStmt_param)
+                return "invalid function parameters"
+            end
+            emTestValidateStmt_seen.add(emTestValidateStmt_param)
+        end
+        return emTestValidateBlock(emTestValidateStmt_stmt.get("body", []), 0)
+    end
+    if emTestValidateStmt_kind == "Return"
+        emTestValidateStmt_value = emTestValidateStmt_stmt.get("value", null)
+        if emTestValidateStmt_value == null
+            return null
+        end
+        return emTestValidateExpr(emTestValidateStmt_value, emTestValidateStmt_loopDepth)
+    end
+    if emTestValidateStmt_kind == "While"
+        emTestValidateStmt_error = emTestValidateExpr(emTestValidateStmt_stmt.get("condition", null), emTestValidateStmt_loopDepth)
+        if emTestValidateStmt_error != null
+            return emTestValidateStmt_error
+        end
+        return emTestValidateBlock(emTestValidateStmt_stmt.get("body", []), emTestValidateStmt_loopDepth + 1)
+    end
+    if emTestValidateStmt_kind == "Repeat"
+        emTestValidateStmt_error = emTestValidateExpr(emTestValidateStmt_stmt.get("count", null), emTestValidateStmt_loopDepth)
+        if emTestValidateStmt_error != null
+            return emTestValidateStmt_error
+        end
+        return emTestValidateBlock(emTestValidateStmt_stmt.get("body", []), emTestValidateStmt_loopDepth + 1)
+    end
+    if emTestValidateStmt_kind == "ForIn"
+        if not isString(emTestValidateStmt_stmt.get("name", null))
+            return "invalid loop variable"
+        end
+        emTestValidateStmt_error = emTestValidateExpr(emTestValidateStmt_stmt.get("iterable", null), emTestValidateStmt_loopDepth)
+        if emTestValidateStmt_error != null
+            return emTestValidateStmt_error
+        end
+        return emTestValidateBlock(emTestValidateStmt_stmt.get("body", []), emTestValidateStmt_loopDepth + 1)
+    end
+    if emTestValidateStmt_kind == "Break" or emTestValidateStmt_kind == "Continue"
+        if emTestValidateStmt_loopDepth == 0
+            return "'" + emTestValidateStmt_kind.lower() + "' can only be used inside a loop"
+        end
+        return null
+    end
+    if emTestValidateStmt_kind == "Import"
+        if not isString(emTestValidateStmt_stmt.get("name", null))
+            return "invalid import name"
+        end
+        return null
+    end
+    return "unsupported statement kind '" + toString(emTestValidateStmt_kind) + "'"
+end
+$- Snapshot the globals produced by setup. Closures and native wrappers are
+   shared; plain arrays and objects are copied so tests cannot leak mutations. -$
+function emTestCopyValue(emTestCopyValue_value)
+    if isArray(emTestCopyValue_value)
+        emTestCopyValue_out = []
+        for emTestCopyValue_item in emTestCopyValue_value
+            emTestCopyValue_out.add(emTestCopyValue(emTestCopyValue_item))
+        end
+        return emTestCopyValue_out
+    end
+    if isObject(emTestCopyValue_value)
+        if emTestCopyValue_value.get("__vmClosure", false) == true or emTestCopyValue_value.has("__emTestNative")
+            return emTestCopyValue_value
+        end
+        emTestCopyValue_out = {}
+        for emTestCopyValue_key in keys(emTestCopyValue_value)
+            emTestCopyValue_out.set(emTestCopyValue_key, emTestCopyValue(emTestCopyValue_value.get(emTestCopyValue_key, null)))
+        end
+        return emTestCopyValue_out
+    end
+    return emTestCopyValue_value
+end
+function emTestSetHooks()
+    vmCallHook = emTestCallHook
+    vmMethodHook = emTestMethodHook
+    vmImportHook = emTestImportHook
+    vmGlobals = emTestGlobals()
+    return null
+end
+function emTestClearHooks()
+    vmCallHook = null
+    vmMethodHook = null
+    vmImportHook = null
+    vmGlobals = null
+    vmSeedVars = null
+    vmLastScope = null
+    return null
+end
+function emTestPrepareFile(emTestPrepareFile_file, emTestPrepareFile_filter, emTestPrepareFile_source)
+    emTestPrepareFile_tokens = pLex(emTestPrepareFile_source)
+    if pLexFailure != null
+        return {error: "could not parse test file"}
+    end
+    emTestPrepareFile_ast = pParse(emTestPrepareFile_tokens)
+    if isObject(emTestPrepareFile_ast) and emTestPrepareFile_ast.has("error")
+        return {error: "could not parse test file"}
+    end
+    emTestPrepareFile_setup = []
+    emTestPrepareFile_tests = []
+    for emTestPrepareFile_stmt in emTestPrepareFile_ast.get("statements", [])
+        if emTestPrepareFile_stmt.kind == "Test"
+            emTestPrepareFile_name = emTestPrepareFile_stmt.get("name", "")
+            if emTestMatches(emTestPrepareFile_name, emTestPrepareFile_filter)
+                emTestPrepareFile_tests.add({name: emTestPrepareFile_name, body: emTestPrepareFile_stmt.get("body", [])})
+            end
+        else
+            emTestPrepareFile_setup.add(emTestPrepareFile_stmt)
+        end
+    end
+    emTestPrepareFile_error = emTestValidateBlock(emTestPrepareFile_setup, 0)
+    if emTestPrepareFile_error != null
+        return {error: emTestPrepareFile_error}
+    end
+    emTestPrepareFile_ir = cgCodegen({version: 1, statements: emTestPrepareFile_setup})
+    emTestSetHooks()
+    vmSeedVars = null
+    emTestPrepareFile_result = vmRun(emTestPrepareFile_ir)
+    emTestPrepareFile_fixture = null
+    if vmLastScope != null
+        emTestPrepareFile_fixture = emTestCopyValue(vmLastScope.vars)
+    end
+    emTestClearHooks()
+    if vmIsError(emTestPrepareFile_result)
+        return {error: emTestTapError(emTestPrepareFile_result.get("error", "setup failed"))}
+    end
+    return {tests: emTestPrepareFile_tests, fixture: emTestPrepareFile_fixture}
+end
+function emTestRunOne(emTestRunOne_test, emTestRunOne_fixture)
+    emTestRunOne_error = emTestValidateBlock(emTestRunOne_test.get("body", []), 0)
+    if emTestRunOne_error != null
+        return emTestRunOne_error
+    end
+    emTestRunOne_ir = cgCodegen({version: 1, statements: emTestRunOne_test.get("body", [])})
+    emTestSetHooks()
+    vmSeedVars = emTestCopyValue(emTestRunOne_fixture)
+    emTestRunOne_result = vmRun(emTestRunOne_ir)
+    emTestClearHooks()
+    if vmIsError(emTestRunOne_result)
+        return emTestTapError(emTestRunOne_result.get("error", "assertion failed"))
+    end
+    return null
+end
+function emTestRun(emTestRun_path, emTestRun_filter)
+    emTestRun_isDir = not emTestRun_path.endsWith(".enm")
+    say("TAP version 13")
+    emTestRun_index = 0
+    emTestRun_passed = 0
+    emTestRun_failures = 0
+    for emTestRun_file in emTestFiles(emTestRun_path)
+        emTestRun_source = readFile(emTestRun_file)
+        if emTestRun_isDir and not emTestHasTestToken(emTestRun_source)
+            continue
+        end
+        emTestRun_prepared = emTestPrepareFile(emTestRun_file, emTestRun_filter, emTestRun_source)
+        if emTestRun_prepared.has("error")
+            emTestRun_index += 1
+            emTestRun_failures += 1
+            say("not ok " + emTestRun_index + " - " + emTestRun_file + " # " + emTestRun_prepared.get("error", "test file failed"))
+            continue
+        end
+        for emTestRun_test in emTestRun_prepared.get("tests", [])
+            emTestRun_index += 1
+            emTestRun_message = emTestRunOne(emTestRun_test, emTestRun_prepared.get("fixture", null))
+            if emTestRun_message == null
+                emTestRun_passed += 1
+                say("ok " + emTestRun_index + " - " + emTestRun_test.get("name", ""))
+            else
+                emTestRun_failures += 1
+                say("not ok " + emTestRun_index + " - " + emTestRun_test.get("name", "") + " # " + emTestRun_message)
+            end
+        end
+    end
+    say("1.." + emTestRun_index)
+    say("# pass " + emTestRun_passed)
+    say("# fail " + emTestRun_failures)
+    if emTestRun_failures > 0
+        assert(false, "em test: " + emTestRun_failures + " test(s) failed")
+    end
+    return null
+end
+function emTestMain(emTestMain_argv, emTestMain_start)
+    emTestMain_path = "."
+    emTestMain_filter = null
+    emTestMain_pathSet = false
+    emTestMain_i = emTestMain_start
+    while emTestMain_i < len(emTestMain_argv)
+    emTestMain_arg = emTestMain_argv[emTestMain_i]
+    if emTestMain_arg == "--filter"
+        assert(emTestMain_i + 1 < len(emTestMain_argv), "--filter expects a substring")
+        emTestMain_filter = emTestMain_argv[emTestMain_i + 1]
+        emTestMain_i += 2
+        continue
+    end
+    if emTestMain_arg.startsWith("--filter=")
+        emTestMain_filter = emTestMain_arg.slice(9, len(emTestMain_arg))
+    else if not emTestMain_arg.startsWith("-")
+$- Compatibility alias: hosts that strip `--filter` before script
+           arguments can pass a second positional as the filter. The canonical
+           CLI form remains `--filter <substring>`. -$
+        if emTestMain_pathSet
+            if emTestMain_filter == null
+                emTestMain_filter = emTestMain_arg
+            end
+        else
+            emTestMain_path = emTestMain_arg
+            emTestMain_pathSet = true
+        end
+    end
+    emTestMain_i += 1
+end
+return emTestRun(emTestMain_path, emTestMain_filter)
+end
