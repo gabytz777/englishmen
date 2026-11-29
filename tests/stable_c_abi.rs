@@ -129,10 +129,17 @@ fn abi_header_pins_v1_constants_and_exact_key_list() {
 #[test]
 fn c_runtime_installs_exactly_twelve_native_keys() {
     let host_c = read("bootstrap-c/host.c");
-    let table = host_c
+    let host_module = host_c
+        .split("EmValue *em_host_module(EmVm *vm)")
+        .nth(1)
+        .expect("host.c is missing em_host_module")
+        .split("EmValue *em_stdlib_os_module")
+        .next()
+        .expect("unterminated em_host_module");
+    let table = host_module
         .split("} members[] = {")
         .nth(1)
-        .expect("host.c is missing the host member table")
+        .expect("em_host_module is missing its member table")
         .split("};")
         .next()
         .expect("unterminated host member table");

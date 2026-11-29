@@ -15,21 +15,31 @@
  * create several), without touching the parent-owned headers.
  */
 
+#define _GNU_SOURCE
 #define _POSIX_C_SOURCE 200809L
 
 #include "abi.h"
 #include "host.h"
 #include "vm.h"
 
+#include <ctype.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <math.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <poll.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 typedef struct HostState {
@@ -181,6 +191,235 @@ static EmValue *host_errno_error(const char *what, const char *path, int code)
         return host_error_fmt("%s: %s", what, reason);
     }
     return host_error_fmt("%s '%s': %s", what, path, reason);
+}
+
+/* Growable byte buffer used by the spawn and HTTP primitives. */
+typedef struct HostBuffer {
+    char *data;
+    size_t len;
+    size_t cap;
+} HostBuffer;
+
+static void host_buffer_clear(HostBuffer *buffer)
+{
+    free(buffer->data);
+    buffer->data = NULL;
+    buffer->len = 0;
+    buffer->cap = 0;
+}
+
+static bool host_buffer_reserve(HostBuffer *buffer, size_t extra)
+{
+    size_t needed;
+    size_t cap;
+    char *grown;
+
+    if (extra > SIZE_MAX - buffer->len - 1) {
+        return false;
+    }
+    needed = buffer->len + extra + 1;
+    if (needed <= buffer->cap) {
+        return true;
+    }
+    cap = buffer->cap != 0 ? buffer->cap : 128;
+    while (cap < needed) {
+        if (cap > SIZE_MAX / 2) {
+            cap = needed;
+            break;
+        }
+        cap *= 2;
+    }
+    grown = realloc(buffer->data, cap);
+    if (grown == NULL) {
+        return false;
+    }
+    buffer->data = grown;
+    buffer->cap = cap;
+    return true;
+}
+
+static bool host_buffer_append(HostBuffer *buffer, const char *bytes,
+                               size_t length)
+{
+    if (!host_buffer_reserve(buffer, length)) {
+        return false;
+    }
+    if (length > 0) {
+        memcpy(buffer->data + buffer->len, bytes, length);
+    }
+    buffer->len += length;
+    buffer->data[buffer->len] = '\0';
+    return true;
+}
+
+static bool host_buffer_puts(HostBuffer *buffer, const char *text)
+{
+    return host_buffer_append(buffer, text, strlen(text));
+}
+
+static bool host_buffer_putc(HostBuffer *buffer, char c)
+{
+    return host_buffer_append(buffer, &c, 1);
+}
+
+static bool host_buffer_format(HostBuffer *buffer, const char *format, ...)
+{
+    char scratch[128];
+    va_list ap;
+    int length;
+
+    va_start(ap, format);
+    length = vsnprintf(scratch, sizeof(scratch), format, ap);
+    va_end(ap);
+    if (length < 0) {
+        return false;
+    }
+    if ((size_t)length < sizeof(scratch)) {
+        return host_buffer_append(buffer, scratch, (size_t)length);
+    }
+    {
+        char *large = malloc((size_t)length + 1);
+        bool ok;
+        if (large == NULL) {
+            return false;
+        }
+        va_start(ap, format);
+        vsnprintf(large, (size_t)length + 1, format, ap);
+        va_end(ap);
+        ok = host_buffer_append(buffer, large, (size_t)length);
+        free(large);
+        return ok;
+    }
+}
+
+static EmValue *host_buffer_value(const HostBuffer *buffer)
+{
+    if (buffer->data == NULL || buffer->len == 0) {
+        return emv_string("");
+    }
+    return emv_string_len(buffer->data, buffer->len);
+}
+
+static char *host_dup_n(const char *text, size_t length)
+{
+    char *copy = malloc(length + 1);
+    if (copy == NULL) {
+        return NULL;
+    }
+    if (length > 0) {
+        memcpy(copy, text, length);
+    }
+    copy[length] = '\0';
+    return copy;
+}
+
+static bool host_has_crlf(const char *text, size_t length)
+{
+    size_t i;
+    for (i = 0; i < length; i++) {
+        if (text[i] == '\r' || text[i] == '\n') {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Header values come from an ordinary Englishmen object. */
+static bool host_header_lines(EmValue *headers, const char *function,
+                              HostBuffer *out, EmValue **error)
+{
+    char **keys;
+    size_t count = 0;
+    size_t i;
+
+    if (headers == NULL || emv_is_null(headers)) {
+        return true;
+    }
+    if (!emv_is_object(headers)) {
+        *error = host_error_fmt("%s expects headers as an object", function);
+        return false;
+    }
+    keys = emv_object_keys(headers, &count);
+    if (keys == NULL && count > 0) {
+        *error = host_error_fmt("%s could not read the headers", function);
+        return false;
+    }
+    for (i = 0; i < count; i++) {
+        EmValue *value = emv_object_get(headers, keys[i]);
+        const char *text;
+        size_t length;
+        bool ok;
+
+        if (host_has_crlf(keys[i], strlen(keys[i])) ||
+            keys[i][0] == '\0') {
+            *error = host_error_fmt("%s received an invalid header name",
+                                    function);
+            break;
+        }
+        if (value == NULL || !emv_is_string(value)) {
+            *error = host_error_fmt("%s expects header '%s' as a string",
+                                    function, keys[i]);
+            break;
+        }
+        text = emv_as_cstr(value);
+        length = emv_strlen(value);
+        if (host_has_crlf(text, length)) {
+            *error = host_error_fmt("%s received an invalid value for header '%s'",
+                                    function, keys[i]);
+            break;
+        }
+        ok = host_buffer_puts(out, keys[i]) &&
+             host_buffer_puts(out, ": ") &&
+             host_buffer_append(out, text, length) &&
+             host_buffer_puts(out, "\r\n");
+        if (!ok) {
+            *error = host_error_fmt("%s could not build the headers", function);
+            break;
+        }
+    }
+    for (i = 0; i < count; i++) {
+        free(keys[i]);
+    }
+    free(keys);
+    return count == 0 || *error == NULL;
+}
+
+/* Keep inherited descriptors away from 0/1/2 so dup2() cannot clobber them. */
+static int host_fd_above_stdio(int fd)
+{
+    if (fd < 0 || fd > 2) {
+        return fd;
+    }
+    return fcntl(fd, F_DUPFD, 3);
+}
+
+static bool host_make_pipe(int fds[2])
+{
+    int temporary[2];
+
+    if (pipe(temporary) != 0) {
+        return false;
+    }
+    fds[0] = host_fd_above_stdio(temporary[0]);
+    fds[1] = host_fd_above_stdio(temporary[1]);
+    if (fds[0] < 0 || fds[1] < 0) {
+        if (fds[0] >= 0 && fds[0] != temporary[0]) {
+            close(fds[0]);
+        }
+        if (fds[1] >= 0 && fds[1] != temporary[1]) {
+            close(fds[1]);
+        }
+        close(temporary[0]);
+        close(temporary[1]);
+        return false;
+    }
+    if (fds[0] != temporary[0]) {
+        close(temporary[0]);
+    }
+    if (fds[1] != temporary[1]) {
+        close(temporary[1]);
+    }
+    return true;
 }
 
 /* Insert a fresh value into an object and drop the caller's reference. */
@@ -435,6 +674,52 @@ EmValue *em_host_env(EmVm *vm, EmValue **args, size_t argc,
         return args[1];
     }
     return emv_null();
+}
+
+static EmValue *em_host_env_all(EmVm *vm, EmValue **args, size_t argc,
+                                char **err)
+{
+    EmValue *variables = emv_object();
+    char **entry;
+
+    (void)vm;
+    (void)args;
+    (void)argc;
+    (void)err;
+    if (variables == NULL) {
+        return NULL;
+    }
+    for (entry = environ; entry != NULL && *entry != NULL; entry++) {
+        const char *equal = strchr(*entry, '=');
+        const char *key;
+        size_t key_len;
+        char *name;
+        EmValue *value;
+
+        if (equal == NULL) {
+            continue;
+        }
+        key = *entry;
+        key_len = (size_t)(equal - key);
+        if (key_len == 0) {
+            continue;
+        }
+        name = host_dup_n(key, key_len);
+        if (name == NULL) {
+            emv_release(variables);
+            return NULL;
+        }
+        value = emv_string(equal + 1);
+        if (value == NULL) {
+            free(name);
+            emv_release(variables);
+            return NULL;
+        }
+        emv_object_set(variables, name, value);
+        emv_release(value);
+        free(name);
+    }
+    return variables;
 }
 
 static EmValue *host_do_read_file(const char *path, bool as_bytes)
@@ -712,6 +997,922 @@ EmValue *em_host_pid(EmVm *vm, EmValue **args, size_t argc,
     return emv_number((double)getpid());
 }
 
+/* Drain a child pipe without blocking on a full buffer. */
+static bool host_read_available(int fd, HostBuffer *out, bool *closed)
+{
+    char chunk[8192];
+    ssize_t got = read(fd, chunk, sizeof(chunk));
+
+    if (got > 0) {
+        return host_buffer_append(out, chunk, (size_t)got);
+    }
+    if (got == 0 || errno != EINTR) {
+        *closed = false; /* the caller's flag means "still open" */
+    }
+    return true;
+}
+
+/* Run a command and capture its output. */
+static EmValue *em_host_spawn(EmVm *vm, EmValue **args, size_t argc,
+                              char **err)
+{
+    const char *command;
+    EmValue *error = NULL;
+    EmValue *arguments = argc > 1 ? args[1] : NULL;
+    size_t count = 0;
+    size_t i;
+    char **argv = NULL;
+    int out_pipe[2] = {-1, -1};
+    int err_pipe[2] = {-1, -1};
+    int exec_pipe[2] = {-1, -1};
+    pid_t pid;
+    HostBuffer stdout_data = {0};
+    HostBuffer stderr_data = {0};
+    bool out_open = true;
+    bool err_open = true;
+    int poll_error = 0;
+    int exec_error = 0;
+    int wait_status = 0;
+    int status = 1;
+    ssize_t got;
+    EmValue *result;
+    EmValue *value;
+
+    (void)vm;
+    (void)err;
+    if (!host_string_arg(args, argc, 0, "host.spawn", "command", &command,
+                         &error)) {
+        return error;
+    }
+    if (arguments != NULL && !emv_is_null(arguments) &&
+        !emv_is_array(arguments)) {
+        return host_error("host.spawn expects argument 2 (arguments) as an array");
+    }
+    if (arguments != NULL && emv_is_array(arguments)) {
+        count = emv_array_len(arguments);
+    }
+    if (count > (SIZE_MAX / sizeof(*argv)) - 2) {
+        return host_error("host.spawn received too many arguments");
+    }
+    argv = calloc(count + 2, sizeof(*argv));
+    if (argv == NULL) {
+        return host_error("host.spawn could not allocate the argument array");
+    }
+    argv[0] = (char *)command;
+    for (i = 0; i < count; i++) {
+        EmValue *item = emv_array_get(arguments, i);
+        if (item == NULL || !emv_is_string(item)) {
+            free(argv);
+            return host_error_fmt("host.spawn expects argument %zu as a string",
+                                  i + 2);
+        }
+        argv[i + 1] = (char *)emv_as_cstr(item);
+    }
+
+    if (!host_make_pipe(out_pipe) || !host_make_pipe(err_pipe) ||
+        !host_make_pipe(exec_pipe)) {
+        poll_error = errno != 0 ? errno : EIO;
+        goto fail_before_fork;
+    }
+    if (fcntl(exec_pipe[1], F_SETFD, FD_CLOEXEC) != 0) {
+        poll_error = errno != 0 ? errno : EIO;
+        goto fail_before_fork;
+    }
+
+    pid = fork();
+    if (pid < 0) {
+        poll_error = errno != 0 ? errno : EIO;
+        goto fail_before_fork;
+    }
+    if (pid == 0) {
+        close(out_pipe[0]);
+        close(err_pipe[0]);
+        close(exec_pipe[0]);
+        if (dup2(out_pipe[1], STDOUT_FILENO) < 0 ||
+            dup2(err_pipe[1], STDERR_FILENO) < 0) {
+            int code = errno != 0 ? errno : EIO;
+            write(exec_pipe[1], &code, sizeof(code));
+            _exit(127);
+        }
+        if (out_pipe[1] != STDOUT_FILENO) {
+            close(out_pipe[1]);
+        }
+        if (err_pipe[1] != STDERR_FILENO) {
+            close(err_pipe[1]);
+        }
+        execvp(command, argv);
+        {
+            int code = errno != 0 ? errno : EIO;
+            write(exec_pipe[1], &code, sizeof(code));
+        }
+        _exit(127);
+    }
+
+    close(out_pipe[1]);
+    close(err_pipe[1]);
+    close(exec_pipe[1]);
+    out_pipe[1] = -1;
+    err_pipe[1] = -1;
+    exec_pipe[1] = -1;
+
+    while (out_open || err_open) {
+        struct pollfd fds[2];
+        int map[2];
+        size_t nfds = 0;
+        int ready;
+        size_t j;
+
+        if (out_open) {
+            fds[nfds].fd = out_pipe[0];
+            fds[nfds].events = POLLIN;
+            fds[nfds].revents = 0;
+            map[nfds] = 0;
+            nfds++;
+        }
+        if (err_open) {
+            fds[nfds].fd = err_pipe[0];
+            fds[nfds].events = POLLIN;
+            fds[nfds].revents = 0;
+            map[nfds] = 1;
+            nfds++;
+        }
+        ready = poll(fds, nfds, -1);
+        if (ready < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            poll_error = errno != 0 ? errno : EIO;
+            break;
+        }
+        for (j = 0; j < nfds; j++) {
+            if (fds[j].revents == 0) {
+                continue;
+            }
+            if (map[j] == 0) {
+                if (!host_read_available(out_pipe[0], &stdout_data, &out_open)) {
+                    poll_error = EIO;
+                }
+            } else if (!host_read_available(err_pipe[0], &stderr_data,
+                                             &err_open)) {
+                poll_error = EIO;
+            }
+        }
+    }
+
+    if (out_pipe[0] >= 0) {
+        close(out_pipe[0]);
+    }
+    if (err_pipe[0] >= 0) {
+        close(err_pipe[0]);
+    }
+    got = read(exec_pipe[0], &exec_error, sizeof(exec_error));
+    if (got < 0 && errno == EINTR) {
+        got = read(exec_pipe[0], &exec_error, sizeof(exec_error));
+    }
+    close(exec_pipe[0]);
+    if (got < 0) {
+        exec_error = 0;
+    }
+    while (waitpid(pid, &wait_status, 0) < 0 && errno == EINTR) {
+        /* retry */
+    }
+
+    free(argv);
+    if (exec_error != 0) {
+        host_buffer_clear(&stdout_data);
+        host_buffer_clear(&stderr_data);
+        return host_errno_error("Could not spawn", command, exec_error);
+    }
+    if (poll_error != 0) {
+        host_buffer_clear(&stdout_data);
+        host_buffer_clear(&stderr_data);
+        return host_errno_error("Could not spawn", command, poll_error);
+    }
+    if (WIFEXITED(wait_status)) {
+        status = WEXITSTATUS(wait_status);
+    } else if (WIFSIGNALED(wait_status)) {
+        status = 128 + WTERMSIG(wait_status);
+    }
+
+    result = emv_object();
+    value = emv_number((double)status);
+    if (result != NULL && value != NULL) {
+        emv_object_set(result, "code", value);
+    }
+    emv_release(value);
+    value = host_buffer_value(&stdout_data);
+    if (result != NULL && value != NULL) {
+        emv_object_set(result, "stdout", value);
+    }
+    emv_release(value);
+    value = host_buffer_value(&stderr_data);
+    if (result != NULL && value != NULL) {
+        emv_object_set(result, "stderr", value);
+    }
+    emv_release(value);
+    host_buffer_clear(&stdout_data);
+    host_buffer_clear(&stderr_data);
+    if (result == NULL) {
+        return NULL;
+    }
+    return result;
+
+fail_before_fork:
+    if (out_pipe[0] >= 0) {
+        close(out_pipe[0]);
+    }
+    if (out_pipe[1] >= 0) {
+        close(out_pipe[1]);
+    }
+    if (err_pipe[0] >= 0) {
+        close(err_pipe[0]);
+    }
+    if (err_pipe[1] >= 0) {
+        close(err_pipe[1]);
+    }
+    if (exec_pipe[0] >= 0) {
+        close(exec_pipe[0]);
+    }
+    if (exec_pipe[1] >= 0) {
+        close(exec_pipe[1]);
+    }
+    free(argv);
+    return host_errno_error("Could not spawn", command, poll_error);
+}
+
+/* A deliberately small http:// URL parser. */
+typedef struct HostUrl {
+    char *host;
+    char *path;
+    uint16_t port;
+} HostUrl;
+
+static void host_url_clear(HostUrl *url)
+{
+    free(url->host);
+    free(url->path);
+    url->host = NULL;
+    url->path = NULL;
+    url->port = 0;
+}
+
+static bool host_parse_port(const char *text, size_t length, uint16_t *out)
+{
+    unsigned long value = 0;
+    size_t i;
+
+    if (length == 0 || length > 5) {
+        return false;
+    }
+    for (i = 0; i < length; i++) {
+        if (text[i] < '0' || text[i] > '9') {
+            return false;
+        }
+        value = value * 10 + (unsigned long)(text[i] - '0');
+    }
+    if (value == 0 || value > 65535) {
+        return false;
+    }
+    *out = (uint16_t)value;
+    return true;
+}
+
+static bool host_valid_host(const char *host, size_t length)
+{
+    size_t i;
+    if (length == 0) {
+        return false;
+    }
+    for (i = 0; i < length; i++) {
+        unsigned char c = (unsigned char)host[i];
+        if (c <= ' ' || c == '@' || c == '/' || c == '\\' || c == '[' ||
+            c == ']') {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool host_url_parse(const char *url, HostUrl *out, EmValue **error)
+{
+    static const char prefix[] = "http://";
+    const char *rest;
+    const char *authority_end;
+    size_t authority_len;
+    const char *path;
+    size_t path_len;
+    const char *hash;
+    HostBuffer path_buffer = {0};
+
+    if (strlen(url) < sizeof(prefix) - 1 ||
+        strncasecmp(url, prefix, sizeof(prefix) - 1) != 0) {
+        *error = host_error("net only supports http:// URLs");
+        return false;
+    }
+    rest = url + sizeof(prefix) - 1;
+    authority_end = rest + strcspn(rest, "/?#");
+    authority_len = (size_t)(authority_end - rest);
+    if (!host_valid_host(rest, authority_len)) {
+        *error = host_error("net received an invalid URL host");
+        return false;
+    }
+
+    if (rest[0] == '[') {
+        const char *close = memchr(rest + 1, ']', authority_len - 1);
+        size_t tail_len;
+        if (close == NULL || close == rest + 1 ||
+            !host_valid_host(rest + 1, (size_t)(close - rest - 1))) {
+            *error = host_error("net received an invalid IPv6 URL host");
+            return false;
+        }
+        out->host = host_dup_n(rest + 1, (size_t)(close - rest - 1));
+        tail_len = authority_len - (size_t)(close + 1 - rest);
+        if (tail_len == 0) {
+            out->port = 80;
+        } else if (close[1] == ':' &&
+                   host_parse_port(close + 2, tail_len - 1, &out->port)) {
+            /* parsed */
+        } else {
+            *error = host_error("net received an invalid URL port");
+            goto fail;
+        }
+    } else {
+        const char *colon = memchr(rest, ':', authority_len);
+        size_t host_len = colon != NULL ? (size_t)(colon - rest) : authority_len;
+        if (!host_valid_host(rest, host_len)) {
+            *error = host_error("net received an invalid URL host");
+            goto fail;
+        }
+        out->host = host_dup_n(rest, host_len);
+        if (colon == NULL) {
+            out->port = 80;
+        } else if (!host_parse_port(colon + 1,
+                                    authority_len - host_len - 1,
+                                    &out->port)) {
+            *error = host_error("net received an invalid URL port");
+            goto fail;
+        }
+    }
+    if (out->host == NULL) {
+        *error = host_error("net could not allocate the URL host");
+        goto fail;
+    }
+
+    path = authority_end;
+    hash = strchr(path, '#');
+    path_len = hash != NULL ? (size_t)(hash - path) : strlen(path);
+    if (path_len == 0 || path[0] != '/') {
+        if (!host_buffer_putc(&path_buffer, '/')) {
+            *error = host_error("net could not allocate the URL path");
+            goto fail;
+        }
+    }
+    if (!host_buffer_append(&path_buffer, path, path_len)) {
+        *error = host_error("net could not allocate the URL path");
+        goto fail;
+    }
+    out->path = host_dup_n(path_buffer.data, path_buffer.len);
+    if (out->path == NULL) {
+        *error = host_error("net could not allocate the URL path");
+        goto fail;
+    }
+    host_buffer_clear(&path_buffer);
+    return true;
+
+fail:
+    host_buffer_clear(&path_buffer);
+    host_url_clear(out);
+    return false;
+}
+
+static size_t host_find_crlf(const char *text, size_t length, size_t from)
+{
+    size_t i;
+    if (from >= length) {
+        return SIZE_MAX;
+    }
+    for (i = from; i + 1 < length; i++) {
+        if (text[i] == '\r' && text[i + 1] == '\n') {
+            return i;
+        }
+    }
+    return SIZE_MAX;
+}
+
+static void host_trim(const char **text, size_t *length)
+{
+    while (*length > 0 && isspace((unsigned char)**text)) {
+        (*text)++;
+        (*length)--;
+    }
+    while (*length > 0 && isspace((unsigned char)(*text)[*length - 1])) {
+        (*length)--;
+    }
+}
+
+static bool host_contains_ci(const char *haystack, const char *needle)
+{
+    size_t needle_len = strlen(needle);
+    const char *p = haystack;
+
+    if (needle_len == 0) {
+        return true;
+    }
+    while (*p != '\0') {
+        if (strncasecmp(p, needle, needle_len) == 0) {
+            return true;
+        }
+        p++;
+    }
+    return false;
+}
+
+static bool host_decode_chunked(const char *body, size_t length,
+                                HostBuffer *out)
+{
+    size_t pos = 0;
+
+    for (;;) {
+        size_t line_end = host_find_crlf(body, length, pos);
+        const char *line;
+        size_t line_len;
+        size_t hex_len = 0;
+        size_t size = 0;
+        size_t i;
+
+        if (line_end == SIZE_MAX) {
+            return false;
+        }
+        line = body + pos;
+        line_len = line_end - pos;
+        while (hex_len < line_len && isspace((unsigned char)line[hex_len])) {
+            hex_len++;
+        }
+        i = hex_len;
+        while (i < line_len) {
+            unsigned char c = (unsigned char)line[i];
+            unsigned digit;
+            if (c >= '0' && c <= '9') {
+                digit = (unsigned)(c - '0');
+            } else if (c >= 'a' && c <= 'f') {
+                digit = (unsigned)(c - 'a' + 10);
+            } else if (c >= 'A' && c <= 'F') {
+                digit = (unsigned)(c - 'A' + 10);
+            } else {
+                break;
+            }
+            if (size > (SIZE_MAX - digit) / 16) {
+                return false;
+            }
+            size = size * 16 + digit;
+            i++;
+        }
+        if (i == hex_len) {
+            return false;
+        }
+        while (i < line_len && line[i] != ';' &&
+               isspace((unsigned char)line[i])) {
+            i++;
+        }
+        if (i < line_len && line[i] != ';') {
+            return false;
+        }
+        pos = line_end + 2;
+        if (size == 0) {
+            return true;
+        }
+        if (size > length - pos || length - pos - size < 2) {
+            return false;
+        }
+        if (!host_buffer_append(out, body + pos, size)) {
+            return false;
+        }
+        pos += size;
+        if (body[pos] != '\r' || body[pos + 1] != '\n') {
+            return false;
+        }
+        pos += 2;
+    }
+}
+
+static EmValue *host_response(const char *data, size_t length,
+                              EmValue **error)
+{
+    size_t first_line = host_find_crlf(data, length, 0);
+    size_t header_end;
+    size_t pos;
+    int status = -1;
+    EmValue *headers;
+    EmValue *result;
+    EmValue *value;
+    const char *body;
+    size_t body_len;
+    EmValue *transfer;
+    EmValue *content_length;
+    HostBuffer decoded = {0};
+
+    if (first_line == SIZE_MAX) {
+        *error = host_error("net received an incomplete HTTP response");
+        return NULL;
+    }
+    {
+        const char *line = data;
+        size_t line_len = first_line;
+        const char *space = memchr(line, ' ', line_len);
+        size_t code_len;
+        size_t i;
+        if (space == NULL ||
+            (size_t)(space - line) + 1 >= line_len) {
+            *error = host_error("net received a malformed HTTP status line");
+            return NULL;
+        }
+        code_len = 0;
+        for (i = (size_t)(space - line) + 1;
+             i < line_len && line[i] >= '0' && line[i] <= '9'; i++) {
+            if (status > (INT_MAX - (line[i] - '0')) / 10) {
+                status = -1;
+                break;
+            }
+            status = status < 0 ? (line[i] - '0') : status * 10 + (line[i] - '0');
+            code_len++;
+        }
+        if (status < 100 || status > 999 || code_len == 0) {
+            *error = host_error("net received a malformed HTTP status code");
+            return NULL;
+        }
+    }
+
+    header_end = SIZE_MAX;
+    for (pos = first_line + 2; pos + 3 < length; pos++) {
+        if (data[pos] == '\r' && data[pos + 1] == '\n' &&
+            data[pos + 2] == '\r' && data[pos + 3] == '\n') {
+            header_end = pos;
+            break;
+        }
+    }
+    if (header_end == SIZE_MAX) {
+        *error = host_error("net received incomplete HTTP headers");
+        return NULL;
+    }
+
+    headers = emv_object();
+    if (headers == NULL) {
+        return NULL;
+    }
+    pos = first_line + 2;
+    while (pos < header_end) {
+        size_t line_end = host_find_crlf(data, header_end - pos, pos);
+        const char *line;
+        size_t line_len;
+        const char *colon;
+        const char *key;
+        size_t key_len;
+        const char *val;
+        size_t val_len;
+        char *lower;
+        size_t i;
+        EmValue *text;
+
+        if (line_end == SIZE_MAX) {
+            line_end = header_end;
+        }
+        line = data + pos;
+        line_len = line_end - pos;
+        colon = memchr(line, ':', line_len);
+        if (colon == NULL) {
+            emv_release(headers);
+            *error = host_error("net received a malformed HTTP header");
+            return NULL;
+        }
+        key = line;
+        key_len = (size_t)(colon - line);
+        val = colon + 1;
+        val_len = line_len - key_len - 1;
+        host_trim(&key, &key_len);
+        host_trim(&val, &val_len);
+        if (key_len == 0) {
+            emv_release(headers);
+            *error = host_error("net received an empty HTTP header name");
+            return NULL;
+        }
+        lower = host_dup_n(key, key_len);
+        if (lower == NULL) {
+            emv_release(headers);
+            return NULL;
+        }
+        for (i = 0; i < key_len; i++) {
+            lower[i] = (char)tolower((unsigned char)lower[i]);
+        }
+        text = emv_string_len(val, val_len);
+        if (text == NULL) {
+            free(lower);
+            emv_release(headers);
+            return NULL;
+        }
+        emv_object_set(headers, lower, text);
+        emv_release(text);
+        free(lower);
+        pos = line_end + 2;
+    }
+
+    body = data + header_end + 4;
+    body_len = length - (header_end + 4);
+    transfer = emv_object_get(headers, "transfer-encoding");
+    if (transfer != NULL && emv_is_string(transfer) &&
+        host_contains_ci(emv_as_cstr(transfer), "chunked")) {
+        if (!host_decode_chunked(body, body_len, &decoded)) {
+            host_buffer_clear(&decoded);
+            emv_release(headers);
+            *error = host_error("net received a malformed chunked body");
+            return NULL;
+        }
+        body = decoded.data != NULL ? decoded.data : "";
+        body_len = decoded.len;
+    } else {
+        content_length = emv_object_get(headers, "content-length");
+        if (content_length != NULL && emv_is_string(content_length)) {
+            const char *text = emv_as_cstr(content_length);
+            size_t wanted = 0;
+            size_t i;
+            for (i = 0; i < emv_strlen(content_length); i++) {
+                if (text[i] < '0' || text[i] > '9') {
+                    wanted = SIZE_MAX;
+                    break;
+                }
+                if (wanted > (SIZE_MAX - (size_t)(text[i] - '0')) / 10) {
+                    wanted = SIZE_MAX;
+                    break;
+                }
+                wanted = wanted * 10 + (size_t)(text[i] - '0');
+            }
+            if (wanted == SIZE_MAX || wanted > body_len) {
+                host_buffer_clear(&decoded);
+                emv_release(headers);
+                *error = host_error("net received an invalid Content-Length");
+                return NULL;
+            }
+            body_len = wanted;
+        }
+    }
+
+    result = emv_object();
+    value = emv_number((double)status);
+    if (result != NULL && value != NULL) {
+        emv_object_set(result, "status", value);
+    }
+    emv_release(value);
+    if (result != NULL) {
+        emv_object_set(result, "headers", headers);
+    }
+    emv_release(headers);
+    value = emv_string_len(body, body_len);
+    if (result != NULL && value != NULL) {
+        emv_object_set(result, "body", value);
+    }
+    emv_release(value);
+    host_buffer_clear(&decoded);
+    if (result == NULL) {
+        return NULL;
+    }
+    return result;
+}
+
+static bool host_send_all(int fd, const char *data, size_t length,
+                          EmValue **error)
+{
+    size_t offset = 0;
+    while (offset < length) {
+        ssize_t sent = send(fd, data + offset, length - offset,
+#ifdef MSG_NOSIGNAL
+                            MSG_NOSIGNAL
+#else
+                            0
+#endif
+        );
+        if (sent > 0) {
+            offset += (size_t)sent;
+        } else if (sent < 0 && errno == EINTR) {
+            continue;
+        } else {
+            *error = host_errno_error("Could not send the HTTP request", "",
+                                      errno != 0 ? errno : EIO);
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool host_recv_all(int fd, HostBuffer *out, EmValue **error)
+{
+    const size_t limit = 8u * 1024u * 1024u;
+    char chunk[8192];
+
+    for (;;) {
+        ssize_t got = recv(fd, chunk, sizeof(chunk), 0);
+        if (got > 0) {
+            if (out->len > limit - (size_t)got) {
+                *error = host_error("net response is larger than 8 MiB");
+                return false;
+            }
+            if (!host_buffer_append(out, chunk, (size_t)got)) {
+                *error = host_error("net could not allocate the response buffer");
+                return false;
+            }
+        } else if (got == 0) {
+            return true;
+        } else if (errno == EINTR) {
+            continue;
+        } else {
+            *error = host_errno_error("Could not read the HTTP response", "",
+                                      errno);
+            return false;
+        }
+    }
+}
+
+static EmValue *host_http_request(const char *function, const char *method,
+                                  const char *url, const char *body,
+                                  size_t body_len, EmValue *headers)
+{
+    HostUrl parsed = {0};
+    HostBuffer request = {0};
+    HostBuffer response = {0};
+    EmValue *error = NULL;
+    EmValue *result = NULL;
+    struct addrinfo hints;
+    struct addrinfo *addresses = NULL;
+    struct addrinfo *address;
+    struct timeval timeout;
+    char port_text[16];
+    int fd = -1;
+    int saved_errno = 0;
+
+    if (!host_url_parse(url, &parsed, &error)) {
+        return error;
+    }
+    if (!host_buffer_puts(&request, method) ||
+        !host_buffer_putc(&request, ' ') ||
+        !host_buffer_puts(&request, parsed.path) ||
+        !host_buffer_puts(&request, " HTTP/1.1\r\nHost: ") ||
+        !host_buffer_puts(&request, parsed.host)) {
+        error = host_error_fmt("%s could not build the request", function);
+        goto done;
+    }
+    if (parsed.port != 80 &&
+        (!host_buffer_putc(&request, ':') ||
+         !host_buffer_format(&request, "%u", (unsigned)parsed.port))) {
+        error = host_error_fmt("%s could not build the request", function);
+        goto done;
+    }
+    if (!host_buffer_puts(&request, "\r\nUser-Agent: Englishmen/3.0\r\nConnection: close\r\n") ||
+        !host_header_lines(headers, function, &request, &error)) {
+        if (error == NULL) {
+            error = host_error_fmt("%s could not build the request", function);
+        }
+        goto done;
+    }
+    if (body != NULL &&
+        (!host_buffer_puts(&request, "Content-Length: ") ||
+         !host_buffer_format(&request, "%zu", body_len) ||
+         !host_buffer_puts(&request, "\r\nContent-Type: text/plain; charset=utf-8\r\n"))) {
+        error = host_error_fmt("%s could not build the request", function);
+        goto done;
+    }
+    if (!host_buffer_puts(&request, "\r\n") ||
+        (body != NULL && !host_buffer_append(&request, body, body_len))) {
+        error = host_error_fmt("%s could not build the request", function);
+        goto done;
+    }
+
+    snprintf(port_text, sizeof(port_text), "%u", (unsigned)parsed.port);
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    if (getaddrinfo(parsed.host, port_text, &hints, &addresses) != 0) {
+        error = host_error_fmt("%s could not resolve '%s'", function,
+                               parsed.host);
+        goto done;
+    }
+    timeout.tv_sec = 10;
+    timeout.tv_usec = 0;
+    for (address = addresses; address != NULL; address = address->ai_next) {
+        fd = socket(address->ai_family, address->ai_socktype,
+                    address->ai_protocol);
+        if (fd < 0) {
+            saved_errno = errno;
+            continue;
+        }
+        (void)setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout,
+                         sizeof(timeout));
+        (void)setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout,
+                         sizeof(timeout));
+        if (connect(fd, address->ai_addr, address->ai_addrlen) == 0) {
+            saved_errno = 0;
+            break;
+        }
+        saved_errno = errno != 0 ? errno : ECONNREFUSED;
+        close(fd);
+        fd = -1;
+    }
+    freeaddrinfo(addresses);
+    addresses = NULL;
+    if (fd < 0) {
+        error = host_errno_error("Could not connect to", parsed.host,
+                                 saved_errno);
+        goto done;
+    }
+
+    if (!host_send_all(fd, request.data, request.len, &error) ||
+        !host_recv_all(fd, &response, &error)) {
+        goto done;
+    }
+    result = host_response(response.data != NULL ? response.data : "",
+                           response.len, &error);
+
+done:
+    if (fd >= 0) {
+        close(fd);
+    }
+    if (addresses != NULL) {
+        freeaddrinfo(addresses);
+    }
+    host_url_clear(&parsed);
+    host_buffer_clear(&request);
+    host_buffer_clear(&response);
+    return result != NULL ? result : error;
+}
+
+static EmValue *em_host_http_get(EmVm *vm, EmValue **args, size_t argc,
+                                 char **err)
+{
+    const char *url;
+    EmValue *error = NULL;
+    EmValue *headers = argc > 1 ? args[1] : NULL;
+
+    (void)vm;
+    (void)err;
+    if (!host_string_arg(args, argc, 0, "host.httpGet", "url", &url,
+                         &error)) {
+        return error;
+    }
+    return host_http_request("host.httpGet", "GET", url, NULL, 0, headers);
+}
+
+static EmValue *em_host_http_post(EmVm *vm, EmValue **args, size_t argc,
+                                  char **err)
+{
+    const char *url;
+    const char *body;
+    EmValue *error = NULL;
+    EmValue *headers = argc > 2 ? args[2] : NULL;
+
+    (void)vm;
+    (void)err;
+    if (!host_string_arg(args, argc, 0, "host.httpPost", "url", &url,
+                         &error)) {
+        return error;
+    }
+    if (!host_string_arg(args, argc, 1, "host.httpPost", "body", &body,
+                         &error)) {
+        return error;
+    }
+    return host_http_request("host.httpPost", "POST", url, body,
+                             emv_strlen(args[1]), headers);
+}
+
+
+/* Non-ABI OS helpers used only by the pure standard library. These are a
+ * separate import so the frozen 12-key `host` module stays ABI-compatible. */
+EmValue *em_stdlib_os_module(EmVm *vm)
+{
+    static const struct {
+        const char *key;
+        const char *native_name;
+        EmNativeFn fn;
+    } members[] = {
+        {"envAll", "os.envAll", em_host_env_all},
+        {"spawn", "os.spawn", em_host_spawn},
+        {"httpGet", "os.httpGet", em_host_http_get},
+        {"httpPost", "os.httpPost", em_host_http_post}
+    };
+    EmValue *module = emv_object();
+    size_t i;
+
+    (void)vm;
+    if (module == NULL) {
+        return NULL;
+    }
+    for (i = 0; i < sizeof(members) / sizeof(members[0]); i++) {
+        if (!host_object_set_owned(module, members[i].key,
+                                   emv_native(members[i].native_name,
+                                              members[i].fn))) {
+            emv_release(module);
+            return NULL;
+        }
+    }
+    return module;
+}
+
 /* ---- Stable C ABI v1: version entry points and negotiation -------------- */
 
 uint32_t em_host_abi_version(void)
@@ -979,6 +2180,18 @@ int em_host_register_versioned(EmVm *vm, uint32_t requested, int argc,
     }
     state->module = em_vm_lookup_import(vm, EM_HOST_MODULE_NAME);
     state->abiVersion = negotiation.agreed;
+    {
+        EmValue *os_module = em_stdlib_os_module(vm);
+        if (os_module == NULL ||
+            em_vm_register_import(vm, "os", os_module) != 0) {
+            if (os_module != NULL) {
+                emv_release(os_module);
+            }
+            host_set_err(err, "em_host_register could not register the 'os' import");
+            return -1;
+        }
+        emv_release(os_module); /* the VM retains registered imports */
+    }
     return 0;
 }
 

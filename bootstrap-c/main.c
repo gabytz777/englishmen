@@ -97,6 +97,17 @@ int main(int argc, char **argv)
             goto cleanup;
         }
     }
+    if (em_vm_lookup_import(vm, "os") == NULL) {
+        EmValue *module = em_stdlib_os_module(vm);
+        if (module == NULL || em_vm_register_import(vm, "os", module) != 0) {
+            if (module != NULL) {
+                emv_release(module);
+            }
+            report(program, "could not register 'os' import");
+            goto cleanup;
+        }
+        emv_release(module);
+    }
 
     if (em_vm_run(vm, &image->root, &err) != 0) {
         if (err != NULL && err[0] != '\0') {

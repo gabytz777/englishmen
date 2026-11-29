@@ -33,8 +33,15 @@ say(string.upper("hello"))
 | `bytes` | Binary buffers, hex helpers, little-endian `u8`–`u64`/`i16`–`i64`/`f64`, binary file I/O |
 | `emb` | `encode`, `write`, `encodeOp`, `magic`, `version` — build a `.emb` image |
 | `project` | `parse`, `load`, `get`, `section`, `name`, `version`, `main`, `default`, `write` — `.emc` manifests |
+| `path` | Lexical `join`, `dirname`, `basename`, `extname` for paths that need not exist |
+| `regex` | `test`, `match`, `replace`: literals, classes, `.`, anchors, groups, alternation, quantifiers and `i`/`g`/`m` flags |
+| `process` | `args`, `env`, `exit`, `spawn` with captured `code`, `stdout` and `stderr` |
+| `net` | `httpGet`, `httpPost` for `http://` URLs, with an 8 MiB response limit |
+| `crypto` | `sha256` for text or bytes, `randomBytes`, RFC-4122 v4 `uuid` |
 
 `text` complements `string` with whole-text helpers: `text.snake("HTTP Server")` is `http_server`, `text.wrap("a b c", 2)` splits into lines, and `text.levenshtein("kitten", "sitting")` is `3`. Case conversion and palindrome checks handle Unicode (including full case folding for `ß`).
+
+`time`, `path`, `regex`, `process`, `net` and `crypto` are the standard-library gap modules. `path.basename` accepts an optional suffix, `path.extname` includes the leading dot, and `path.join` keeps absolute parts as ordinary path components. `regex.replace` expands `$0`–`$9` and `$$`; lookaround and backreferences are not supported. `process.env()` without arguments returns all environment variables as an object. `net` is `http://` only and does not provide HTTPS/TLS.
 
 ## Example: files and JSON
 

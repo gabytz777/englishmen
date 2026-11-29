@@ -127,9 +127,10 @@ newer image as v2.
 
 ## Host module
 
-The host exposes exactly one native module named `host` (`EM_HOST_MODULE_NAME`)
-through the existing `Import` opcode. Its object contains exactly these twelve
-native keys, in this order in `em_host_functions[]`:
+The stable ABI exposes exactly one native module named `host`
+(`EM_HOST_MODULE_NAME`) through the existing `Import` opcode. Its object
+contains exactly these twelve native keys, in this order in
+`em_host_functions[]`:
 
 * `args()` -> array of program arguments after the image path
 * `env(name, fallback)` -> string or fallback/null
@@ -144,6 +145,21 @@ native keys, in this order in `em_host_functions[]`:
 * `cwd()` -> string
 * `tempDir()` -> string
 * `pid()` -> number
+
+## Separate OS helpers
+
+The pure standard library's OS primitives live in a separate `os` import, not
+in the frozen `host` module:
+
+* `envAll()` -> object containing every environment variable
+* `spawn(command, args)` -> object with `code`, `stdout` and `stderr`
+* `httpGet(url, headers)` -> object with `status`, `headers` and `body`, or error object with `__hostError`
+* `httpPost(url, body, headers)` -> object with `status`, `headers` and `body`, or error object with `__hostError`
+
+`spawn` waits for the child and captures both output streams. `httpGet` and
+`httpPost` accept only `http://` URLs, cap the complete response at 8 MiB and
+never use HTTPS/TLS. This module is an extension outside ABI v1; conformance
+checks apply only to `host`.
 
 There is deliberately **no** `version()`, `abiVersion`, `moduleVersion`,
 `supports()` or `negotiate()` key. Strict conformance rejects a missing key, an

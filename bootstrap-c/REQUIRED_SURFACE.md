@@ -456,8 +456,8 @@ project.parse project.name project.version project.main project.write
 
 ### 7.3 Round-4 `host` primitive mapping
 
-`ABI.md` requires exactly one native module named `host`, exposed through
-`Import`. Required keys:
+`ABI.md` requires exactly one stable-ABI native module named `host`, exposed
+through `Import`. Required keys:
 
 | `host` key | Signature / result | Used for |
 |---|---|---|
@@ -473,6 +473,20 @@ project.parse project.name project.version project.main project.write
 | `cwd()` | string | `fs.cwd` |
 | `tempDir()` | string | `os.tempDir` |
 | `pid()` | number | `os.pid` |
+
+The pure standard library's additional OS primitives are a separate `os`
+import, outside ABI v1:
+
+| `os` key | Signature / result | Used for |
+|---|---|---|
+| `envAll()` | object of all environment variables | `process.env()` with no arguments |
+| `spawn(command, args)` | object with `code`, `stdout` and `stderr` | `process.spawn` |
+| `httpGet(url, headers)` | object with `status`, `headers` and `body`, or `__hostError` | `net.httpGet` |
+| `httpPost(url, body, headers)` | object with `status`, `headers` and `body`, or `__hostError` | `net.httpPost` |
+
+`spawn` waits for the child and captures both output streams. `httpGet` and
+`httpPost` accept only `http://` URLs and cap the complete response at 8 MiB;
+there is no HTTPS/TLS support.
 
 Mapping notes:
 
