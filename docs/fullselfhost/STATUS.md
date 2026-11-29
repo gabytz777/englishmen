@@ -64,9 +64,18 @@ The Rust `em` binary emits the compiler image from `selfhost/full.enm` once;
 ## Supported image contract
 
 Version 2 images produced by the pure Englishmen compiler use **only** the
-`host` module. The C runtime supplies it through the `Import` opcode, including
-`args`, `env`, `readFile`, `writeFile`, `readBytes`, `writeBytes`, `stdout`,
-`stderr`, `exit`, `cwd`, `tempDir`, and `pid`.
+`host` module. The C runtime supplies it through the `Import` opcode with
+exactly twelve native keys: `args`, `env`, `readFile`, `writeFile`,
+`readBytes`, `writeBytes`, `stdout`, `stderr`, `exit`, `cwd`, `tempDir`, and
+`pid`; `readFile` decodes bytes as lossy UTF-8 (invalid sequences become U+FFFD).
+Stable C ABI v1 keeps that object frozen — no version keys, no
+`version()` key, and no extra helpers — and puts version negotiation in
+`abi.h` (`em_host_negotiate`, `em_host_module_version`,
+`em_host_conformance`). `bootstrap-c/tests/test_abi.c` checks conformance, and
+the Rust CLI mirrors it with `em abi [--check|--version N]`. The pure-Englishmen
+mirror (`selfhost/pure_fs_os.enm`) checks the exact key set with
+`pfoHostHasExactAbiKeys()` and falls back to the baseline primitives when
+non-ABI conveniences are absent.
 
 Native modules — `fs`, `json`, `os`, `emb`, `bytes`, `project`, `math`,
 `cowsay`, and `string` — are **not** part of the image contract. Generated

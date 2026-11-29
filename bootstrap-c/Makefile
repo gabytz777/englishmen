@@ -20,7 +20,7 @@ OBJECTS := $(PRESENT:.c=.o)
 HEADERS := $(wildcard *.h)
 
 .DEFAULT_GOAL := all
-.PHONY: all check-sources test clean
+.PHONY: all check-sources test test-abi clean
 
 all:
 	@if [ -n "$(MISSING)" ]; then \
@@ -48,8 +48,17 @@ check-sources:
 		printf 'all sources present\n'; \
 	fi
 
-test: all
+# Conformance test for the versioned Stable C ABI. It links every runtime
+# implementation except the emrun CLI's main.c.
+ABI_TEST_SOURCES := $(filter-out main.c,$(SOURCES)) tests/test_abi.c
+ABI_TEST_BIN := tests/test_abi
+
+test: all test-abi
 	@./tests/test_cli.sh
 
+test-abi:
+	@$(CC) $(CFLAGS) $(CPPFLAGS) -o $(ABI_TEST_BIN) $(ABI_TEST_SOURCES) $(LDLIBS)
+	@./$(ABI_TEST_BIN)
+
 clean:
-	rm -f $(OBJECTS) $(TARGET)
+	rm -f $(OBJECTS) $(TARGET) $(ABI_TEST_BIN)

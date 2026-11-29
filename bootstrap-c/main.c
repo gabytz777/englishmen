@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "abi.h"
 #include "emb.h"
 #include "builtins.h"
 #include "host.h"
@@ -40,6 +41,7 @@ int main(int argc, char **argv)
     const char *program = "emrun";
     EmProgram *image = NULL;
     EmVm *vm = NULL;
+    EmHostNegotiation negotiation;
     char *err = NULL;
     int status = EM_EXIT_FAILURE;
 
@@ -74,10 +76,13 @@ int main(int argc, char **argv)
     free(err);
     err = NULL;
 
-    /* em_host_register is handed the original argv: argv[0] is emrun and
-     * argv[1] is the image path, so host.args() is argv[2..argc-1]. */
-    if (em_host_register(vm, argc, argv, &err) != 0) {
-        report(program, err != NULL ? err : "could not register host module");
+    /* Negotiate the stable ABI version before installing the `host` import.
+     * Registering with em_host_register() instead is equivalent to requesting
+     * EM_ABI_VERSION. The original argv is passed through: argv[0] is emrun
+     * and argv[1] is the image path, so host.args() is argv[2..argc-1]. */
+    if (em_host_register_versioned(vm, EM_ABI_VERSION, argc, argv,
+                                   &negotiation, &err) != 0) {
+        report(program, err != NULL ? err : "could not negotiate host ABI");
         goto cleanup;
     }
     free(err);

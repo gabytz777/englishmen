@@ -17,6 +17,7 @@
 
 #define _POSIX_C_SOURCE 200809L
 
+#include "abi.h"
 #include "host.h"
 #include "vm.h"
 
@@ -36,10 +37,14 @@ typedef struct HostState {
     EmValue *module; /* borrowed: the `host` import this state belongs to */
     char **args;
     size_t argc;
+    uint32_t abiVersion; /* negotiated ABI version for this registration */
     struct HostState *next;
 } HostState;
 
 static HostState *host_states;
+
+/* Frozen host key set, shared with the Rust core through abi.h. */
+const char *const em_host_functions[] = {EM_HOST_FUNCTIONS, NULL};
 
 static char *host_strdup(const char *text)
 {
@@ -178,6 +183,106 @@ static EmValue *host_errno_error(const char *what, const char *path, int code)
     return host_error_fmt("%s '%s': %s", what, path, reason);
 }
 
+/* Insert a fresh value into an object and drop the caller's reference. */
+static bool host_object_set_owned(EmValue *object, const char *key,
+                                  EmValue *value)
+{
+    if (value == NULL) {
+        return false;
+    }
+    emv_object_set(object, key, value);
+    emv_release(value);
+    return true;
+}
+
+/* Decode UTF-8 like Rust's String::from_utf8_lossy: valid subsequences are
+ * copied verbatim and each invalid subsequence becomes one U+FFFD. A truncated
+ * sequence at end of input is one invalid subsequence, not one per byte. */
+static char *host_lossy_utf8(const unsigned char *bytes, size_t length,
+                             size_t *out_length)
+{
+    char *text;
+    size_t written = 0;
+    size_t i = 0;
+
+    if (length > (SIZE_MAX - 1) / 3) {
+        return NULL;
+    }
+    text = malloc(length * 3 + 1);
+    if (text == NULL) {
+        return NULL;
+    }
+
+    while (i < length) {
+        unsigned char first = bytes[i];
+        unsigned char low = 0x80;
+        unsigned char high = 0xbf;
+        size_t need;
+        size_t invalid = 1;
+        bool valid = true;
+        size_t j;
+
+        if (first < 0x80) {
+            text[written++] = (char)first;
+            i++;
+            continue;
+        }
+        if (first >= 0xc2 && first <= 0xdf) {
+            need = 2;
+        } else if (first >= 0xe0 && first <= 0xef) {
+            need = 3;
+            if (first == 0xe0) {
+                low = 0xa0; /* reject overlong encodings */
+            } else if (first == 0xed) {
+                high = 0x9f; /* reject surrogates */
+            }
+        } else if (first >= 0xf0 && first <= 0xf4) {
+            need = 4;
+            if (first == 0xf0) {
+                low = 0x90; /* reject overlong encodings */
+            } else if (first == 0xf4) {
+                high = 0x8f; /* reject values above U+10FFFF */
+            }
+        } else {
+            text[written++] = (char)0xef;
+            text[written++] = (char)0xbf;
+            text[written++] = (char)0xbd;
+            i++;
+            continue;
+        }
+
+        if (i + need > length) {
+            valid = false;
+            invalid = length - i; /* one replacement for the truncated tail */
+        } else if (bytes[i + 1] < low || bytes[i + 1] > high) {
+            valid = false;
+        } else {
+            for (j = 2; j < need; j++) {
+                if ((bytes[i + j] & 0xc0) != 0x80) {
+                    valid = false;
+                    invalid = j;
+                    break;
+                }
+            }
+        }
+
+        if (valid) {
+            for (j = 0; j < need; j++) {
+                text[written++] = (char)bytes[i + j];
+            }
+            i += need;
+            continue;
+        }
+        text[written++] = (char)0xef;
+        text[written++] = (char)0xbf;
+        text[written++] = (char)0xbd;
+        i += invalid;
+    }
+    text[written] = '\0';
+    *out_length = written;
+    return text;
+}
+
 /* Fetch a required string argument; *error receives a host error value. */
 static bool host_string_arg(EmValue **args, size_t argc, size_t index,
                             const char *function, const char *description,
@@ -278,8 +383,8 @@ static bool host_write_file(const char *path, const unsigned char *bytes,
     return true;
 }
 
-static EmValue *em_host_args(EmVm *vm, EmValue **args, size_t argc,
-                             char **err)
+EmValue *em_host_args(EmVm *vm, EmValue **args, size_t argc,
+                      char **err)
 {
     HostState *state = host_state_get(vm, false);
     EmValue *array = emv_array();
@@ -308,8 +413,8 @@ static EmValue *em_host_args(EmVm *vm, EmValue **args, size_t argc,
     return array;
 }
 
-static EmValue *em_host_env(EmVm *vm, EmValue **args, size_t argc,
-                            char **err)
+EmValue *em_host_env(EmVm *vm, EmValue **args, size_t argc,
+                     char **err)
 {
     const char *name;
     EmValue *error = NULL;
@@ -362,14 +467,21 @@ static EmValue *host_do_read_file(const char *path, bool as_bytes)
         return array;
     }
     {
-        EmValue *text = emv_string_len((const char *)bytes, length);
+        size_t text_length = 0;
+        char *text = host_lossy_utf8(bytes, length, &text_length);
+        EmValue *result;
         free(bytes);
-        return text;
+        if (text == NULL) {
+            return NULL;
+        }
+        result = emv_string_len(text, text_length);
+        free(text);
+        return result;
     }
 }
 
-static EmValue *em_host_read_file(EmVm *vm, EmValue **args, size_t argc,
-                                  char **err)
+EmValue *em_host_read_file(EmVm *vm, EmValue **args, size_t argc,
+                           char **err)
 {
     const char *path;
     EmValue *error = NULL;
@@ -383,8 +495,8 @@ static EmValue *em_host_read_file(EmVm *vm, EmValue **args, size_t argc,
     return host_do_read_file(path, false);
 }
 
-static EmValue *em_host_read_bytes(EmVm *vm, EmValue **args, size_t argc,
-                                   char **err)
+EmValue *em_host_read_bytes(EmVm *vm, EmValue **args, size_t argc,
+                            char **err)
 {
     const char *path;
     EmValue *error = NULL;
@@ -398,8 +510,8 @@ static EmValue *em_host_read_bytes(EmVm *vm, EmValue **args, size_t argc,
     return host_do_read_file(path, true);
 }
 
-static EmValue *em_host_write_file(EmVm *vm, EmValue **args, size_t argc,
-                                   char **err)
+EmValue *em_host_write_file(EmVm *vm, EmValue **args, size_t argc,
+                            char **err)
 {
     const char *path;
     const char *text;
@@ -424,8 +536,8 @@ static EmValue *em_host_write_file(EmVm *vm, EmValue **args, size_t argc,
     return emv_bool(true);
 }
 
-static EmValue *em_host_write_bytes(EmVm *vm, EmValue **args, size_t argc,
-                                    char **err)
+EmValue *em_host_write_bytes(EmVm *vm, EmValue **args, size_t argc,
+                             char **err)
 {
     const char *path;
     EmValue *error = NULL;
@@ -501,24 +613,24 @@ static EmValue *host_write_stream(EmValue **args, size_t argc,
     return emv_bool(true);
 }
 
-static EmValue *em_host_stdout(EmVm *vm, EmValue **args, size_t argc,
-                               char **err)
+EmValue *em_host_stdout(EmVm *vm, EmValue **args, size_t argc,
+                        char **err)
 {
     (void)vm;
     (void)err;
     return host_write_stream(args, argc, "host.stdout", stdout);
 }
 
-static EmValue *em_host_stderr(EmVm *vm, EmValue **args, size_t argc,
-                               char **err)
+EmValue *em_host_stderr(EmVm *vm, EmValue **args, size_t argc,
+                        char **err)
 {
     (void)vm;
     (void)err;
     return host_write_stream(args, argc, "host.stderr", stderr);
 }
 
-static EmValue *em_host_exit(EmVm *vm, EmValue **args, size_t argc,
-                             char **err)
+EmValue *em_host_exit(EmVm *vm, EmValue **args, size_t argc,
+                      char **err)
 {
     double code;
     int status = 0;
@@ -542,8 +654,8 @@ static EmValue *em_host_exit(EmVm *vm, EmValue **args, size_t argc,
     exit(status);
 }
 
-static EmValue *em_host_cwd(EmVm *vm, EmValue **args, size_t argc,
-                            char **err)
+EmValue *em_host_cwd(EmVm *vm, EmValue **args, size_t argc,
+                     char **err)
 {
     size_t capacity = 256;
     (void)vm;
@@ -574,8 +686,8 @@ static EmValue *em_host_cwd(EmVm *vm, EmValue **args, size_t argc,
     }
 }
 
-static EmValue *em_host_temp_dir(EmVm *vm, EmValue **args, size_t argc,
-                                 char **err)
+EmValue *em_host_temp_dir(EmVm *vm, EmValue **args, size_t argc,
+                          char **err)
 {
     const char *directory;
     (void)vm;
@@ -590,8 +702,8 @@ static EmValue *em_host_temp_dir(EmVm *vm, EmValue **args, size_t argc,
     return emv_string("/tmp");
 }
 
-static EmValue *em_host_pid(EmVm *vm, EmValue **args, size_t argc,
-                            char **err)
+EmValue *em_host_pid(EmVm *vm, EmValue **args, size_t argc,
+                     char **err)
 {
     (void)vm;
     (void)args;
@@ -600,14 +712,246 @@ static EmValue *em_host_pid(EmVm *vm, EmValue **args, size_t argc,
     return emv_number((double)getpid());
 }
 
-int em_host_register(EmVm *vm, int argc, char **argv, char **err)
+/* ---- Stable C ABI v1: version entry points and negotiation -------------- */
+
+uint32_t em_host_abi_version(void)
 {
+    return EM_ABI_VERSION;
+}
+
+uint32_t em_host_min_abi_version(void)
+{
+    return EM_ABI_MIN_VERSION;
+}
+
+uint32_t em_host_module_version(const char *name)
+{
+    if (name != NULL && strcmp(name, EM_HOST_MODULE_NAME) == 0) {
+        return EM_HOST_ABI_VERSION;
+    }
+    return 0; /* unknown modules are not part of the stable ABI */
+}
+
+const char *em_host_module_name(void)
+{
+    return EM_HOST_MODULE_NAME;
+}
+
+bool em_host_supports_version(uint32_t version)
+{
+    return version >= EM_ABI_MIN_VERSION && version <= EM_ABI_VERSION;
+}
+
+int em_host_negotiate(uint32_t requested, EmHostNegotiation *out, char **err)
+{
+    EmHostNegotiation result;
+
+    if (err != NULL) {
+        *err = NULL;
+    }
+    memset(&result, 0, sizeof(result));
+    result.requested = requested;
+    result.minSupported = EM_ABI_MIN_VERSION;
+    result.maxSupported = EM_ABI_VERSION;
+    result.moduleVersion = EM_HOST_ABI_VERSION;
+
+    /* Older-than-minimum versions are rejected instead of silently upcast. */
+    if (!em_host_supports_version(requested)) {
+        host_set_err(err, "unsupported host ABI version");
+        return -1;
+    }
+    result.agreed = requested;
+    if (out != NULL) {
+        *out = result;
+    }
+    return 0;
+}
+
+static bool host_report_push(char ***items, size_t *count, const char *text)
+{
+    char *copy = host_strdup(text);
+    char **grown;
+
+    if (copy == NULL) {
+        return false;
+    }
+    grown = realloc(*items, (*count + 1) * sizeof(*grown));
+    if (grown == NULL) {
+        free(copy);
+        return false;
+    }
+    *items = grown;
+    (*items)[*count] = copy;
+    (*count)++;
+    return true;
+}
+
+int em_host_conformance(const EmValue *module, EmHostConformance *out,
+                        char **err)
+{
+    size_t i;
+    size_t j;
+    char **keys;
+    size_t key_count = 0;
+
+    if (err != NULL) {
+        *err = NULL;
+    }
+    if (out == NULL) {
+        host_set_err(err, "em_host_conformance requires a report");
+        return -1;
+    }
+    memset(out, 0, sizeof(*out));
+    if (module == NULL || !emv_is_object(module)) {
+        for (i = 0; i < EM_HOST_FUNCTION_COUNT; i++) {
+            if (!host_report_push(&out->missing, &out->missingCount,
+                                  em_host_functions[i])) {
+                goto alloc_failure;
+            }
+        }
+        return 0;
+    }
+
+    for (i = 0; i < EM_HOST_FUNCTION_COUNT; i++) {
+        EmValue *value = emv_object_get(module, em_host_functions[i]);
+        if (value == NULL) {
+            if (!host_report_push(&out->missing, &out->missingCount,
+                                  em_host_functions[i])) {
+                goto alloc_failure;
+            }
+        } else if (!emv_is_native(value)) {
+            if (!host_report_push(&out->nonFunctions, &out->nonFunctionCount,
+                                  em_host_functions[i])) {
+                goto alloc_failure;
+            }
+        }
+    }
+
+    keys = emv_object_keys(module, &key_count);
+    for (i = 0; i < key_count; i++) {
+        bool required = false;
+        for (j = 0; j < EM_HOST_FUNCTION_COUNT; j++) {
+            if (strcmp(keys[i], em_host_functions[j]) == 0) {
+                required = true;
+                break;
+            }
+        }
+        if (!required && !host_report_push(&out->extra, &out->extraCount,
+                                           keys[i])) {
+            for (j = 0; j < key_count; j++) {
+                free(keys[j]);
+            }
+            free(keys);
+            goto alloc_failure;
+        }
+    }
+    for (i = 0; i < key_count; i++) {
+        free(keys[i]);
+    }
+    free(keys);
+    return 0;
+
+alloc_failure:
+    em_host_conformance_free(out);
+    host_set_err(err, "em_host_conformance could not allocate its report");
+    return -1;
+}
+
+void em_host_conformance_free(EmHostConformance *report)
+{
+    size_t i;
+
+    if (report == NULL) {
+        return;
+    }
+    for (i = 0; i < report->missingCount; i++) {
+        free(report->missing[i]);
+    }
+    for (i = 0; i < report->extraCount; i++) {
+        free(report->extra[i]);
+    }
+    for (i = 0; i < report->nonFunctionCount; i++) {
+        free(report->nonFunctions[i]);
+    }
+    free(report->missing);
+    free(report->extra);
+    free(report->nonFunctions);
+    memset(report, 0, sizeof(*report));
+}
+
+#define HOST_APPEND(...)                                                       \
+    do {                                                                       \
+        int written_ = snprintf(buffer + used, sizeof(buffer) - used,           \
+                                __VA_ARGS__);                                  \
+        if (written_ > 0) {                                                    \
+            used += (size_t)written_;                                          \
+            if (used >= sizeof(buffer)) {                                      \
+                used = sizeof(buffer) - 1;                                     \
+            }                                                                  \
+        }                                                                      \
+    } while (0)
+
+char *em_host_conformance_summary(const EmValue *module)
+{
+    EmHostConformance report;
+    char buffer[1024];
+    size_t used = 0;
+    size_t i;
+
+    if (em_host_conformance(module, &report, NULL) != 0) {
+        return NULL;
+    }
+    if (report.missingCount == 0 && report.extraCount == 0 &&
+        report.nonFunctionCount == 0) {
+        snprintf(buffer, sizeof(buffer),
+                 "host module conforms to C ABI v%u (%u functions)",
+                 EM_ABI_VERSION, EM_HOST_FUNCTION_COUNT);
+        em_host_conformance_free(&report);
+        return host_strdup(buffer);
+    }
+
+    HOST_APPEND("%s", "host module does not conform");
+    if (report.missingCount > 0) {
+        HOST_APPEND("%s", "; missing: ");
+        for (i = 0; i < report.missingCount; i++) {
+            HOST_APPEND("%s%s", i == 0 ? "" : ", ", report.missing[i]);
+        }
+    }
+    if (report.extraCount > 0) {
+        HOST_APPEND("%s", "; extra: ");
+        for (i = 0; i < report.extraCount; i++) {
+            HOST_APPEND("%s%s", i == 0 ? "" : ", ", report.extra[i]);
+        }
+    }
+    if (report.nonFunctionCount > 0) {
+        HOST_APPEND("%s", "; not native: ");
+        for (i = 0; i < report.nonFunctionCount; i++) {
+            HOST_APPEND("%s%s", i == 0 ? "" : ", ", report.nonFunctions[i]);
+        }
+    }
+    em_host_conformance_free(&report);
+    return host_strdup(buffer);
+}
+
+#undef HOST_APPEND
+
+int em_host_register_versioned(EmVm *vm, uint32_t requested, int argc,
+                               char **argv, EmHostNegotiation *out,
+                               char **err)
+{
+    EmHostNegotiation negotiation;
     HostState *state;
     EmValue *module;
     int result;
 
     if (err != NULL) {
         *err = NULL;
+    }
+    if (em_host_negotiate(requested, &negotiation, err) != 0) {
+        return -1;
+    }
+    if (out != NULL) {
+        *out = negotiation;
     }
     if (vm == NULL) {
         host_set_err(err, "em_host_register requires a VM");
@@ -627,14 +971,20 @@ int em_host_register(EmVm *vm, int argc, char **argv, char **err)
         host_set_err(err, "em_host_register could not create the host module");
         return -1;
     }
-    result = em_vm_register_import(vm, "host", module);
+    result = em_vm_register_import(vm, EM_HOST_MODULE_NAME, module);
     emv_release(module); /* the VM retains registered imports */
     if (result != 0) {
         host_set_err(err, "em_host_register could not register the host module");
         return -1;
     }
-    state->module = em_vm_lookup_import(vm, "host");
+    state->module = em_vm_lookup_import(vm, EM_HOST_MODULE_NAME);
+    state->abiVersion = negotiation.agreed;
     return 0;
+}
+
+int em_host_register(EmVm *vm, int argc, char **argv, char **err)
+{
+    return em_host_register_versioned(vm, EM_ABI_VERSION, argc, argv, NULL, err);
 }
 
 EmValue *em_host_module(EmVm *vm)
@@ -665,13 +1015,12 @@ EmValue *em_host_module(EmVm *vm)
         return NULL;
     }
     for (i = 0; i < sizeof(members) / sizeof(members[0]); i++) {
-        EmValue *native = emv_native(members[i].native_name, members[i].fn);
-        if (native == NULL) {
+        if (!host_object_set_owned(module, members[i].key,
+                                   emv_native(members[i].native_name,
+                                              members[i].fn))) {
             emv_release(module);
             return NULL;
         }
-        emv_object_set(module, members[i].key, native);
-        emv_release(native);
     }
     return module;
 }
