@@ -1,3 +1,4 @@
+mod abi;
 mod appimage;
 mod ast;
 mod ast_json;

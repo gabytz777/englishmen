@@ -4,6 +4,7 @@ pub mod cowsay;
 pub mod emb;
 pub mod fs;
 pub mod gfx;
+pub mod host;
 pub mod json;
 pub mod math;
 pub mod os;
@@ -36,9 +37,16 @@ pub const STD_MODULES: &[&str] = &[
     "project",
 ];
 
+/// Native modules provided by the execution host through the stable C ABI.
+/// `host` is deliberately separate from the language standard library: it is
+/// the single module the bootstrap C runtime guarantees, and its exact key set
+/// is frozen by `bootstrap-c/abi.h`.
+pub const HOST_MODULES: &[&str] = &[crate::abi::EM_HOST_MODULE_NAME];
+
 /// Resolve a standard module by name into its runtime value (an object of native functions).
 pub fn load_module(name: &str) -> Option<Value> {
     match name {
+        crate::abi::EM_HOST_MODULE_NAME => Some(host::module()),
         "math" => Some(math::module()),
         "time" => Some(time::module()),
         "qrc" => Some(qrc::module()),
@@ -89,6 +97,15 @@ mod tests {
             };
             assert!(!fields.borrow().is_empty(), "module '{name}' is empty");
         }
+    }
+
+    #[test]
+    fn abi_host_module_is_registered_and_conforms() {
+        let module = load_module(crate::abi::EM_HOST_MODULE_NAME)
+            .expect("the ABI host module must be importable");
+        let report = crate::abi::conformance_report(&module);
+        assert!(report.is_conforming(), "{}", report.summary());
+        assert_eq!(HOST_MODULES, &[crate::abi::EM_HOST_MODULE_NAME]);
     }
 
     #[test]
