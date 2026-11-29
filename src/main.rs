@@ -14,6 +14,7 @@ mod installer;
 mod interpreter;
 mod lexer;
 mod modules;
+mod packages;
 mod parser;
 mod repl;
 mod runtime;

@@ -9,6 +9,7 @@ use crate::error::{EmError, Span};
 use crate::installer;
 use crate::interpreter::Interpreter;
 use crate::lexer::{tokenize, InterpPart, SpannedToken, Token};
+use crate::packages;
 use crate::parser::parse;
 use crate::repl;
 use crate::updater;
@@ -59,10 +60,36 @@ pub fn run() -> ExitCode {
             ExitCode::SUCCESS
         }
         "new" => cmd_new(args.get(1).map(|s| s.as_str())),
+        "add" => cmd_add(&args[1..]),
+        "remove" => cmd_remove(&args[1..]),
         "uninstall" => cmd_uninstall(&args[1..]),
         "update" => cmd_update(&args[1..]),
         "repair" => cmd_repair(),
-        "install" => cmd_install(&args[1..]),
+        // `em install` installs project dependencies inside a project; the
+        // original toolchain installer stays available through its own flags
+        // and outside a project directory.
+        "install" => {
+            let project_install = std::env::current_dir()
+                .map(|dir| dir.join(packages::MANIFEST_FILE).exists())
+                .unwrap_or(false)
+                && !args[1..].iter().any(|arg| {
+                    matches!(
+                        arg.as_str(),
+                        "-y" | "--yes"
+                            | "--no-projects"
+                            | "--projects"
+                            | "--optional"
+                            | "--no-optional"
+                            | "--help"
+                            | "-h"
+                    )
+                });
+            if project_install {
+                cmd_install_packages(&args[1..])
+            } else {
+                cmd_install(&args[1..])
+            }
+        }
         "build" => cmd_build(&args[1..]),
         "check" => cmd_check(&args[1..]),
         "fmt" => cmd_fmt(&args[1..]),
@@ -111,6 +138,9 @@ Usage:
     em eval "<source>"        Compile and run a one-line program
     em doc                    Print the language quick reference
     em new [name]             Create a new project
+    em add <name> [source]    Add a dependency to englishmen.emc
+    em remove <name>          Remove a dependency from englishmen.emc
+    em install [name...]      Install project dependencies into packages/
     em install [options]      Install or upgrade Englishmen
     em uninstall [options]    Remove Englishmen from this machine
     em update [options]       Check for and install Englishmen updates
@@ -118,6 +148,13 @@ Usage:
     em                        Start the REPL
     em --help
     em --version
+
+Project dependencies:
+    Dependencies are listed in the [dependencies] section of englishmen.emc.
+    A value is a local path or a git URL (default: packages/<name>).
+    'em install' writes englishmen.lock ([metadata] and [packages]) with
+    lowercase-hex SHA-256 checksums of whole package directories.
+    It never contacts a registry; git URLs use the git command when needed.
 
 Install options:
     -y, --yes                 Accept defaults without prompting
@@ -2008,6 +2045,86 @@ fn cmd_update(args: &[String]) -> ExitCode {
         return updater::run_manual_check();
     }
     updater::run_install()
+}
+
+/// `em add <name> [source]` — record a dependency in `englishmen.emc`.
+fn cmd_add(args: &[String]) -> ExitCode {
+    let (name, source) = match packages::split_add_args(args) {
+        Ok(pair) => pair,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let dir = match std::env::current_dir() {
+        Ok(dir) => dir,
+        Err(e) => {
+            eprintln!("Error: Could not determine the current directory: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match packages::add(&dir, &name, source.as_deref()) {
+        Ok(_) => {
+            println!("Added {name}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("Error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `em remove <name>` — drop a dependency from `englishmen.emc`.
+fn cmd_remove(args: &[String]) -> ExitCode {
+    let [name] = args else {
+        eprintln!("Error: 'em remove' expects exactly one package name");
+        return ExitCode::FAILURE;
+    };
+    let dir = match std::env::current_dir() {
+        Ok(dir) => dir,
+        Err(e) => {
+            eprintln!("Error: Could not determine the current directory: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match packages::remove(&dir, name) {
+        Ok(()) => {
+            println!("Removed {name}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("Error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `em install [name...]` — resolve project dependencies and lock them.
+fn cmd_install_packages(args: &[String]) -> ExitCode {
+    if let Some(option) = args.iter().find(|arg| arg.starts_with('-')) {
+        eprintln!("Error: Unknown install option '{option}'");
+        return ExitCode::FAILURE;
+    }
+    let dir = match std::env::current_dir() {
+        Ok(dir) => dir,
+        Err(e) => {
+            eprintln!("Error: Could not determine the current directory: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match packages::install(&dir, args) {
+        Ok(installed) => {
+            for name in installed.keys() {
+                println!("Installed {name}");
+            }
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("Error: {e}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// `em install [-y|--yes] [--no-projects] [--optional|--no-optional]`
