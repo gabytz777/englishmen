@@ -705,15 +705,23 @@ static size_t native_fixed_arity(const char *name)
         const char *name;
         size_t arity;
     } table[] = {
-        {"args", 0},      {"env", 2},        {"readFile", 1},  {"writeFile", 2},
-        {"readBytes", 1}, {"writeBytes", 2}, {"stdout", 1},    {"stderr", 1},
-        {"exit", 1},      {"cwd", 0},        {"tempDir", 0},   {"pid", 0}
+        {"env", 1},       {"host.env", 2},   {"args", 0},      {"readFile", 1},
+        {"writeFile", 2}, {"readBytes", 1},  {"writeBytes", 2}, {"stdout", 1},
+        {"stderr", 1},    {"exit", 1},       {"cwd", 0},       {"tempDir", 0},
+        {"pid", 0}
     };
     const char *dot;
     size_t i;
 
     if (!name) {
         return 0;
+    }
+    /* The full native name wins: the global `env` builtin takes one argument,
+     * while `host.env` takes an optional fallback. */
+    for (i = 0; i < sizeof(table) / sizeof(table[0]); i++) {
+        if (strcmp(table[i].name, name) == 0) {
+            return table[i].arity;
+        }
     }
     dot = strrchr(name, '.');
     if (dot) {

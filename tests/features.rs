@@ -603,6 +603,8 @@ fn doc_reference_lists_the_current_catalogue() {
         "| REPL meta-commands | 16 |",
         "| `:repeat <n> <src>` |",
         "| `:reset` |",
+        "before counting developer tooling (including the package manager)",
+        "11. [Packages](docs/guides/11-packages.md)",
     ] {
         assert!(
             readme.contains(text),

@@ -24,6 +24,7 @@ em hello.enm
 - [Standalone executables](#standalone-executables)
 - [Running programs](#running-programs)
 - [Developer commands](#developer-commands)
+- [Package manager](#package-manager)
 - [Language tour](#language-tour)
 - [Feature catalogue and guides](#feature-catalogue-and-guides)
 - [Project structure](#project-structure)
@@ -338,6 +339,9 @@ em check hello.enm          # Report syntax/compiler errors without writing file
 em fmt hello.enm            # Format in place; --check only reports differences
 em eval '1 + 2'             # Compile and run a one-line program
 em doc                      # Print the built-in language quick reference
+em add <name>               # Add a project dependency
+em remove <name>            # Remove a project dependency
+em install                  # Install project dependencies (or the runtime)
 ```
 
 `em build` can show intermediate representations instead of writing bytecode:
@@ -351,6 +355,29 @@ em build hello.enm --run        # Save bytecode, then run it
 
 Conflicting build modes are rejected with a clear error: `--emit` and `--stats`
 cannot be combined with each other or with `--run`, `--exe`, or `--appimage`.
+
+## Package manager
+
+Inside a project, the package manager reads `[dependencies]` from
+`englishmen.emc` and writes `englishmen.lock`. It works offline: local packages
+are resolved from `packages/`, and git URLs use an existing checkout there — no
+registry or network fetch is involved.
+
+```bash
+em add alpha                            # adds packages/alpha
+em add https://example.com/beta.git     # keyed as beta
+em remove alpha
+em install                              # installs project dependencies
+```
+
+`em add` prints `Added <name>`, `em remove` prints `Removed <name>`, and
+`em install` prints one `Installed <name> <version>` line per dependency. The
+lockfile records `version|checksum` per package, sorted by name; the checksum is
+lowercase-hex SHA-256 over the whole package directory (sorted relative paths,
+then each path, a NUL, its decimal byte length, a newline and the file bytes).
+See [the packages guide](docs/guides/11-packages.md) for the exact format and
+checksum contract. Outside a project, `em install` still installs the
+Englishmen runtime.
 
 ## `em new`
 
@@ -625,7 +652,7 @@ binary — no Python, Node, or other external runtimes required. See
 ## Feature catalogue and guides
 
 The current language surface has **227 named language features** across five
-groups, before counting developer tooling:
+groups, before counting developer tooling (including the package manager):
 
 | Group | Count | What it covers |
 | --- | --- | --- |
@@ -651,6 +678,7 @@ Step-by-step guides:
 8. [Numbers and math](docs/guides/08-numbers-and-math.md)
 9. [Modules](docs/guides/09-modules.md)
 10. [Global builtins](docs/guides/10-builtins.md)
+11. [Packages](docs/guides/11-packages.md)
 
 ## Project structure
 
@@ -658,8 +686,10 @@ Step-by-step guides:
 EMProjects/
 └── MyProject/
     ├── englishmen.emc
+    ├── englishmen.lock  (after 'em install')
     ├── main.enm
-    └── main.emb        (after 'em build')
+    ├── main.emb        (after 'em build')
+    └── packages/       (local and checked-out git dependencies)
 ```
 
 Larger projects can add more `.enm` files and an `assets/` directory

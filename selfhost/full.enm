@@ -11218,6 +11218,419 @@ assert(ppcSelfTest_actual == ppcSelfTest_expected[ppcSelfTest_i], "render mismat
 ppcSelfTest_i += 1
 end
 end
+$- === inlined selfhost/pure_packages.enm === -$
+$- Pure Englishmen package-manager helpers for the self-hosted side.
+   @requires pure_project_cowsay
+
+   This file has no native imports. Manifest parsing and serialization are
+   reused from `ppcParse`/`ppcSerialize`, which are inlined before this file in
+   the generated self-hosted sources. The CLI owns all file I/O; these helpers
+   work on text and byte arrays so the Rust VM and the C bootstrap VM can run
+   exactly the same logic.
+
+   Public object: `pcpPackageModule()` with add, checksum, dependencies,
+   installPlan, lockText, parseLock, remove, sha256 and sourceInfo. -$
+$- === UTF-8 helpers === -$
+function pcpUtf8Bytes(pcpUtf8Bytes_text)
+    if isString(pcpUtf8Bytes_text) == false
+        assert(false, "Type mismatch: expected a string as the package text, found " + type(pcpUtf8Bytes_text))
+    end
+    pcpUtf8Bytes_out = []
+    pcpUtf8Bytes_chars = pcpUtf8Bytes_text.chars()
+    for pcpUtf8Bytes_c in pcpUtf8Bytes_chars
+        pcpUtf8Bytes_n = charCode(pcpUtf8Bytes_c)
+        if pcpUtf8Bytes_n <= 127
+            pcpUtf8Bytes_out.add(pcpUtf8Bytes_n)
+        else if pcpUtf8Bytes_n <= 2047
+            pcpUtf8Bytes_out.add(192 + floor(pcpUtf8Bytes_n / 64))
+            pcpUtf8Bytes_out.add(128 + pcpUtf8Bytes_n % 64)
+        else if pcpUtf8Bytes_n <= 65535
+            pcpUtf8Bytes_out.add(224 + floor(pcpUtf8Bytes_n / 4096))
+            pcpUtf8Bytes_out.add(128 + floor(pcpUtf8Bytes_n / 64) % 64)
+            pcpUtf8Bytes_out.add(128 + pcpUtf8Bytes_n % 64)
+        else
+            pcpUtf8Bytes_out.add(240 + floor(pcpUtf8Bytes_n / 262144))
+            pcpUtf8Bytes_out.add(128 + floor(pcpUtf8Bytes_n / 4096) % 64)
+            pcpUtf8Bytes_out.add(128 + floor(pcpUtf8Bytes_n / 64) % 64)
+            pcpUtf8Bytes_out.add(128 + pcpUtf8Bytes_n % 64)
+        end
+    end
+    return pcpUtf8Bytes_out
+end
+function pcpUtf8Text(pcpUtf8Text_bytes)
+    pcpUtf8Text_out = ""
+    pcpUtf8Text_i = 0
+    while pcpUtf8Text_i < pcpUtf8Text_bytes.length()
+    pcpUtf8Text_b = pcpUtf8Text_bytes[pcpUtf8Text_i]
+    if pcpUtf8Text_b <= 127
+        pcpUtf8Text_out += fromCharCode(pcpUtf8Text_b)
+        pcpUtf8Text_i += 1
+    else if pcpUtf8Text_b >= 192 and pcpUtf8Text_b <= 223
+        pcpUtf8Text_out += fromCharCode((pcpUtf8Text_b - 192) * 64 + pcpUtf8Text_bytes[pcpUtf8Text_i + 1] - 128)
+        pcpUtf8Text_i += 2
+    else if pcpUtf8Text_b >= 224 and pcpUtf8Text_b <= 239
+        pcpUtf8Text_out += fromCharCode((pcpUtf8Text_b - 224) * 4096 + (pcpUtf8Text_bytes[pcpUtf8Text_i + 1] - 128) * 64 + pcpUtf8Text_bytes[pcpUtf8Text_i + 2] - 128)
+        pcpUtf8Text_i += 3
+    else
+        pcpUtf8Text_out += fromCharCode((pcpUtf8Text_b - 240) * 262144 + (pcpUtf8Text_bytes[pcpUtf8Text_i + 1] - 128) * 4096 + (pcpUtf8Text_bytes[pcpUtf8Text_i + 2] - 128) * 64 + pcpUtf8Text_bytes[pcpUtf8Text_i + 3] - 128)
+        pcpUtf8Text_i += 4
+    end
+end
+return pcpUtf8Text_out
+end
+function pcpValidateBytes(pcpValidateBytes_bytes, pcpValidateBytes_what)
+    if isArray(pcpValidateBytes_bytes) == false
+        assert(false, "Type mismatch: expected an array of bytes " + pcpValidateBytes_what + ", found " + type(pcpValidateBytes_bytes))
+    end
+    for pcpValidateBytes_b in pcpValidateBytes_bytes
+        if isNumber(pcpValidateBytes_b) == false or isNaN(pcpValidateBytes_b) or pcpValidateBytes_b != floor(pcpValidateBytes_b) or pcpValidateBytes_b < 0 or pcpValidateBytes_b > 255
+            assert(false, "Expected a whole number from 0 to 255 " + pcpValidateBytes_what)
+        end
+    end
+end
+$- === SHA-256 === -$
+function pcpRotr(pcpRotr_x, pcpRotr_n)
+    return ((pcpRotr_x >> pcpRotr_n) | ((pcpRotr_x << (32 - pcpRotr_n)) & 4294967295)) & 4294967295
+end
+function pcpNot32(pcpNot32_x)
+    return (~pcpNot32_x) & 4294967295
+end
+function pcpCh(pcpCh_x, pcpCh_y, pcpCh_z)
+    return (pcpCh_x & pcpCh_y) ^ (pcpNot32(pcpCh_x) & pcpCh_z)
+end
+function pcpMaj(pcpMaj_x, pcpMaj_y, pcpMaj_z)
+    return (pcpMaj_x & pcpMaj_y) ^ (pcpMaj_x & pcpMaj_z) ^ (pcpMaj_y & pcpMaj_z)
+end
+function pcpBigSigma0(pcpBigSigma0_x)
+    return pcpRotr(pcpBigSigma0_x, 2) ^ pcpRotr(pcpBigSigma0_x, 13) ^ pcpRotr(pcpBigSigma0_x, 22)
+end
+function pcpBigSigma1(pcpBigSigma1_x)
+    return pcpRotr(pcpBigSigma1_x, 6) ^ pcpRotr(pcpBigSigma1_x, 11) ^ pcpRotr(pcpBigSigma1_x, 25)
+end
+function pcpSmallSigma0(pcpSmallSigma0_x)
+    return pcpRotr(pcpSmallSigma0_x, 7) ^ pcpRotr(pcpSmallSigma0_x, 18) ^ ((pcpSmallSigma0_x >> 3) & 4294967295)
+end
+function pcpSmallSigma1(pcpSmallSigma1_x)
+    return pcpRotr(pcpSmallSigma1_x, 17) ^ pcpRotr(pcpSmallSigma1_x, 19) ^ ((pcpSmallSigma1_x >> 10) & 4294967295)
+end
+function pcpHexByte(pcpHexByte_n)
+    pcpHexByte_digits = "0123456789abcdef"
+    return pcpHexByte_digits[floor(pcpHexByte_n / 16)] + pcpHexByte_digits[pcpHexByte_n % 16]
+end
+function pcpSha256Bytes(pcpSha256Bytes_input)
+    pcpValidateBytes(pcpSha256Bytes_input, "for sha256")
+    pcpK = [1116352408, 1899447441, 3049323471, 3921009573, 961987163, 1508970993, 2453635748, 2870763221, 3624381080, 310598401, 607225278, 1426881987, 1925078388, 2162078206, 2614888103, 3248222580, 3835390401, 4022224774, 264347078, 604807628, 770255983, 1249150122, 1555081692, 1996064986, 2554220882, 2821834349, 2952996808, 3210313671, 3336571891, 3584528711, 113926993, 338241895, 666307205, 773529912, 1294757372, 1396182291, 1695183700, 1986661051, 2177026350, 2456956037, 2730485921, 2820302411, 3259730800, 3345764771, 3516065817, 3600352804, 4094571909, 275423344, 430227734, 506948616, 659060556, 883997877, 958139571, 1322822218, 1537002063, 1747873779, 1955562222, 2024104815, 2227730452, 2361852424, 2428436474, 2756734187, 3204031479, 3329325298]
+    pcpH = [1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225]
+    pcpMsg = []
+    for pcpSha256Bytes_b in pcpSha256Bytes_input
+        pcpMsg.add(pcpSha256Bytes_b)
+    end
+    pcpMsg.add(128)
+    while pcpMsg.length() % 64 != 56
+    pcpMsg.add(0)
+end
+pcpBits = pcpSha256Bytes_input.length() * 8
+pcpMsg.add(floor(pcpBits / 72057594037927940) % 256)
+pcpMsg.add(floor(pcpBits / 281474976710656) % 256)
+pcpMsg.add(floor(pcpBits / 1099511627776) % 256)
+pcpMsg.add(floor(pcpBits / 4294967296) % 256)
+pcpMsg.add(floor(pcpBits / 16777216) % 256)
+pcpMsg.add(floor(pcpBits / 65536) % 256)
+pcpMsg.add(floor(pcpBits / 256) % 256)
+pcpMsg.add(pcpBits % 256)
+pcpBlock = 0
+while pcpBlock < pcpMsg.length() / 64
+pcpW = []
+pcpI = 0
+while pcpI < 16
+pcpBase = pcpBlock * 64 + pcpI * 4
+pcpW.add(pcpMsg[pcpBase] * 16777216 + pcpMsg[pcpBase + 1] * 65536 + pcpMsg[pcpBase + 2] * 256 + pcpMsg[pcpBase + 3])
+pcpI += 1
+end
+while pcpI < 64
+pcpW.add((pcpW[pcpI - 16] + pcpSmallSigma0(pcpW[pcpI - 15]) + pcpW[pcpI - 7] + pcpSmallSigma1(pcpW[pcpI - 2])) % 4294967296)
+pcpI += 1
+end
+pcpA = pcpH[0]
+pcpB = pcpH[1]
+pcpC = pcpH[2]
+pcpD = pcpH[3]
+pcpE = pcpH[4]
+pcpF = pcpH[5]
+pcpG = pcpH[6]
+pcpHh = pcpH[7]
+pcpI = 0
+while pcpI < 64
+pcpT1 = (pcpHh + pcpBigSigma1(pcpE) + pcpCh(pcpE, pcpF, pcpG) + pcpK[pcpI] + pcpW[pcpI]) % 4294967296
+pcpT2 = (pcpBigSigma0(pcpA) + pcpMaj(pcpA, pcpB, pcpC)) % 4294967296
+pcpHh = pcpG
+pcpG = pcpF
+pcpF = pcpE
+pcpE = (pcpD + pcpT1) % 4294967296
+pcpD = pcpC
+pcpC = pcpB
+pcpB = pcpA
+pcpA = (pcpT1 + pcpT2) % 4294967296
+pcpI += 1
+end
+pcpH[0] = (pcpH[0] + pcpA) % 4294967296
+pcpH[1] = (pcpH[1] + pcpB) % 4294967296
+pcpH[2] = (pcpH[2] + pcpC) % 4294967296
+pcpH[3] = (pcpH[3] + pcpD) % 4294967296
+pcpH[4] = (pcpH[4] + pcpE) % 4294967296
+pcpH[5] = (pcpH[5] + pcpF) % 4294967296
+pcpH[6] = (pcpH[6] + pcpG) % 4294967296
+pcpH[7] = (pcpH[7] + pcpHh) % 4294967296
+pcpBlock += 1
+end
+pcpOut = ""
+for pcpWord in pcpH
+    pcpOut += pcpHexByte(floor(pcpWord / 16777216) % 256)
+    pcpOut += pcpHexByte(floor(pcpWord / 65536) % 256)
+    pcpOut += pcpHexByte(floor(pcpWord / 256) % 256)
+    pcpOut += pcpHexByte(pcpWord % 256)
+end
+return pcpOut
+end
+function pcpSha256(pcpSha256_text)
+    return pcpSha256Bytes(pcpUtf8Bytes(pcpSha256_text))
+end
+$- === Whole-directory checksum === -$
+function pcpChecksum(pcpChecksum_files)
+    if isArray(pcpChecksum_files) == false
+        assert(false, "Type mismatch: expected an array of files for package checksum, found " + type(pcpChecksum_files))
+    end
+    pcpChecksum_paths = []
+    pcpChecksum_seen = {}
+    for pcpChecksum_file in pcpChecksum_files
+        if isObject(pcpChecksum_file) == false or isString(pcpChecksum_file.get("path")) == false
+            assert(false, "Package checksum expects each file to have a path string")
+        end
+        pcpChecksum_path = pcpChecksum_file.get("path")
+        if pcpChecksum_seen.has(pcpChecksum_path)
+            assert(false, "Duplicate package file path '" + pcpChecksum_path + "'")
+        end
+        pcpChecksum_seen.set(pcpChecksum_path, true)
+        pcpChecksum_paths.add(pcpChecksum_path)
+    end
+    pcpChecksum_paths = sorted(pcpChecksum_paths)
+    pcpChecksum_stream = []
+    for pcpChecksum_path in pcpChecksum_paths
+        for pcpChecksum_b in pcpUtf8Bytes(pcpChecksum_path)
+            pcpChecksum_stream.add(pcpChecksum_b)
+        end
+        pcpChecksum_stream.add(0)
+        pcpChecksum_file = null
+        for pcpChecksum_candidate in pcpChecksum_files
+            if pcpChecksum_candidate.get("path") == pcpChecksum_path
+                pcpChecksum_file = pcpChecksum_candidate
+            end
+        end
+        pcpChecksum_bytes = pcpChecksum_file.get("bytes")
+        pcpValidateBytes(pcpChecksum_bytes, "for package file '" + pcpChecksum_path + "'")
+        for pcpChecksum_digit in toString(pcpChecksum_bytes.length()).chars()
+            pcpChecksum_stream.add(charCode(pcpChecksum_digit))
+        end
+        pcpChecksum_stream.add(10)
+        for pcpChecksum_b in pcpChecksum_bytes
+            pcpChecksum_stream.add(pcpChecksum_b)
+        end
+    end
+    return pcpSha256Bytes(pcpChecksum_stream)
+end
+function pcpPackageText(pcpPackageText_file)
+    if pcpPackageText_file.has("text")
+        return pcpPackageText_file.get("text")
+    end
+    return pcpUtf8Text(pcpPackageText_file.get("bytes"))
+end
+function pcpPackageVersion(pcpPackageVersion_files)
+    for pcpPackageVersion_file in pcpPackageVersion_files
+        if pcpPackageVersion_file.get("path") == "englishmen.emc"
+            pcpPackageVersion_manifest = ppcParse(pcpPackageText(pcpPackageVersion_file))
+            pcpPackageVersion_value = ppcGet(pcpPackageVersion_manifest, "version")
+            if pcpPackageVersion_value == null
+                return "0.0.0"
+            end
+            return toString(pcpPackageVersion_value)
+        end
+    end
+    return "0.0.0"
+end
+$- === Manifest operations === -$
+function pcpValidateName(pcpValidateName_name, pcpValidateName_what)
+    pcpValidateName_message = "Invalid " + pcpValidateName_what + " '" + pcpValidateName_name + "'"
+    if isString(pcpValidateName_name) == false or pcpValidateName_name == ""
+        assert(false, pcpValidateName_message)
+    end
+    pcpValidateName_chars = pcpValidateName_name.chars()
+    for pcpValidateName_c in pcpValidateName_chars
+        if charCode(pcpValidateName_c) <= 32 or pcpValidateName_c == "[" or pcpValidateName_c == "]" or pcpValidateName_c == "=" or pcpValidateName_c == "|"
+            assert(false, pcpValidateName_message)
+        end
+    end
+end
+function pcpDependencies(pcpDependencies_manifestText)
+    pcpDependencies_parsed = ppcParse(pcpDependencies_manifestText)
+    pcpDependencies_sections = ppcConfig(pcpDependencies_parsed, "section").get("sections")
+    if pcpDependencies_sections.has("dependencies") == false
+        return {}
+    end
+    return pcpDependencies_sections.get("dependencies")
+end
+function pcpWithDependencies(pcpWithDependencies_manifestText, pcpWithDependencies_deps)
+    pcpWithDependencies_parsed = ppcParse(pcpWithDependencies_manifestText)
+    pcpWithDependencies_sections = ppcConfig(pcpWithDependencies_parsed, "section").get("sections")
+    if pcpWithDependencies_deps.keys().length() == 0
+        pcpWithDependencies_sections.delete("dependencies")
+    else
+        pcpWithDependencies_sections.set("dependencies", pcpWithDependencies_deps)
+    end
+    pcpWithDependencies_parsed.set("sections", pcpWithDependencies_sections)
+    return ppcSerialize(pcpWithDependencies_parsed)
+end
+function pcpAdd(pcpAdd_manifestText, pcpAdd_name, pcpAdd_source)
+    pcpValidateName(pcpAdd_name, "package name")
+    if isString(pcpAdd_source) == false or pcpAdd_source == ""
+        assert(false, "Package source for '" + pcpAdd_name + "' must be a non-empty string")
+    end
+    pcpAdd_deps = pcpDependencies(pcpAdd_manifestText)
+    pcpAdd_deps.set(pcpAdd_name, pcpAdd_source)
+    return pcpWithDependencies(pcpAdd_manifestText, pcpAdd_deps)
+end
+function pcpRemove(pcpRemove_manifestText, pcpRemove_name)
+    pcpValidateName(pcpRemove_name, "package name")
+    pcpRemove_deps = pcpDependencies(pcpRemove_manifestText)
+    if pcpRemove_deps.has(pcpRemove_name) == false
+        assert(false, "Dependency '" + pcpRemove_name + "' is not listed")
+    end
+    pcpRemove_deps.delete(pcpRemove_name)
+    return pcpWithDependencies(pcpRemove_manifestText, pcpRemove_deps)
+end
+$- === Sources and lockfile === -$
+function pcpIsGitSource(pcpIsGitSource_source)
+    return pcpIsGitSource_source.startsWith("git+") or pcpIsGitSource_source.startsWith("http://") or pcpIsGitSource_source.startsWith("https://") or pcpIsGitSource_source.startsWith("ssh://") or pcpIsGitSource_source.startsWith("git@") or pcpIsGitSource_source.endsWith(".git")
+end
+function pcpBaseName(pcpBaseName_source)
+    pcpBaseName_text = pcpBaseName_source.trim()
+    while pcpBaseName_text.endsWith("/")
+    pcpBaseName_text = pcpBaseName_text.slice(0, pcpBaseName_text.length() - 1)
+end
+if pcpBaseName_text.endsWith(".git")
+    pcpBaseName_text = pcpBaseName_text.slice(0, pcpBaseName_text.length() - 4)
+end
+pcpBaseName_chars = pcpBaseName_text.chars()
+pcpBaseName_last = -1
+pcpBaseName_i = 0
+while pcpBaseName_i < pcpBaseName_chars.length()
+if pcpBaseName_chars[pcpBaseName_i] == "/" or pcpBaseName_chars[pcpBaseName_i] == ":"
+    pcpBaseName_last = pcpBaseName_i
+end
+pcpBaseName_i += 1
+end
+return pcpBaseName_text.slice(pcpBaseName_last + 1)
+end
+function pcpSourceInfo(pcpSourceInfo_name, pcpSourceInfo_source)
+    pcpValidateName(pcpSourceInfo_name, "package name")
+    pcpSourceInfo_git = pcpIsGitSource(pcpSourceInfo_source)
+    pcpSourceInfo_package = pcpSourceInfo_name
+    if pcpSourceInfo_git
+        pcpSourceInfo_package = pcpBaseName(pcpSourceInfo_source)
+        pcpValidateName(pcpSourceInfo_package, "package name")
+    end
+    return {kind: pcpSourceInfo_git ? "git": "local", name: pcpSourceInfo_package, path: "packages/" + pcpSourceInfo_package, source: pcpSourceInfo_source}
+end
+function pcpLockText(pcpLockText_entries)
+    pcpLockText_out = "[metadata]\nlockVersion = \"1\"\n\n[packages]\n"
+    pcpLockText_names = sorted(pcpLockText_entries.keys())
+    for pcpLockText_name in pcpLockText_names
+        pcpValidateName(pcpLockText_name, "lock package name")
+        pcpLockText_entry = pcpLockText_entries.get(pcpLockText_name)
+        pcpLockText_value = pcpLockText_entry.get("version") + "|" + pcpLockText_entry.get("checksum")
+        pcpLockText_out += pcpLockText_name + " = " + ppcQuoted(pcpLockText_value) + "\n"
+    end
+    return pcpLockText_out
+end
+function pcpParseLock(pcpParseLock_text)
+    pcpParseLock_parsed = ppcParse(pcpParseLock_text)
+    pcpParseLock_sections = ppcConfig(pcpParseLock_parsed, "section").get("sections")
+    if pcpParseLock_sections.has("metadata") == false
+        assert(false, "englishmen.lock is missing the [metadata] section")
+    end
+    pcpParseLock_version = pcpParseLock_sections.get("metadata").get("lockVersion")
+    if pcpParseLock_version != "1"
+        assert(false, "Unsupported englishmen.lock lockVersion '" + toString(pcpParseLock_version) + "'")
+    end
+    pcpParseLock_packages = {}
+    if pcpParseLock_sections.has("packages")
+        pcpParseLock_fields = pcpParseLock_sections.get("packages")
+        for pcpParseLock_name in pcpParseLock_fields.keys()
+            pcpParseLock_value = pcpParseLock_fields.get(pcpParseLock_name)
+            pcpParseLock_sep = pcpParseLock_value.indexOf("|")
+            if pcpParseLock_sep < 0
+                assert(false, "Invalid englishmen.lock entry for '" + pcpParseLock_name + "'")
+            end
+            pcpParseLock_packages.set(pcpParseLock_name, {checksum: pcpParseLock_value.slice(pcpParseLock_sep + 1), version: pcpParseLock_value.slice(0, pcpParseLock_sep)})
+        end
+    end
+    return {lockVersion: "1", packages: pcpParseLock_packages}
+end
+function pcpInstallPlan(pcpInstallPlan_manifestText, pcpInstallPlan_lockText, pcpInstallPlan_filesByName)
+    pcpInstallPlan_deps = pcpDependencies(pcpInstallPlan_manifestText)
+    pcpInstallPlan_lock = pcpParseLock(pcpInstallPlan_lockText)
+    pcpInstallPlan_plan = []
+    for pcpInstallPlan_name in sorted(pcpInstallPlan_deps.keys())
+        pcpInstallPlan_source = pcpInstallPlan_deps.get(pcpInstallPlan_name)
+        pcpInstallPlan_info = pcpSourceInfo(pcpInstallPlan_name, pcpInstallPlan_source)
+        pcpInstallPlan_package = pcpInstallPlan_info.get("name")
+        if pcpInstallPlan_filesByName.has(pcpInstallPlan_package) == false
+            assert(false, "No files supplied for package '" + pcpInstallPlan_package + "'")
+        end
+        pcpInstallPlan_files = pcpInstallPlan_filesByName.get(pcpInstallPlan_package)
+        pcpInstallPlan_checksum = pcpChecksum(pcpInstallPlan_files)
+        pcpInstallPlan_version = pcpPackageVersion(pcpInstallPlan_files)
+        pcpInstallPlan_action = "lock"
+        if pcpInstallPlan_lock.get("packages").has(pcpInstallPlan_package)
+            pcpInstallPlan_expected = pcpInstallPlan_lock.get("packages").get(pcpInstallPlan_package)
+            if pcpInstallPlan_expected.get("checksum") != pcpInstallPlan_checksum
+                assert(false, "Checksum mismatch for package '" + pcpInstallPlan_package + "'")
+            end
+            pcpInstallPlan_version = pcpInstallPlan_expected.get("version")
+            pcpInstallPlan_action = "verify"
+        end
+        pcpInstallPlan_plan.add({action: pcpInstallPlan_action, checksum: pcpInstallPlan_checksum, name: pcpInstallPlan_package, path: pcpInstallPlan_info.get("path"), source: pcpInstallPlan_source, version: pcpInstallPlan_version})
+    end
+    return pcpInstallPlan_plan
+end
+function pcpPackageModule()
+    return {add: pcpAdd, checksum: pcpChecksum, dependencies: pcpDependencies, installPlan: pcpInstallPlan, lockText: pcpLockText, parseLock: pcpParseLock, remove: pcpRemove, sha256: pcpSha256, sourceInfo: pcpSourceInfo}
+end
+$- Inline parity self-test. No native modules are loaded. -$
+function pcpSelfTest()
+    pcpSelfTest_p = pcpPackageModule()
+    assert(pcpSelfTest_p.sha256("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "sha256 empty mismatch")
+    assert(pcpSelfTest_p.sha256("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "sha256 abc mismatch")
+    pcpSelfTest_text = "version = \"1.2.3\"\n"
+    pcpSelfTest_files = [{bytes: pcpUtf8Bytes(pcpSelfTest_text), path: "englishmen.emc", text: pcpSelfTest_text}]
+    pcpSelfTest_expected = "f32f1394cfb6b9df2a81aa57cb86727c6fad264607a0ac4b50fb2e6c1c1674d4"
+    assert(pcpSelfTest_p.checksum(pcpSelfTest_files) == pcpSelfTest_expected, "checksum mismatch")
+    pcpSelfTest_manifest = "name = \"Demo\"\nmain = \"main.enm\"\nversion = \"1.0.0\"\n"
+    pcpSelfTest_sorted = "main = \"main.enm\"\nname = \"Demo\"\nversion = \"1.0.0\"\n"
+    pcpSelfTest_added = pcpSelfTest_p.add(pcpSelfTest_manifest, "alpha", "packages/alpha")
+    assert(pcpSelfTest_added == pcpSelfTest_sorted + "[dependencies]\nalpha = \"packages/alpha\"\n", "add mismatch: " + jsonEncode(pcpSelfTest_added))
+    assert(pcpSelfTest_p.dependencies(pcpSelfTest_added).get("alpha") == "packages/alpha", "dependencies mismatch")
+    assert(pcpSelfTest_p.remove(pcpSelfTest_added, "alpha") == pcpSelfTest_sorted, "remove mismatch")
+    pcpSelfTest_git = pcpSelfTest_p.sourceInfo("unused", "https://example.com/beta.git")
+    assert(pcpSelfTest_git.get("kind") == "git" and pcpSelfTest_git.get("name") == "beta" and pcpSelfTest_git.get("path") == "packages/beta", "git source mismatch")
+    pcpSelfTest_lock = pcpSelfTest_p.lockText({alpha: {checksum: pcpSelfTest_expected, version: "1.2.3"}})
+    assert(pcpSelfTest_lock == "[metadata]\nlockVersion = \"1\"\n\n[packages]\nalpha = \"1.2.3|" + pcpSelfTest_expected + "\"\n", "lock text mismatch")
+    pcpSelfTest_parsed = pcpSelfTest_p.parseLock(pcpSelfTest_lock)
+    assert(pcpSelfTest_parsed.get("lockVersion") == "1", "lock version mismatch")
+    assert(pcpSelfTest_parsed.get("packages").get("alpha").get("checksum") == pcpSelfTest_expected, "lock checksum mismatch")
+    pcpSelfTest_plan = pcpSelfTest_p.installPlan(pcpSelfTest_added, pcpSelfTest_lock, {alpha: pcpSelfTest_files})
+    assert(pcpSelfTest_plan.length() == 1, "install plan length mismatch")
+    assert(pcpSelfTest_plan[0].get("action") == "verify" and pcpSelfTest_plan[0].get("version") == "1.2.3", "install plan mismatch")
+end
 $- === inlined selfhost/pure_string.enm === -$
 $- Pure Englishmen implementation of the native `string` module and the string
    methods used by the self-hosted compiler.
