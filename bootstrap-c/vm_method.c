@@ -66,6 +66,7 @@ static const char *em_type_name(EmValueType type)
     case EMV_OBJECT: return "object";
     case EMV_CLOSURE: return "function";
     case EMV_NATIVE: return "function";
+    case EMV_ERROR: return "error";
     }
     return "unknown";
 }

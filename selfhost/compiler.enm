@@ -662,7 +662,7 @@ function paAtEnd()
     return paCheck("Eof")
 end
 function paKeywordName(paKeywordName_type)
-    paKeywordName_names = {True: "true", False: "false", Null: "null", If: "if", Else: "else", End: "end", Function: "function", Return: "return", Repeat: "repeat", While: "while", For: "for", In: "in", Import: "import", Test: "test", And: "and", Or: "or", Not: "not", Break: "break", Continue: "continue", Div: "div"}
+    paKeywordName_names = {True: "true", False: "false", Null: "null", If: "if", Else: "else", End: "end", Function: "function", Return: "return", Repeat: "repeat", While: "while", For: "for", In: "in", Import: "import", Test: "test", And: "and", Or: "or", Not: "not", Break: "break", Continue: "continue", Div: "div", Try: "try", Catch: "catch", Raise: "raise"}
     return paKeywordName_names.get(paKeywordName_type)
 end
 function paExpectIdentifier(paExpectIdentifier_context)

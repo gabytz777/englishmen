@@ -367,7 +367,7 @@ function lxReadIdentifier()
         break
     end
 end
-lxReadIdentifier_keywords = {if: "If", else: "Else", end: "End", function: "Function", return: "Return", repeat: "Repeat", while: "While", for: "For", in: "In", import: "Import", test: "Test", and: "And", or: "Or", not: "Not", break: "Break", continue: "Continue", div: "Div", true: "True", false: "False", null: "Null"}
+lxReadIdentifier_keywords = {if: "If", else: "Else", end: "End", function: "Function", return: "Return", repeat: "Repeat", while: "While", for: "For", in: "In", import: "Import", test: "Test", and: "And", or: "Or", not: "Not", break: "Break", continue: "Continue", div: "Div", try: "Try", catch: "Catch", raise: "Raise", true: "True", false: "False", null: "Null"}
 lxReadIdentifier_kw = lxReadIdentifier_keywords.get(lxReadIdentifier_s)
 if lxReadIdentifier_kw != null
     return lxMake(lxReadIdentifier_kw, lxReadIdentifier_s)
@@ -663,7 +663,7 @@ function paAtEnd()
     return paCheck("Eof")
 end
 function paKeywordName(paKeywordName_type)
-    paKeywordName_names = {True: "true", False: "false", Null: "null", If: "if", Else: "else", End: "end", Function: "function", Return: "return", Repeat: "repeat", While: "while", For: "for", In: "in", Import: "import", Test: "test", And: "and", Or: "or", Not: "not", Break: "break", Continue: "continue", Div: "div"}
+    paKeywordName_names = {True: "true", False: "false", Null: "null", If: "if", Else: "else", End: "end", Function: "function", Return: "return", Repeat: "repeat", While: "while", For: "for", In: "in", Import: "import", Test: "test", And: "and", Or: "or", Not: "not", Break: "break", Continue: "continue", Div: "div", Try: "try", Catch: "catch", Raise: "raise"}
     return paKeywordName_names.get(paKeywordName_type)
 end
 function paExpectIdentifier(paExpectIdentifier_context)
@@ -802,6 +802,12 @@ end
 function sTest(sTest_span, sTest_name, sTest_body)
     return {kind: "Test", span: sTest_span, name: sTest_name, body: sTest_body}
 end
+function sTry(sTry_span, sTry_body, sTry_name, sTry_handler)
+    return {kind: "Try", span: sTry_span, body: sTry_body, name: sTry_name, handler: sTry_handler}
+end
+function sRaise(sRaise_span, sRaise_expr)
+    return {kind: "Raise", span: sRaise_span, expr: sRaise_expr}
+end
 function paToAssignable(paToAssignable_expr, paToAssignable_span)
     if paToAssignable_expr.kind == "Variable"
         return aVariable(paToAssignable_expr.name)
@@ -926,6 +932,19 @@ function paParseFor()
     paEndOfStatement()
     return sForIn(paParseFor_span, paParseFor_name, paParseFor_iterable, paParseFor_body)
 end
+function paParseTry()
+    paParseTry_span = paSpan()
+    paAdvance()
+    paEndOfStatement()
+    paParseTry_body = paParseBlockUntil(["Catch", "End"])
+    paExpect("Catch", "to close 'try'")
+    paParseTry_catchName = paExpectIdentifier("after 'catch'")
+    paEndOfStatement()
+    paParseTry_catchBody = paParseBlockUntil(["End"])
+    paExpect("End", "to close 'try'")
+    paEndOfStatement()
+    return sTry(paParseTry_span, paParseTry_body, paParseTry_catchName, paParseTry_catchBody)
+end
 function paParseAssignOrExpr()
     paParseAssignOrExpr_span = paSpan()
     paParseAssignOrExpr_expr = paParseExpression()
@@ -966,6 +985,15 @@ function paParseStatement()
         paParseStatement_value = paParseExpression()
         paEndOfStatement()
         return sReturn(paParseStatement_span, paParseStatement_value)
+    end
+    if paParseStatement_t == "Raise"
+        paAdvance()
+        paParseStatement_raiseValue = paParseExpression()
+        paEndOfStatement()
+        return sRaise(paParseStatement_span, paParseStatement_raiseValue)
+    end
+    if paParseStatement_t == "Try"
+        return paParseTry()
     end
     if paParseStatement_t == "Repeat" and paRepeatIsCall()
         return paParseAssignOrExpr()
@@ -3225,7 +3253,7 @@ $- Pure-Englishmen AST -> emb IR code generator.
 $- A compilation context is one chunk. Functions get a fresh context so their
    constant pools, jumps and nested prototypes stay independent. -$
 function cgCtx()
-    return {constants: [], functions: [], code: [], breaks: [], heads: [], pops: []}
+    return {constants: [], functions: [], code: [], breaks: [], heads: [], pops: [], tryDepths: [], tryDepth: 0}
 end
 function cgField(cgField_node, cgField_key, cgField_fallback)
     if cgField_node == null or type(cgField_node) != "object"
@@ -3318,7 +3346,7 @@ function cgPatch(cgPatch_ctx, cgPatch_index, cgPatch_target)
     assert(type(cgPatch_target) == "number" and cgPatch_target >= 0 and floor(cgPatch_target) == cgPatch_target, "cgCodegen: jump target must be a whole number")
     cgPatch_instruction = cgPatch_ctx.code[cgPatch_index]
     cgPatch_op = cgPatch_instruction.op
-    assert(cgPatch_op == "Jump" or cgPatch_op == "JumpIfFalse" or cgPatch_op == "JumpIfFalsePeek" or cgPatch_op == "JumpIfTruePeek" or cgPatch_op == "JumpIfNullPeek" or cgPatch_op == "RepeatNext" or cgPatch_op == "IterNext", "cgCodegen: cannot patch non-jump op '" + cgPatch_op + "'")
+    assert(cgPatch_op == "Jump" or cgPatch_op == "JumpIfFalse" or cgPatch_op == "JumpIfFalsePeek" or cgPatch_op == "JumpIfTruePeek" or cgPatch_op == "JumpIfNullPeek" or cgPatch_op == "RepeatNext" or cgPatch_op == "IterNext" or cgPatch_op == "TryStart", "cgCodegen: cannot patch non-jump op '" + cgPatch_op + "'")
 $- IterNext stores (nameIndex, target); every other jump stores the target in a. -$
     if cgPatch_op == "IterNext"
         cgPatch_instruction.b = cgPatch_target
@@ -3332,12 +3360,21 @@ function cgOpenLoop(cgOpenLoop_ctx, cgOpenLoop_head, cgOpenLoop_pops, cgOpenLoop
     cgOpenLoop_ctx.heads.add(cgOpenLoop_head)
     cgOpenLoop_ctx.pops.add(cgOpenLoop_pops)
     cgOpenLoop_ctx.breaks.add([cgOpenLoop_exitIndex])
+    cgOpenLoop_ctx.tryDepths.add(cgOpenLoop_ctx.tryDepth)
+end
+function cgLeaveTries(cgLeaveTries_ctx, cgLeaveTries_targetDepth, cgLeaveTries_span)
+    cgLeaveTries_i = cgLeaveTries_targetDepth
+    while cgLeaveTries_i < cgLeaveTries_ctx.tryDepth
+    cgEmit(cgLeaveTries_ctx, "TryEnd", 0, 0, cgLeaveTries_span)
+    cgLeaveTries_i += 1
+end
 end
 function cgCloseLoop(cgCloseLoop_ctx, cgCloseLoop_span)
     assert(len(cgCloseLoop_ctx.heads) > 0, "cgCodegen: unmatched loop")
     cgCloseLoop_head = cgCloseLoop_ctx.heads.pop()
     cgCloseLoop_unused = cgCloseLoop_ctx.pops.pop()
     cgCloseLoop_pending = cgCloseLoop_ctx.breaks.pop()
+    cgCloseLoop_unusedDepth = cgCloseLoop_ctx.tryDepths.pop()
     cgEmit(cgCloseLoop_ctx, "Jump", cgCloseLoop_head, 0, cgCloseLoop_span)
     cgCloseLoop_endAddress = cgHere(cgCloseLoop_ctx)
     cgCloseLoop_i = 0
@@ -3829,6 +3866,7 @@ if cgStmt_kind == "ForIn"
 end
 if cgStmt_kind == "Break"
     assert(len(cgStmt_ctx.heads) > 0, "cgCodegen: 'break' can only be used inside a loop")
+    cgLeaveTries(cgStmt_ctx, cgStmt_ctx.tryDepths[len(cgStmt_ctx.tryDepths) - 1], cgStmt_span)
     cgStmt_pops = cgStmt_ctx.pops[len(cgStmt_ctx.pops) - 1]
     cgStmt_i = 0
     while cgStmt_i < cgStmt_pops
@@ -3842,6 +3880,7 @@ return null
 end
 if cgStmt_kind == "Continue"
     assert(len(cgStmt_ctx.heads) > 0, "cgCodegen: 'continue' can only be used inside a loop")
+    cgLeaveTries(cgStmt_ctx, cgStmt_ctx.tryDepths[len(cgStmt_ctx.tryDepths) - 1], cgStmt_span)
     cgEmit(cgStmt_ctx, "Jump", cgStmt_ctx.heads[len(cgStmt_ctx.heads) - 1], 0, cgStmt_span)
     return null
 end
@@ -3853,6 +3892,27 @@ end
 $- `test` blocks are compiled only by the test runner. Normal programs skip
    them, so adding tests to a source file never changes its runtime output. -$
 if cgStmt_kind == "Test"
+    return null
+end
+if cgStmt_kind == "Raise"
+    cgExpr(cgStmt_ctx, cgNeed(cgStmt_stmt, "expr", "Raise"), cgStmt_span)
+    cgEmit(cgStmt_ctx, "Raise", 0, 0, cgStmt_span)
+    return null
+end
+if cgStmt_kind == "Try"
+    cgStmt_body = cgExpectArray(cgNeed(cgStmt_stmt, "body", "Try"), "Try body")
+    cgStmt_name = cgExpectString(cgNeed(cgStmt_stmt, "name", "Try"), "catch name")
+    cgStmt_handler = cgExpectArray(cgNeed(cgStmt_stmt, "handler", "Try"), "Try handler")
+    cgStmt_start = cgEmit(cgStmt_ctx, "TryStart", 0, 0, cgStmt_span)
+    cgStmt_ctx.tryDepth += 1
+    cgBlock(cgStmt_ctx, cgStmt_body, cgStmt_span)
+    cgStmt_ctx.tryDepth -= 1
+    cgEmit(cgStmt_ctx, "TryEnd", 0, 0, cgStmt_span)
+    cgStmt_endJump = cgEmit(cgStmt_ctx, "Jump", 0, 0, cgStmt_span)
+    cgPatch(cgStmt_ctx, cgStmt_start, cgHere(cgStmt_ctx))
+    cgEmit(cgStmt_ctx, "DefineVar", cgName(cgStmt_ctx, cgStmt_name), 0, cgStmt_span)
+    cgBlock(cgStmt_ctx, cgStmt_handler, cgStmt_span)
+    cgPatch(cgStmt_ctx, cgStmt_endJump, cgHere(cgStmt_ctx))
     return null
 end
 assert(false, "cgCodegen: unsupported statement kind '" + toString(cgStmt_kind) + "'")
@@ -3896,7 +3956,7 @@ $-!
 $- Name -> [tag, operand shape].  Shape 0 means both operands are zeroed,
    shape 1 keeps `a`, and shape 2 keeps `a` and `b`.  This mirrors the table in
    src/modules/emb.rs and bytecode::encode_op. -$
-ieOps = {LoadConst: [0, 1], Pop: [1, 0], GetVar: [2, 1], SetVar: [3, 1], DefineVar: [4, 1], GetProp: [5, 1], SetProp: [6, 1], GetVarOrObject: [7, 1], GetPropOrObject: [8, 1], GetIndex: [9, 0], SetIndex: [10, 0], MakeArray: [11, 1], MakeObject: [12, 1], MakeClosure: [13, 1], Call: [14, 2], MethodCall: [15, 2], Say: [16, 1], Add: [17, 0], Sub: [18, 0], Mul: [19, 0], Div: [20, 0], Mod: [21, 0], FloorDiv: [42, 0], Pow: [43, 0], BitAnd: [44, 0], BitOr: [45, 0], BitXor: [46, 0], Shl: [47, 0], Shr: [48, 0], Eq: [22, 0], NotEq: [23, 0], Gt: [24, 0], Lt: [25, 0], GtEq: [26, 0], LtEq: [27, 0], Neg: [28, 0], Not: [29, 0], BitNot: [49, 0], ToBool: [30, 0], Jump: [31, 1], JumpIfFalse: [32, 1], JumpIfFalsePeek: [33, 1], JumpIfTruePeek: [34, 1], RepeatSetup: [35, 0], RepeatNext: [36, 1], IterSetup: [37, 0], IterNext: [38, 2], Return: [39, 0], ReturnNull: [40, 0], Import: [41, 1], Dup: [50, 0], Rotate: [51, 1], GetPropKeep: [52, 1], GetIndexKeep: [53, 0], JumpIfNullPeek: [54, 1]}
+ieOps = {LoadConst: [0, 1], Pop: [1, 0], GetVar: [2, 1], SetVar: [3, 1], DefineVar: [4, 1], GetProp: [5, 1], SetProp: [6, 1], GetVarOrObject: [7, 1], GetPropOrObject: [8, 1], GetIndex: [9, 0], SetIndex: [10, 0], MakeArray: [11, 1], MakeObject: [12, 1], MakeClosure: [13, 1], Call: [14, 2], MethodCall: [15, 2], Say: [16, 1], Add: [17, 0], Sub: [18, 0], Mul: [19, 0], Div: [20, 0], Mod: [21, 0], FloorDiv: [42, 0], Pow: [43, 0], BitAnd: [44, 0], BitOr: [45, 0], BitXor: [46, 0], Shl: [47, 0], Shr: [48, 0], Eq: [22, 0], NotEq: [23, 0], Gt: [24, 0], Lt: [25, 0], GtEq: [26, 0], LtEq: [27, 0], Neg: [28, 0], Not: [29, 0], BitNot: [49, 0], ToBool: [30, 0], Jump: [31, 1], JumpIfFalse: [32, 1], JumpIfFalsePeek: [33, 1], JumpIfTruePeek: [34, 1], RepeatSetup: [35, 0], RepeatNext: [36, 1], IterSetup: [37, 0], IterNext: [38, 2], Return: [39, 0], ReturnNull: [40, 0], Import: [41, 1], Dup: [50, 0], Rotate: [51, 1], GetPropKeep: [52, 1], GetIndexKeep: [53, 0], JumpIfNullPeek: [54, 1], TryStart: [55, 1], TryEnd: [56, 0], Raise: [57, 0]}
 $- Append the low `count` bytes of a non-negative whole number, little-endian. -$
 function ieAppendUint(out, value, count)
     assert(isNumber(value), "ieEncode: expected a whole number")
@@ -6128,6 +6188,7 @@ vmError = null
 vmOutput = []
 vmStack = []
 vmFrames = []
+vmHandlers = []
 vmCallHook = null
 vmMethodHook = null
 vmImportHook = null
@@ -6151,7 +6212,73 @@ end
 function vmLastError()
     return vmError
 end
+function vmMakeErrorValue(vmMakeErrorValue_message, vmMakeErrorValue_code, vmMakeErrorValue_line, vmMakeErrorValue_col)
+    return {__error: true, message: toString(vmMakeErrorValue_message), code: vmMakeErrorValue_code, span: {line: vmMakeErrorValue_line, col: vmMakeErrorValue_col}}
+end
+function vmIsErrorValue(vmIsErrorValue_value)
+    if not isObject(vmIsErrorValue_value)
+        return false
+    end
+    if vmIsErrorValue_value.get("__error", false) == true
+        return true
+    end
+    return isError(vmIsErrorValue_value)
+end
+function vmErrorValueMessage(vmErrorValueMessage_value)
+    if isObject(vmErrorValueMessage_value) and vmErrorValueMessage_value.get("__error", false) == true
+        return toString(vmErrorValueMessage_value.get("message", ""))
+    end
+    if isError(vmErrorValueMessage_value)
+        return toString(vmErrorValueMessage_value)
+    end
+    return toString(vmErrorValueMessage_value)
+end
+function vmErrorValueLine(vmErrorValueLine_value, vmErrorValueLine_fallback)
+    if isObject(vmErrorValueLine_value) and vmErrorValueLine_value.get("__error", false) == true
+        vmErrorValueLine_span = vmErrorValueLine_value.get("span", null)
+        if isObject(vmErrorValueLine_span)
+            return vmErrorValueLine_span.get("line", vmErrorValueLine_fallback)
+        end
+    end
+    return vmErrorValueLine_fallback
+end
+function vmErrorValueCol(vmErrorValueCol_value, vmErrorValueCol_fallback)
+    if isObject(vmErrorValueCol_value) and vmErrorValueCol_value.get("__error", false) == true
+        vmErrorValueCol_span = vmErrorValueCol_value.get("span", null)
+        if isObject(vmErrorValueCol_span)
+            return vmErrorValueCol_span.get("col", vmErrorValueCol_fallback)
+        end
+    end
+    return vmErrorValueCol_fallback
+end
+function vmUnwindToHandler(vmUnwindToHandler_errorValue)
+    if len(vmHandlers) == 0
+        return false
+    end
+    vmUnwindToHandler_handler = vmHandlers.pop()
+    while len(vmFrames) > vmUnwindToHandler_handler.frameCount
+    vmFrames.pop()
+end
+while len(vmHandlers) > 0 and vmHandlers[len(vmHandlers) - 1].frameCount > len(vmFrames)
+vmHandlers.pop()
+end
+while len(vmStack) > vmUnwindToHandler_handler.stackLen
+vmStack.pop()
+end
+vmStack.add(vmUnwindToHandler_errorValue)
+vmUnwindToHandler_frame = vmFrame()
+if vmUnwindToHandler_frame != null
+    vmUnwindToHandler_frame.ip = vmUnwindToHandler_handler.catchIp
+end
+vmError = null
+return true
+end
 function vmRaise(vmRaise_kind, vmRaise_message, vmRaise_op, vmRaise_line, vmRaise_col)
+    if len(vmHandlers) > 0 and len(vmFrames) > 0
+        vmRaise_err = vmMakeErrorValue(vmRaise_message, null, vmRaise_line, vmRaise_col)
+        vmUnwindToHandler(vmRaise_err)
+        return null
+    end
     vmError = vmErr(vmRaise_kind, vmRaise_message, vmRaise_op, vmRaise_line, vmRaise_col)
     return null
 end
@@ -6163,6 +6290,7 @@ function vmReset()
     vmOutput = []
     vmStack = []
     vmFrames = []
+    vmHandlers = []
     vmCallPushedFrame = false
 end
 function vmIntegral(vmIntegral_value)
@@ -6191,14 +6319,14 @@ function vmJumpOperandKey(vmJumpOperandKey_op)
     if vmJumpOperandKey_op == "IterNext"
         return "b"
     end
-    vmJumpOperandKey_names = ["Jump", "JumpIfFalse", "JumpIfFalsePeek", "JumpIfTruePeek", "JumpIfNullPeek", "RepeatNext"]
+    vmJumpOperandKey_names = ["Jump", "JumpIfFalse", "JumpIfFalsePeek", "JumpIfTruePeek", "JumpIfNullPeek", "RepeatNext", "PushHandler"]
     if vmIsOp(vmJumpOperandKey_op, vmJumpOperandKey_names)
         return "a"
     end
     return ""
 end
 function vmSupportedOps()
-    return ["LoadConst", "Pop", "GetVar", "SetVar", "DefineVar", "GetProp", "SetProp", "GetVarOrObject", "GetPropOrObject", "GetIndex", "SetIndex", "MakeArray", "MakeObject", "MakeClosure", "Call", "MethodCall", "Say", "Add", "Sub", "Mul", "Div", "Mod", "FloorDiv", "Pow", "BitAnd", "BitOr", "BitXor", "Shl", "Shr", "Eq", "NotEq", "Gt", "Lt", "GtEq", "LtEq", "Neg", "Not", "BitNot", "ToBool", "Jump", "JumpIfFalse", "JumpIfFalsePeek", "JumpIfTruePeek", "RepeatSetup", "RepeatNext", "IterSetup", "IterNext", "Return", "ReturnNull", "Import", "Dup", "Rotate", "GetPropKeep", "GetIndexKeep", "JumpIfNullPeek"]
+    return ["LoadConst", "Pop", "GetVar", "SetVar", "DefineVar", "GetProp", "SetProp", "GetVarOrObject", "GetPropOrObject", "GetIndex", "SetIndex", "MakeArray", "MakeObject", "MakeClosure", "Call", "MethodCall", "Say", "Add", "Sub", "Mul", "Div", "Mod", "FloorDiv", "Pow", "BitAnd", "BitOr", "BitXor", "Shl", "Shr", "Eq", "NotEq", "Gt", "Lt", "GtEq", "LtEq", "Neg", "Not", "BitNot", "ToBool", "Jump", "JumpIfFalse", "JumpIfFalsePeek", "JumpIfTruePeek", "RepeatSetup", "RepeatNext", "IterSetup", "IterNext", "Return", "ReturnNull", "Import", "Dup", "Rotate", "GetPropKeep", "GetIndexKeep", "JumpIfNullPeek", "Raise", "PushHandler", "PopHandler"]
 end
 function vmValidateOperand(vmValidateOperand_instr, vmValidateOperand_key, vmValidateOperand_op, vmValidateOperand_path)
     vmValidateOperand_value = vmValidateOperand_instr.get(vmValidateOperand_key, 0)
@@ -6727,6 +6855,10 @@ end
 if vmCallHook != null
     vmCallValue_result = vmCallHook(vmCallValue_callee, vmCallValue_name, vmCallValue_args)
     if vmIsError(vmCallValue_result)
+        if len(vmHandlers) > 0 and len(vmFrames) > 0
+            vmUnwindToHandler(vmMakeErrorValue(vmCallValue_result.get("error", "unknown error"), null, vmCallValue_result.get("line", vmCallValue_instr.get("line", 1)), vmCallValue_result.get("col", vmCallValue_instr.get("col", 1))))
+            return null
+        end
         vmError = vmCallValue_result
         return null
     end
@@ -6742,6 +6874,10 @@ function vmMethodCall(vmMethodCall_receiver, vmMethodCall_method, vmMethodCall_a
     if vmMethodHook != null
         vmMethodCall_result = vmMethodHook(vmMethodCall_receiver, vmMethodCall_method, vmMethodCall_args)
         if vmIsError(vmMethodCall_result)
+            if len(vmHandlers) > 0 and len(vmFrames) > 0
+                vmUnwindToHandler(vmMakeErrorValue(vmMethodCall_result.get("error", "unknown error"), null, vmMethodCall_result.get("line", vmMethodCall_instr.get("line", 1)), vmMethodCall_result.get("col", vmMethodCall_instr.get("col", 1))))
+                return null
+            end
             vmError = vmMethodCall_result
             return null
         end
@@ -6753,6 +6889,10 @@ function vmImport(vmImport_name, vmImport_instr)
     if vmImportHook != null
         vmImport_result = vmImportHook(vmImport_name)
         if vmIsError(vmImport_result)
+            if len(vmHandlers) > 0 and len(vmFrames) > 0
+                vmUnwindToHandler(vmMakeErrorValue(vmImport_result.get("error", "unknown error"), null, vmImport_result.get("line", vmImport_instr.get("line", 1)), vmImport_result.get("col", vmImport_instr.get("col", 1))))
+                return null
+            end
             vmError = vmImport_result
             return null
         end
@@ -7184,6 +7324,33 @@ if vmExec_op == "Import"
     vmScopeDefine(vmExec_frame.scope, vmExec_name, vmExec_value)
     return
 end
+if vmExec_op == "PushHandler"
+    vmHandlers.add({catchIp: vmExec_a, stackLen: len(vmStack), frameCount: len(vmFrames)})
+    return
+end
+if vmExec_op == "PopHandler"
+    if len(vmHandlers) > 0
+        vmHandlers.pop()
+    end
+    return
+end
+if vmExec_op == "Raise"
+    vmExec_value = vmPop(vmExec_instr)
+    if vmError != null
+        return
+    end
+    vmExec_err = vmExec_value
+    if not vmIsErrorValue(vmExec_err)
+        vmExec_err = vmMakeErrorValue(toString(vmExec_value), null, vmExec_instr.get("line", 1), vmExec_instr.get("col", 1))
+    end
+    if not vmUnwindToHandler(vmExec_err)
+        vmExec_msg = vmErrorValueMessage(vmExec_err)
+        vmExec_line = vmErrorValueLine(vmExec_err, vmExec_instr.get("line", 1))
+        vmExec_col = vmErrorValueCol(vmExec_err, vmExec_instr.get("col", 1))
+        vmError = vmErr("runtime", vmExec_msg, vmExec_op, vmExec_line, vmExec_col)
+    end
+    return
+end
 vmRaiseAt("runtime", "unsupported opcode '" + vmExec_op + "'", vmExec_instr)
 end
 function vmStep()
@@ -7342,7 +7509,68 @@ $-!
 !-$
 $- One VM at a time; every helper reaches the mutable state through rtVm. -$
 rtVm = null
+function rtMakeErrorValue(rtMakeErrorValue_message, rtMakeErrorValue_code, rtMakeErrorValue_line, rtMakeErrorValue_col)
+    return {__error: true, message: toString(rtMakeErrorValue_message), code: rtMakeErrorValue_code, span: {line: rtMakeErrorValue_line, col: rtMakeErrorValue_col}}
+end
+function rtIsErrorValue(rtIsErrorValue_value)
+    if isObject(rtIsErrorValue_value) and rtIsErrorValue_value.get("__error", false) == true
+        return true
+    end
+    return isError(rtIsErrorValue_value)
+end
+function rtErrorValueMessage(rtErrorValueMessage_value)
+    if isObject(rtErrorValueMessage_value) and rtErrorValueMessage_value.get("__error", false) == true
+        return toString(rtErrorValueMessage_value.get("message", ""))
+    end
+    if isError(rtErrorValueMessage_value)
+        return toString(rtErrorValueMessage_value)
+    end
+    return toString(rtErrorValueMessage_value)
+end
+function rtErrorValueLine(rtErrorValueLine_value, rtErrorValueLine_fallback)
+    if isObject(rtErrorValueLine_value) and rtErrorValueLine_value.get("__error", false) == true
+        rtErrorValueLine_span = rtErrorValueLine_value.get("span", null)
+        if isObject(rtErrorValueLine_span)
+            return rtErrorValueLine_span.get("line", rtErrorValueLine_fallback)
+        end
+    end
+    return rtErrorValueLine_fallback
+end
+function rtErrorValueCol(rtErrorValueCol_value, rtErrorValueCol_fallback)
+    if isObject(rtErrorValueCol_value) and rtErrorValueCol_value.get("__error", false) == true
+        rtErrorValueCol_span = rtErrorValueCol_value.get("span", null)
+        if isObject(rtErrorValueCol_span)
+            return rtErrorValueCol_span.get("col", rtErrorValueCol_fallback)
+        end
+    end
+    return rtErrorValueCol_fallback
+end
+function rtUnwindToHandler(rtUnwindToHandler_errorValue)
+    if rtVm == null or len(rtVm.handlers) == 0
+        return false
+    end
+    rtUnwindToHandler_handler = rtVm.handlers.pop()
+    while len(rtVm.frames) > rtUnwindToHandler_handler.frameCount
+    rtVm.frames.pop()
+end
+while len(rtVm.handlers) > 0 and rtVm.handlers[len(rtVm.handlers) - 1].frameCount > len(rtVm.frames)
+rtVm.handlers.pop()
+end
+while len(rtVm.stack) > rtUnwindToHandler_handler.stackLen
+rtVm.stack.pop()
+end
+rtVm.stack.add(rtUnwindToHandler_errorValue)
+if len(rtVm.frames) > 0
+    rtVm.frames[len(rtVm.frames) - 1].rtIp = rtUnwindToHandler_handler.catchIp
+end
+return true
+end
 function rtError(message)
+    if rtVm != null and len(rtVm.handlers) > 0
+        rtUnwindToHandler(rtMakeErrorValue(message, null, rtVm.currentLine, rtVm.currentCol))
+        rtVm.thrown = true
+        return
+    end
     assert(false, "ENM VM: " + message)
 end
 function rtArg(args, index, fallback)
@@ -7357,6 +7585,12 @@ function rtTypeName(value)
         if kind == "closure" or kind == "native"
             return "function"
         end
+        if rtObjectGet(value, "__error", false) == true
+            return "error"
+        end
+    end
+    if isError(value)
+        return "error"
     end
     return type(value)
 end
@@ -7697,7 +7931,7 @@ function rtNative(name)
 end
 function rtGlobalEnv()
     env = rtEnvNew(null)
-    names = ["say", "print", "len", "type", "toString", "toNumber", "toBool", "isNumber", "isString", "isArray", "isObject", "isBool", "isNull", "isFunction", "isNaN", "parseInt", "parseFloat", "range", "sum", "average", "min", "max", "abs", "clamp", "sorted", "reversed", "zip", "take", "drop", "keys", "values", "entries", "fromEntries", "first", "last", "indexOf", "contains", "slice", "pow", "sqrt", "floor", "ceil", "round", "sign", "trim", "upper", "lower", "split", "join", "replace", "startsWith", "endsWith", "repeat", "padStart", "padEnd", "charCode", "fromCharCode", "random", "randomInt", "seed", "format", "assert", "jsonEncode", "jsonDecode", "args", "readFile"]
+    names = ["say", "print", "len", "type", "toString", "toNumber", "toBool", "isNumber", "isString", "isArray", "isObject", "isBool", "isNull", "isFunction", "isError", "error", "isNaN", "parseInt", "parseFloat", "range", "sum", "average", "min", "max", "abs", "clamp", "sorted", "reversed", "zip", "take", "drop", "keys", "values", "entries", "fromEntries", "first", "last", "indexOf", "contains", "slice", "pow", "sqrt", "floor", "ceil", "round", "sign", "trim", "upper", "lower", "split", "join", "replace", "startsWith", "endsWith", "repeat", "padStart", "padEnd", "charCode", "fromCharCode", "random", "randomInt", "seed", "format", "assert", "jsonEncode", "jsonDecode", "args", "readFile"]
     for name in names
         rtEnvDefine(env, name, rtNative(name))
     end
@@ -7780,6 +8014,9 @@ function rtName(chunk, index)
     return rtExpectString(value, "as a name")
 end
 function rtStackPush(value)
+    if rtVm.thrown
+        return null
+    end
     rtVm.stack.add(value)
     return null
 end
@@ -8813,6 +9050,21 @@ function rtNativeCall(name, args)
     if name == "isFunction"
         return isFunction(rtArg(args, 0, null)) or rtIsCallable(rtArg(args, 0, null))
     end
+    if name == "isError"
+        return rtIsErrorValue(rtArg(args, 0, null))
+    end
+    if name == "error"
+        if len(args) == 1
+            return error(rtArg(args, 0, null))
+        end
+        if len(args) == 2
+            return error(rtArg(args, 0, null), rtArg(args, 1, null))
+        end
+        if len(args) == 3
+            return error(rtArg(args, 0, null), rtArg(args, 1, null), rtArg(args, 2, 0))
+        end
+        return error(rtArg(args, 0, null), rtArg(args, 1, null), rtArg(args, 2, 0), rtArg(args, 3, 0))
+    end
     if name == "isNaN"
         return isNaN(rtArg(args, 0, null))
     end
@@ -9129,6 +9381,9 @@ function rtSetIndex(base, index, value)
     return null
 end
 function rtStep(op, chunk, frame)
+    if rtVm.thrown
+        return null
+    end
     name = rtObjectGet(op, "op", "")
     a = rtObjectGet(op, "a", 0)
     b = rtObjectGet(op, "b", 0)
@@ -9385,6 +9640,32 @@ if name == "Import"
     rtEnvDefine(rtVm.globals, rtImportNameValue, rtImportModuleValue)
     return null
 end
+if name == "PushHandler"
+    rtVm.handlers.add({catchIp: a, stackLen: len(rtVm.stack), frameCount: len(rtVm.frames)})
+    return null
+end
+if name == "PopHandler"
+    if len(rtVm.handlers) > 0
+        rtVm.handlers.pop()
+    end
+    return null
+end
+if name == "Raise"
+    rtRaiseValue = rtStackPop()
+    if rtVm.thrown
+        return null
+    end
+    rtRaiseErr = rtRaiseValue
+    if not rtIsErrorValue(rtRaiseErr)
+        rtRaiseErr = rtMakeErrorValue(rtDisplay(rtRaiseValue), null, rtObjectGet(op, "line", rtVm.currentLine), rtObjectGet(op, "col", rtVm.currentCol))
+    end
+    if not rtUnwindToHandler(rtRaiseErr)
+        rtError(rtErrorValueMessage(rtRaiseErr))
+        return null
+    end
+    rtVm.thrown = false
+    return null
+end
 rtError("unknown instruction '" + name + "'")
 end
 function rtExecute()
@@ -9399,13 +9680,19 @@ function rtExecute()
     else
         op = code[frame.rtIp]
         frame.rtIp = frame.rtIp + 1
+        rtVm.currentLine = rtObjectGet(op, "line", 1)
+        rtVm.currentCol = rtObjectGet(op, "col", 1)
+        rtVm.thrown = false
         rtStep(op, frame.rtUnit.rtChunk, frame)
+        if rtVm.thrown
+            rtVm.thrown = false
+        end
     end
 end
 return null
 end
 function vmRunWithImports(ir, imports)
-    rtVm = {stack: [], frames: [], output: [], globals: rtGlobalEnv(), imports: rtImportNormalizeTable(imports)}
+    rtVm = {stack: [], frames: [], output: [], globals: rtGlobalEnv(), imports: rtImportNormalizeTable(imports), handlers: [], currentLine: 1, currentCol: 1, thrown: false}
     unit = {rtKind: "program", rtChunk: ir}
     rtVm.frames.add(rtFrameNew(unit, 0, rtVm.globals, 0))
     rtExecute()

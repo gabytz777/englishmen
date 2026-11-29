@@ -61,19 +61,19 @@ function rtUnwindToHandler(rtUnwindToHandler_errorValue)
     end
     rtUnwindToHandler_handler = rtVm.handlers.pop()
     while len(rtVm.frames) > rtUnwindToHandler_handler.frameCount
-        rtVm.frames.pop()
-    end
-    while len(rtVm.handlers) > 0 and rtVm.handlers[len(rtVm.handlers) - 1].frameCount > len(rtVm.frames)
-        rtVm.handlers.pop()
-    end
-    while len(rtVm.stack) > rtUnwindToHandler_handler.stackLen
-        rtVm.stack.pop()
-    end
-    rtVm.stack.add(rtUnwindToHandler_errorValue)
-    if len(rtVm.frames) > 0
-        rtVm.frames[len(rtVm.frames) - 1].rtIp = rtUnwindToHandler_handler.catchIp
-    end
-    return true
+    rtVm.frames.pop()
+end
+while len(rtVm.handlers) > 0 and rtVm.handlers[len(rtVm.handlers) - 1].frameCount > len(rtVm.frames)
+rtVm.handlers.pop()
+end
+while len(rtVm.stack) > rtUnwindToHandler_handler.stackLen
+rtVm.stack.pop()
+end
+rtVm.stack.add(rtUnwindToHandler_errorValue)
+if len(rtVm.frames) > 0
+    rtVm.frames[len(rtVm.frames) - 1].rtIp = rtUnwindToHandler_handler.catchIp
+end
+return true
 end
 function rtError(message)
     if rtVm != null and len(rtVm.handlers) > 0

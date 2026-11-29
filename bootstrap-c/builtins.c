@@ -2313,6 +2313,32 @@ static bool json_encode_value(EmValue *value, StrBuf *sb, char **err)
         sb_push_char(sb, '}');
         return true;
     }
+    case EMV_ERROR: {
+        const char *message = emv_error_message(value);
+        EmValue *code = emv_error_code(value);
+        uint32_t line = emv_error_line(value);
+        uint32_t col = emv_error_col(value);
+
+        sb_push(sb, "{\"message\":");
+        json_escape(sb, message, strlen(message));
+        sb_push(sb, ",\"code\":");
+        if (code != NULL && emv_is_string(code)) {
+            json_escape(sb, emv_as_cstr(code), emv_strlen(code));
+        } else {
+            sb_push(sb, "\"E008\"");
+        }
+        sb_push(sb, ",\"span\":");
+        if (line == 0 && col == 0) {
+            sb_push(sb, "null");
+        } else {
+            char *span = em_fmt("{\"line\":%u,\"col\":%u,\"end_col\":null}",
+                                line, col);
+            sb_push(sb, span);
+            free(span);
+        }
+        sb_push(sb, ",\"hint\":null}");
+        return true;
+    }
     case EMV_CLOSURE:
     case EMV_NATIVE:
         fail(err, "jsonEncode cannot encode functions");
