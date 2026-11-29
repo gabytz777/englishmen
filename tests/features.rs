@@ -647,6 +647,11 @@ fn doc_reference_lists_the_current_catalogue() {
         "collections",
         "gfx",
         "text",
+        "path",
+        "regex",
+        "process",
+        "net",
+        "crypto",
     ] {
         assert!(stdout.contains(name), "em doc is missing module '{name}'");
     }
@@ -672,10 +677,10 @@ fn doc_reference_lists_the_current_catalogue() {
     let readme =
         fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("README.md")).unwrap();
     for text in [
-        "**228 named language features**",
+        "**233 named language features**",
         &format!("| Global builtins | {count} |"),
         "| Runtime methods | 95 |",
-        "| Standard modules | 15 |",
+        "| Standard modules | 20 |",
         "| REPL meta-commands | 16 |",
         "| `:repeat <n> <src>` |",
         "| `:reset` |",

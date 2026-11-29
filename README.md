@@ -652,7 +652,7 @@ binary — no Python, Node, or other external runtimes required. See
 
 ## Feature catalogue and guides
 
-The current language surface has **228 named language features** across five
+The current language surface has **233 named language features** across five
 groups, before counting developer tooling (including the package manager):
 
 | Group | Count | What it covers |
@@ -660,7 +660,7 @@ groups, before counting developer tooling (including the package manager):
 | Global builtins | 84 | Conversions, collections, strings, math, files, JSON, assertions |
 | Runtime methods | 95 | Array (29), object (13), string (29), number (17), boolean (7) |
 | Syntax and operator features | 19 | Loops, loop control, compound assignment, bitwise/ternary/coalescing operators, literals, interpolation, test blocks |
-| Standard modules | 15 | `math` through `gfx`, plus `text`, `bytes`, `emb` and `project`, all bundled into `em` |
+| Standard modules | 20 | `math` through `gfx`, plus `text`, `bytes`, `emb`, `project`, `path`, `regex`, `process`, `net` and `crypto`, all bundled into `em` |
 | REPL meta-commands | 16 | Help, variables, history, loading/saving, timing, inspection, repetition, exit |
 
 The Stable C ABI v1 is developer tooling and does not change these

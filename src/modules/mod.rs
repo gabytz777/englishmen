@@ -1,16 +1,21 @@
 pub mod bytes;
 pub mod collections;
 pub mod cowsay;
+pub mod crypto;
 pub mod emb;
 pub mod fs;
 pub mod gfx;
 pub mod host;
 pub mod json;
 pub mod math;
+pub mod net;
 pub mod os;
+pub mod path;
+pub mod process;
 pub mod project;
 pub mod qrc;
 pub mod random;
+pub mod regex;
 pub mod string;
 pub mod support;
 pub mod text;
@@ -35,6 +40,11 @@ pub const STD_MODULES: &[&str] = &[
     "bytes",
     "emb",
     "project",
+    "path",
+    "regex",
+    "process",
+    "net",
+    "crypto",
 ];
 
 /// Native modules provided by the execution host through the stable C ABI.
@@ -62,6 +72,11 @@ pub fn load_module(name: &str) -> Option<Value> {
         "bytes" => Some(bytes::module()),
         "emb" => Some(emb::module()),
         "project" => Some(project::module()),
+        "path" => Some(path::module()),
+        "regex" => Some(regex::module()),
+        "process" => Some(process::module()),
+        "net" => Some(net::module()),
+        "crypto" => Some(crypto::module()),
         _ => None,
     }
 }
@@ -151,6 +166,11 @@ import time
 import os
 import fs
 import gfx
+import path
+import regex
+import process
+import net
+import crypto
 
 text = string.upper("hello")
 power = math.pow(2, 8)
@@ -163,6 +183,11 @@ working_dir = fs.cwd()
 canvas = gfx.canvas(2, 2)
 canvas.set(1, 1, 10, 20, 30)
 pixel = canvas.get(1, 1)
+joined = path.join("a", "b")
+regex_ok = regex.test("^[a-z]+$", "hello")
+hashed = crypto.sha256("abc")
+env_missing = process.env("EM_MODULES_TEST_MISSING", "fallback")
+net_type = type(net.httpGet)
 "#;
         let interpreted = run_interpreted(source);
         let compiled = run_compiled(source);
@@ -175,6 +200,11 @@ pixel = canvas.get(1, 1)
             "platform_name",
             "working_dir",
             "pixel",
+            "joined",
+            "regex_ok",
+            "hashed",
+            "env_missing",
+            "net_type",
         ] {
             let left = interpreted.globals.get(name).unwrap();
             let right = compiled.globals.get(name).unwrap();

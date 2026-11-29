@@ -1271,6 +1271,11 @@ Standard modules (import <name> first)
     emb     encode, write, encodeOp, magic, version — write .emb bytecode
     project parse, load, get, section, name, version, main, default, write
             — read and write .emc manifests
+    path    join, dirname, basename, extname — lexical path helpers
+    regex   test, match, replace — small built-in regular-expression engine
+    process args, env, exit, spawn — command line, environment, child processes
+    net     httpGet, httpPost — minimal HTTP/1.1 client over TcpStream
+    crypto  sha256, randomBytes, uuid — hashing and OS-backed entropy
 
 Comments
     $- single-line comment -$
