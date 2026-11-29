@@ -46,6 +46,10 @@ fn bootstrap_script_never_invokes_rust() {
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "needs a POSIX shell, make and a C compiler; covered by Linux CI"
+)]
 fn c_host_reaches_a_compiler_fixed_point() {
     let script = root().join("tools").join("bootstrap_emrun.sh");
     let output = run(&script);
