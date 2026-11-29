@@ -8452,8 +8452,11 @@ $- Pure Englishmen replacements for the native `fs` and `os` modules.
    that module, so a tiny C VM can run the self-hosted compiler without the
    Rust standard library modules.
 
-   Required host keys used here:
-     args, env, cwd, tempDir, pid, readFile, writeFile, readBytes, writeBytes
+   Required host keys used here (the frozen 12-key Stable C ABI v1 set):
+     args, env, readFile, writeFile, readBytes, writeBytes, stdout,
+     stderr, exit, cwd, tempDir, pid
+   pfoHostHasExactAbiKeys() checks that set exactly: no missing, no extra keys.
+   Version negotiation belongs to the C API (abi.h), not to the module object.
 
    Optional host keys are probed at call time and used when present because
    they give exact native parity:
@@ -8483,6 +8486,22 @@ function pfoHost()
         pfoHostModule = host
     end
     return pfoHostModule
+end
+$- Stable C ABI v1 pins the module surface to exactly twelve native keys.
+   Pure wrappers depend only on that set; optional non-ABI helpers are probed
+   per call and never required. -$
+function pfoHostHasExactAbiKeys(pfoHostHasExactAbiKeys_host)
+    pfoHostHasExactAbiKeys_required = ["args", "env", "readFile", "writeFile", "readBytes", "writeBytes", "stdout", "stderr", "exit", "cwd", "tempDir", "pid"]
+    pfoHostHasExactAbiKeys_keys = keys(pfoHostHasExactAbiKeys_host)
+    if len(pfoHostHasExactAbiKeys_keys) != len(pfoHostHasExactAbiKeys_required)
+        return false
+    end
+    for pfoHostHasExactAbiKeys_key in pfoHostHasExactAbiKeys_required
+        if pfoHostHasExactAbiKeys_host.get(pfoHostHasExactAbiKeys_key, null) == null
+            return false
+        end
+    end
+    return true
 end
 function pfoRegistrySet(pfoRegistrySet_path, pfoRegistrySet_kind)
     pfoRegistry.set(pfoRegistrySet_path, pfoRegistrySet_kind)
@@ -9017,12 +9036,13 @@ function pfoSelfTestOs(pfoSelfTestOs_dir)
     end
     return null
 end
-$- Exercise the ABI-only fallback: the host object below has exactly the keys
-   required by bootstrap-c/ABI.md, with no stat/list/mkdir/remove helpers. -$
+$- Exercise the ABI-only fallback: the host object below has exactly the twelve
+   native keys required by bootstrap-c/ABI.md, with no extra helpers. -$
 function pfoSelfTestMinimalHost(pfoSelfTestMinimalHost_oracle)
-    pfoSelfTestMinimalHost_host = {args: pfoSelfTestMinimalHost_oracle.args, env: pfoSelfTestMinimalHost_oracle.env, cwd: pfoSelfTestMinimalHost_oracle.cwd, tempDir: pfoSelfTestMinimalHost_oracle.tempDir, pid: pfoSelfTestMinimalHost_oracle.pid, readFile: pfoSelfTestMinimalHost_oracle.readFile, writeFile: pfoSelfTestMinimalHost_oracle.writeFile, readBytes: pfoSelfTestMinimalHost_oracle.readBytes, writeBytes: pfoSelfTestMinimalHost_oracle.writeBytes}
+    pfoSelfTestMinimalHost_host = {args: pfoSelfTestMinimalHost_oracle.args, env: pfoSelfTestMinimalHost_oracle.env, readFile: pfoSelfTestMinimalHost_oracle.readFile, writeFile: pfoSelfTestMinimalHost_oracle.writeFile, readBytes: pfoSelfTestMinimalHost_oracle.readBytes, writeBytes: pfoSelfTestMinimalHost_oracle.writeBytes, stdout: pfoSelfTestMinimalHost_oracle.stdout, stderr: pfoSelfTestMinimalHost_oracle.stderr, exit: pfoSelfTestMinimalHost_oracle.exit, cwd: pfoSelfTestMinimalHost_oracle.cwd, tempDir: pfoSelfTestMinimalHost_oracle.tempDir, pid: pfoSelfTestMinimalHost_oracle.pid}
     pfoSelfTestMinimalHost_saved = pfoHostModule
     pfoHostModule = pfoSelfTestMinimalHost_host
+    assert(pfoHostHasExactAbiKeys(pfoSelfTestMinimalHost_host), "minimal host has exactly the 12 ABI keys")
     pfoSelfTestMinimalHost_root = pfoOracleNativeOs.tempDir() + "/pfo_vfs"
     pfoOracleNativeFs.mkdir(pfoSelfTestMinimalHost_root)
     pfoSelfTestMinimalHost_dir = pfoOracleNativeOs.tempDir() + "/pfo_minimal_" + toString(pfoOracleNativeOs.pid())

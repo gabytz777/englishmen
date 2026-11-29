@@ -635,9 +635,14 @@ groups, before counting developer tooling:
 | Standard modules | 15 | `math` through `gfx`, plus `text`, `bytes`, `emb` and `project`, all bundled into `em` |
 | REPL meta-commands | 16 | Help, variables, history, loading/saving, timing, inspection, repetition, exit |
 
+The Stable C ABI v1 is developer tooling and does not change these
+language-surface counts.
+
 On top of that are developer commands (`check`, `fmt`, `eval`, `doc`,
 `--emit`, `--stats`, `--run`), structured diagnostics with source spans and
-hints, and the Englishmen-written 3D renderer under `renderer/`.
+hints, the versioned [Stable C ABI](bootstrap-c/ABI.md) v1 for `.emb` hosts
+(`bootstrap-c/abi.h`, `em_host_*`, C-level version negotiation, `em abi` checks),
+and the Englishmen-written 3D renderer under `renderer/`.
 
 Step-by-step guides:
 
@@ -651,6 +656,7 @@ Step-by-step guides:
 8. [Numbers and math](docs/guides/08-numbers-and-math.md)
 9. [Modules](docs/guides/09-modules.md)
 10. [Global builtins](docs/guides/10-builtins.md)
+11. [Stable C ABI](docs/guides/11-stable-c-abi.md) (developer tooling, not a language feature)
 
 ## Project structure
 

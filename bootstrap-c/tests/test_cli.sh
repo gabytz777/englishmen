@@ -38,8 +38,8 @@ if [ -z "$image" ]; then
     tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/emrun-test.XXXXXX")
     image="$tmpdir/tiny.emb"
     # EMBC, version 2, 0 constants, 0 functions, 1 instruction,
-    # RETURN_NULL(a=0, b=0, line=1, col=1).
-    printf 'EMBC\002\000\000\000\000\000\000\000\000\000\000\001\000\000\000\050\000\000\000\000\000\000\000\000\000\000\000\001\000\000\000\001\000\000\000' > "$image"
+    # RETURN_NULL(a=0, b=0, line=1, col=1). All u32 fields are little-endian.
+    printf 'EMBC\002\000\000\000\000\000\000\000\000\000\001\000\000\000\050\000\000\000\000\000\000\000\000\001\000\000\000\001\000\000\000' > "$image"
 fi
 
 if [ ! -f "$image" ]; then

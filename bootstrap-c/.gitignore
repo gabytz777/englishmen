@@ -1,3 +1,4 @@
 # Build artifacts from `make -C bootstrap-c`.
 *.o
 /emrun
+/tests/test_abi
