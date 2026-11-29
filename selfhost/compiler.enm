@@ -366,7 +366,7 @@ function lxReadIdentifier()
         break
     end
 end
-lxReadIdentifier_keywords = {if: "If", else: "Else", end: "End", function: "Function", return: "Return", repeat: "Repeat", while: "While", for: "For", in: "In", import: "Import", test: "Test", and: "And", or: "Or", not: "Not", break: "Break", continue: "Continue", div: "Div", true: "True", false: "False", null: "Null"}
+lxReadIdentifier_keywords = {if: "If", else: "Else", end: "End", function: "Function", return: "Return", repeat: "Repeat", while: "While", for: "For", in: "In", import: "Import", test: "Test", and: "And", or: "Or", not: "Not", break: "Break", continue: "Continue", div: "Div", try: "Try", catch: "Catch", raise: "Raise", true: "True", false: "False", null: "Null"}
 lxReadIdentifier_kw = lxReadIdentifier_keywords.get(lxReadIdentifier_s)
 if lxReadIdentifier_kw != null
     return lxMake(lxReadIdentifier_kw, lxReadIdentifier_s)
@@ -801,6 +801,12 @@ end
 function sTest(sTest_span, sTest_name, sTest_body)
     return {kind: "Test", span: sTest_span, name: sTest_name, body: sTest_body}
 end
+function sTry(sTry_span, sTry_body, sTry_name, sTry_handler)
+    return {kind: "Try", span: sTry_span, body: sTry_body, name: sTry_name, handler: sTry_handler}
+end
+function sRaise(sRaise_span, sRaise_expr)
+    return {kind: "Raise", span: sRaise_span, expr: sRaise_expr}
+end
 function paToAssignable(paToAssignable_expr, paToAssignable_span)
     if paToAssignable_expr.kind == "Variable"
         return aVariable(paToAssignable_expr.name)
@@ -925,6 +931,19 @@ function paParseFor()
     paEndOfStatement()
     return sForIn(paParseFor_span, paParseFor_name, paParseFor_iterable, paParseFor_body)
 end
+function paParseTry()
+    paParseTry_span = paSpan()
+    paAdvance()
+    paEndOfStatement()
+    paParseTry_body = paParseBlockUntil(["Catch", "End"])
+    paExpect("Catch", "to close 'try'")
+    paParseTry_catchName = paExpectIdentifier("after 'catch'")
+    paEndOfStatement()
+    paParseTry_catchBody = paParseBlockUntil(["End"])
+    paExpect("End", "to close 'try'")
+    paEndOfStatement()
+    return sTry(paParseTry_span, paParseTry_body, paParseTry_catchName, paParseTry_catchBody)
+end
 function paParseAssignOrExpr()
     paParseAssignOrExpr_span = paSpan()
     paParseAssignOrExpr_expr = paParseExpression()
@@ -965,6 +984,15 @@ function paParseStatement()
         paParseStatement_value = paParseExpression()
         paEndOfStatement()
         return sReturn(paParseStatement_span, paParseStatement_value)
+    end
+    if paParseStatement_t == "Raise"
+        paAdvance()
+        paParseStatement_raiseValue = paParseExpression()
+        paEndOfStatement()
+        return sRaise(paParseStatement_span, paParseStatement_raiseValue)
+    end
+    if paParseStatement_t == "Try"
+        return paParseTry()
     end
     if paParseStatement_t == "Repeat" and paRepeatIsCall()
         return paParseAssignOrExpr()

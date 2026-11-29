@@ -22,6 +22,7 @@ vmError = null
 vmOutput = []
 vmStack = []
 vmFrames = []
+vmHandlers = []
 vmCallHook = null
 vmMethodHook = null
 vmImportHook = null
@@ -45,7 +46,73 @@ end
 function vmLastError()
     return vmError
 end
+function vmMakeErrorValue(vmMakeErrorValue_message, vmMakeErrorValue_code, vmMakeErrorValue_line, vmMakeErrorValue_col)
+    return {__error: true, message: toString(vmMakeErrorValue_message), code: vmMakeErrorValue_code, span: {line: vmMakeErrorValue_line, col: vmMakeErrorValue_col}}
+end
+function vmIsErrorValue(vmIsErrorValue_value)
+    if not isObject(vmIsErrorValue_value)
+        return false
+    end
+    if vmIsErrorValue_value.get("__error", false) == true
+        return true
+    end
+    return isError(vmIsErrorValue_value)
+end
+function vmErrorValueMessage(vmErrorValueMessage_value)
+    if isObject(vmErrorValueMessage_value) and vmErrorValueMessage_value.get("__error", false) == true
+        return toString(vmErrorValueMessage_value.get("message", ""))
+    end
+    if isError(vmErrorValueMessage_value)
+        return toString(vmErrorValueMessage_value)
+    end
+    return toString(vmErrorValueMessage_value)
+end
+function vmErrorValueLine(vmErrorValueLine_value, vmErrorValueLine_fallback)
+    if isObject(vmErrorValueLine_value) and vmErrorValueLine_value.get("__error", false) == true
+        vmErrorValueLine_span = vmErrorValueLine_value.get("span", null)
+        if isObject(vmErrorValueLine_span)
+            return vmErrorValueLine_span.get("line", vmErrorValueLine_fallback)
+        end
+    end
+    return vmErrorValueLine_fallback
+end
+function vmErrorValueCol(vmErrorValueCol_value, vmErrorValueCol_fallback)
+    if isObject(vmErrorValueCol_value) and vmErrorValueCol_value.get("__error", false) == true
+        vmErrorValueCol_span = vmErrorValueCol_value.get("span", null)
+        if isObject(vmErrorValueCol_span)
+            return vmErrorValueCol_span.get("col", vmErrorValueCol_fallback)
+        end
+    end
+    return vmErrorValueCol_fallback
+end
+function vmUnwindToHandler(vmUnwindToHandler_errorValue)
+    if len(vmHandlers) == 0
+        return false
+    end
+    vmUnwindToHandler_handler = vmHandlers.pop()
+    while len(vmFrames) > vmUnwindToHandler_handler.frameCount
+        vmFrames.pop()
+    end
+    while len(vmHandlers) > 0 and vmHandlers[len(vmHandlers) - 1].frameCount > len(vmFrames)
+        vmHandlers.pop()
+    end
+    while len(vmStack) > vmUnwindToHandler_handler.stackLen
+        vmStack.pop()
+    end
+    vmStack.add(vmUnwindToHandler_errorValue)
+    vmUnwindToHandler_frame = vmFrame()
+    if vmUnwindToHandler_frame != null
+        vmUnwindToHandler_frame.ip = vmUnwindToHandler_handler.catchIp
+    end
+    vmError = null
+    return true
+end
 function vmRaise(vmRaise_kind, vmRaise_message, vmRaise_op, vmRaise_line, vmRaise_col)
+    if len(vmHandlers) > 0 and len(vmFrames) > 0
+        vmRaise_err = vmMakeErrorValue(vmRaise_message, null, vmRaise_line, vmRaise_col)
+        vmUnwindToHandler(vmRaise_err)
+        return null
+    end
     vmError = vmErr(vmRaise_kind, vmRaise_message, vmRaise_op, vmRaise_line, vmRaise_col)
     return null
 end
@@ -57,6 +124,7 @@ function vmReset()
     vmOutput = []
     vmStack = []
     vmFrames = []
+    vmHandlers = []
     vmCallPushedFrame = false
 end
 function vmIntegral(vmIntegral_value)
@@ -85,14 +153,14 @@ function vmJumpOperandKey(vmJumpOperandKey_op)
     if vmJumpOperandKey_op == "IterNext"
         return "b"
     end
-    vmJumpOperandKey_names = ["Jump", "JumpIfFalse", "JumpIfFalsePeek", "JumpIfTruePeek", "JumpIfNullPeek", "RepeatNext"]
+    vmJumpOperandKey_names = ["Jump", "JumpIfFalse", "JumpIfFalsePeek", "JumpIfTruePeek", "JumpIfNullPeek", "RepeatNext", "PushHandler"]
     if vmIsOp(vmJumpOperandKey_op, vmJumpOperandKey_names)
         return "a"
     end
     return ""
 end
 function vmSupportedOps()
-    return ["LoadConst", "Pop", "GetVar", "SetVar", "DefineVar", "GetProp", "SetProp", "GetVarOrObject", "GetPropOrObject", "GetIndex", "SetIndex", "MakeArray", "MakeObject", "MakeClosure", "Call", "MethodCall", "Say", "Add", "Sub", "Mul", "Div", "Mod", "FloorDiv", "Pow", "BitAnd", "BitOr", "BitXor", "Shl", "Shr", "Eq", "NotEq", "Gt", "Lt", "GtEq", "LtEq", "Neg", "Not", "BitNot", "ToBool", "Jump", "JumpIfFalse", "JumpIfFalsePeek", "JumpIfTruePeek", "RepeatSetup", "RepeatNext", "IterSetup", "IterNext", "Return", "ReturnNull", "Import", "Dup", "Rotate", "GetPropKeep", "GetIndexKeep", "JumpIfNullPeek"]
+    return ["LoadConst", "Pop", "GetVar", "SetVar", "DefineVar", "GetProp", "SetProp", "GetVarOrObject", "GetPropOrObject", "GetIndex", "SetIndex", "MakeArray", "MakeObject", "MakeClosure", "Call", "MethodCall", "Say", "Add", "Sub", "Mul", "Div", "Mod", "FloorDiv", "Pow", "BitAnd", "BitOr", "BitXor", "Shl", "Shr", "Eq", "NotEq", "Gt", "Lt", "GtEq", "LtEq", "Neg", "Not", "BitNot", "ToBool", "Jump", "JumpIfFalse", "JumpIfFalsePeek", "JumpIfTruePeek", "RepeatSetup", "RepeatNext", "IterSetup", "IterNext", "Return", "ReturnNull", "Import", "Dup", "Rotate", "GetPropKeep", "GetIndexKeep", "JumpIfNullPeek", "Raise", "PushHandler", "PopHandler"]
 end
 function vmValidateOperand(vmValidateOperand_instr, vmValidateOperand_key, vmValidateOperand_op, vmValidateOperand_path)
     vmValidateOperand_value = vmValidateOperand_instr.get(vmValidateOperand_key, 0)
@@ -621,6 +689,10 @@ end
 if vmCallHook != null
     vmCallValue_result = vmCallHook(vmCallValue_callee, vmCallValue_name, vmCallValue_args)
     if vmIsError(vmCallValue_result)
+        if len(vmHandlers) > 0 and len(vmFrames) > 0
+            vmUnwindToHandler(vmMakeErrorValue(vmCallValue_result.get("error", "unknown error"), null, vmCallValue_result.get("line", vmCallValue_instr.get("line", 1)), vmCallValue_result.get("col", vmCallValue_instr.get("col", 1))))
+            return null
+        end
         vmError = vmCallValue_result
         return null
     end
@@ -636,6 +708,10 @@ function vmMethodCall(vmMethodCall_receiver, vmMethodCall_method, vmMethodCall_a
     if vmMethodHook != null
         vmMethodCall_result = vmMethodHook(vmMethodCall_receiver, vmMethodCall_method, vmMethodCall_args)
         if vmIsError(vmMethodCall_result)
+            if len(vmHandlers) > 0 and len(vmFrames) > 0
+                vmUnwindToHandler(vmMakeErrorValue(vmMethodCall_result.get("error", "unknown error"), null, vmMethodCall_result.get("line", vmMethodCall_instr.get("line", 1)), vmMethodCall_result.get("col", vmMethodCall_instr.get("col", 1))))
+                return null
+            end
             vmError = vmMethodCall_result
             return null
         end
@@ -647,6 +723,10 @@ function vmImport(vmImport_name, vmImport_instr)
     if vmImportHook != null
         vmImport_result = vmImportHook(vmImport_name)
         if vmIsError(vmImport_result)
+            if len(vmHandlers) > 0 and len(vmFrames) > 0
+                vmUnwindToHandler(vmMakeErrorValue(vmImport_result.get("error", "unknown error"), null, vmImport_result.get("line", vmImport_instr.get("line", 1)), vmImport_result.get("col", vmImport_instr.get("col", 1))))
+                return null
+            end
             vmError = vmImport_result
             return null
         end
@@ -1076,6 +1156,33 @@ if vmExec_op == "Import"
         return
     end
     vmScopeDefine(vmExec_frame.scope, vmExec_name, vmExec_value)
+    return
+end
+if vmExec_op == "PushHandler"
+    vmHandlers.add({catchIp: vmExec_a, stackLen: len(vmStack), frameCount: len(vmFrames)})
+    return
+end
+if vmExec_op == "PopHandler"
+    if len(vmHandlers) > 0
+        vmHandlers.pop()
+    end
+    return
+end
+if vmExec_op == "Raise"
+    vmExec_value = vmPop(vmExec_instr)
+    if vmError != null
+        return
+    end
+    vmExec_err = vmExec_value
+    if not vmIsErrorValue(vmExec_err)
+        vmExec_err = vmMakeErrorValue(toString(vmExec_value), null, vmExec_instr.get("line", 1), vmExec_instr.get("col", 1))
+    end
+    if not vmUnwindToHandler(vmExec_err)
+        vmExec_msg = vmErrorValueMessage(vmExec_err)
+        vmExec_line = vmErrorValueLine(vmExec_err, vmExec_instr.get("line", 1))
+        vmExec_col = vmErrorValueCol(vmExec_err, vmExec_instr.get("col", 1))
+        vmError = vmErr("runtime", vmExec_msg, vmExec_op, vmExec_line, vmExec_col)
+    end
     return
 end
 vmRaiseAt("runtime", "unsupported opcode '" + vmExec_op + "'", vmExec_instr)

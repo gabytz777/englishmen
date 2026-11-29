@@ -406,6 +406,7 @@ static bool is_jump_op(uint8_t tag)
     case OP_JUMP_IF_NULL_PEEK:
     case OP_REPEAT_NEXT:
     case OP_ITER_NEXT:
+    case OP_TRY_START:
         return true;
     default:
         return false;
@@ -626,7 +627,7 @@ static int read_chunk(Reader *r, unsigned depth, EmChunk *out, char **err)
             reader_u32(r, &ins.col, err) != 0) {
             goto fail;
         }
-        if (ins.tag > OP_JUMP_IF_NULL_PEEK) {
+        if (ins.tag > OP_RAISE) {
             set_error(err, "Corrupt bytecode: unknown instruction %u", (unsigned)ins.tag);
             goto fail;
         }
@@ -795,7 +796,8 @@ const char *em_op_name(uint8_t tag)
         "RETURN_NULL",    "IMPORT",         "FLOOR_DIV",      "POW",
         "BIT_AND",        "BIT_OR",         "BIT_XOR",        "SHL",
         "SHR",            "BIT_NOT",        "DUP",            "ROTATE",
-        "GET_PROP_KEEP",  "GET_INDEX_KEEP", "JUMP_NULL_PK"
+        "GET_PROP_KEEP",  "GET_INDEX_KEEP", "JUMP_NULL_PK",   "TRY_START",
+        "TRY_END",        "RAISE"
     };
 
     if ((size_t)tag >= sizeof(names) / sizeof(names[0])) {

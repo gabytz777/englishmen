@@ -19,7 +19,68 @@ $-!
 !-$
 $- One VM at a time; every helper reaches the mutable state through rtVm. -$
 rtVm = null
+function rtMakeErrorValue(rtMakeErrorValue_message, rtMakeErrorValue_code, rtMakeErrorValue_line, rtMakeErrorValue_col)
+    return {__error: true, message: toString(rtMakeErrorValue_message), code: rtMakeErrorValue_code, span: {line: rtMakeErrorValue_line, col: rtMakeErrorValue_col}}
+end
+function rtIsErrorValue(rtIsErrorValue_value)
+    if isObject(rtIsErrorValue_value) and rtIsErrorValue_value.get("__error", false) == true
+        return true
+    end
+    return isError(rtIsErrorValue_value)
+end
+function rtErrorValueMessage(rtErrorValueMessage_value)
+    if isObject(rtErrorValueMessage_value) and rtErrorValueMessage_value.get("__error", false) == true
+        return toString(rtErrorValueMessage_value.get("message", ""))
+    end
+    if isError(rtErrorValueMessage_value)
+        return toString(rtErrorValueMessage_value)
+    end
+    return toString(rtErrorValueMessage_value)
+end
+function rtErrorValueLine(rtErrorValueLine_value, rtErrorValueLine_fallback)
+    if isObject(rtErrorValueLine_value) and rtErrorValueLine_value.get("__error", false) == true
+        rtErrorValueLine_span = rtErrorValueLine_value.get("span", null)
+        if isObject(rtErrorValueLine_span)
+            return rtErrorValueLine_span.get("line", rtErrorValueLine_fallback)
+        end
+    end
+    return rtErrorValueLine_fallback
+end
+function rtErrorValueCol(rtErrorValueCol_value, rtErrorValueCol_fallback)
+    if isObject(rtErrorValueCol_value) and rtErrorValueCol_value.get("__error", false) == true
+        rtErrorValueCol_span = rtErrorValueCol_value.get("span", null)
+        if isObject(rtErrorValueCol_span)
+            return rtErrorValueCol_span.get("col", rtErrorValueCol_fallback)
+        end
+    end
+    return rtErrorValueCol_fallback
+end
+function rtUnwindToHandler(rtUnwindToHandler_errorValue)
+    if rtVm == null or len(rtVm.handlers) == 0
+        return false
+    end
+    rtUnwindToHandler_handler = rtVm.handlers.pop()
+    while len(rtVm.frames) > rtUnwindToHandler_handler.frameCount
+        rtVm.frames.pop()
+    end
+    while len(rtVm.handlers) > 0 and rtVm.handlers[len(rtVm.handlers) - 1].frameCount > len(rtVm.frames)
+        rtVm.handlers.pop()
+    end
+    while len(rtVm.stack) > rtUnwindToHandler_handler.stackLen
+        rtVm.stack.pop()
+    end
+    rtVm.stack.add(rtUnwindToHandler_errorValue)
+    if len(rtVm.frames) > 0
+        rtVm.frames[len(rtVm.frames) - 1].rtIp = rtUnwindToHandler_handler.catchIp
+    end
+    return true
+end
 function rtError(message)
+    if rtVm != null and len(rtVm.handlers) > 0
+        rtUnwindToHandler(rtMakeErrorValue(message, null, rtVm.currentLine, rtVm.currentCol))
+        rtVm.thrown = true
+        return
+    end
     assert(false, "ENM VM: " + message)
 end
 function rtArg(args, index, fallback)
@@ -34,6 +95,12 @@ function rtTypeName(value)
         if kind == "closure" or kind == "native"
             return "function"
         end
+        if rtObjectGet(value, "__error", false) == true
+            return "error"
+        end
+    end
+    if isError(value)
+        return "error"
     end
     return type(value)
 end
@@ -374,7 +441,7 @@ function rtNative(name)
 end
 function rtGlobalEnv()
     env = rtEnvNew(null)
-    names = ["say", "print", "len", "type", "toString", "toNumber", "toBool", "isNumber", "isString", "isArray", "isObject", "isBool", "isNull", "isFunction", "isNaN", "parseInt", "parseFloat", "range", "sum", "average", "min", "max", "abs", "clamp", "sorted", "reversed", "zip", "take", "drop", "keys", "values", "entries", "fromEntries", "first", "last", "indexOf", "contains", "slice", "pow", "sqrt", "floor", "ceil", "round", "sign", "trim", "upper", "lower", "split", "join", "replace", "startsWith", "endsWith", "repeat", "padStart", "padEnd", "charCode", "fromCharCode", "random", "randomInt", "seed", "format", "assert", "jsonEncode", "jsonDecode", "args", "readFile"]
+    names = ["say", "print", "len", "type", "toString", "toNumber", "toBool", "isNumber", "isString", "isArray", "isObject", "isBool", "isNull", "isFunction", "isError", "error", "isNaN", "parseInt", "parseFloat", "range", "sum", "average", "min", "max", "abs", "clamp", "sorted", "reversed", "zip", "take", "drop", "keys", "values", "entries", "fromEntries", "first", "last", "indexOf", "contains", "slice", "pow", "sqrt", "floor", "ceil", "round", "sign", "trim", "upper", "lower", "split", "join", "replace", "startsWith", "endsWith", "repeat", "padStart", "padEnd", "charCode", "fromCharCode", "random", "randomInt", "seed", "format", "assert", "jsonEncode", "jsonDecode", "args", "readFile"]
     for name in names
         rtEnvDefine(env, name, rtNative(name))
     end
@@ -457,6 +524,9 @@ function rtName(chunk, index)
     return rtExpectString(value, "as a name")
 end
 function rtStackPush(value)
+    if rtVm.thrown
+        return null
+    end
     rtVm.stack.add(value)
     return null
 end
@@ -1490,6 +1560,21 @@ function rtNativeCall(name, args)
     if name == "isFunction"
         return isFunction(rtArg(args, 0, null)) or rtIsCallable(rtArg(args, 0, null))
     end
+    if name == "isError"
+        return rtIsErrorValue(rtArg(args, 0, null))
+    end
+    if name == "error"
+        if len(args) == 1
+            return error(rtArg(args, 0, null))
+        end
+        if len(args) == 2
+            return error(rtArg(args, 0, null), rtArg(args, 1, null))
+        end
+        if len(args) == 3
+            return error(rtArg(args, 0, null), rtArg(args, 1, null), rtArg(args, 2, 0))
+        end
+        return error(rtArg(args, 0, null), rtArg(args, 1, null), rtArg(args, 2, 0), rtArg(args, 3, 0))
+    end
     if name == "isNaN"
         return isNaN(rtArg(args, 0, null))
     end
@@ -1806,6 +1891,9 @@ function rtSetIndex(base, index, value)
     return null
 end
 function rtStep(op, chunk, frame)
+    if rtVm.thrown
+        return null
+    end
     name = rtObjectGet(op, "op", "")
     a = rtObjectGet(op, "a", 0)
     b = rtObjectGet(op, "b", 0)
@@ -2062,6 +2150,32 @@ if name == "Import"
     rtEnvDefine(rtVm.globals, rtImportNameValue, rtImportModuleValue)
     return null
 end
+if name == "PushHandler"
+    rtVm.handlers.add({catchIp: a, stackLen: len(rtVm.stack), frameCount: len(rtVm.frames)})
+    return null
+end
+if name == "PopHandler"
+    if len(rtVm.handlers) > 0
+        rtVm.handlers.pop()
+    end
+    return null
+end
+if name == "Raise"
+    rtRaiseValue = rtStackPop()
+    if rtVm.thrown
+        return null
+    end
+    rtRaiseErr = rtRaiseValue
+    if not rtIsErrorValue(rtRaiseErr)
+        rtRaiseErr = rtMakeErrorValue(rtDisplay(rtRaiseValue), null, rtObjectGet(op, "line", rtVm.currentLine), rtObjectGet(op, "col", rtVm.currentCol))
+    end
+    if not rtUnwindToHandler(rtRaiseErr)
+        rtError(rtErrorValueMessage(rtRaiseErr))
+        return null
+    end
+    rtVm.thrown = false
+    return null
+end
 rtError("unknown instruction '" + name + "'")
 end
 function rtExecute()
@@ -2076,13 +2190,19 @@ function rtExecute()
     else
         op = code[frame.rtIp]
         frame.rtIp = frame.rtIp + 1
+        rtVm.currentLine = rtObjectGet(op, "line", 1)
+        rtVm.currentCol = rtObjectGet(op, "col", 1)
+        rtVm.thrown = false
         rtStep(op, frame.rtUnit.rtChunk, frame)
+        if rtVm.thrown
+            rtVm.thrown = false
+        end
     end
 end
 return null
 end
 function vmRunWithImports(ir, imports)
-    rtVm = {stack: [], frames: [], output: [], globals: rtGlobalEnv(), imports: rtImportNormalizeTable(imports)}
+    rtVm = {stack: [], frames: [], output: [], globals: rtGlobalEnv(), imports: rtImportNormalizeTable(imports), handlers: [], currentLine: 1, currentCol: 1, thrown: false}
     unit = {rtKind: "program", rtChunk: ir}
     rtVm.frames.add(rtFrameNew(unit, 0, rtVm.globals, 0))
     rtExecute()

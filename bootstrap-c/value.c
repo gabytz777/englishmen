@@ -40,6 +40,12 @@ struct EmValue {
             char *name;
             EmNativeFn fn;
         } native;
+        struct {
+            char *message;
+            EmValue *code;
+            uint32_t line;
+            uint32_t col;
+        } error;
     } as;
 };
 
@@ -152,6 +158,21 @@ EmValue *emv_native(const char *name, EmNativeFn fn)
     return v;
 }
 
+EmValue *emv_error(const char *message, EmValue *code, uint32_t line, uint32_t col)
+{
+    EmValue *v = value_new(EMV_ERROR);
+    v->as.error.message = xstrdup(message ? message : "");
+    if (code) {
+        emv_retain(code);
+        v->as.error.code = code;
+    } else {
+        v->as.error.code = emv_null();
+    }
+    v->as.error.line = line;
+    v->as.error.col = col;
+    return v;
+}
+
 void emv_retain(EmValue *v)
 {
     if (v) {
@@ -189,6 +210,10 @@ void emv_release(EmValue *v)
     case EMV_NATIVE:
         free(v->as.native.name);
         break;
+    case EMV_ERROR:
+        free(v->as.error.message);
+        emv_release(v->as.error.code);
+        break;
     case EMV_NUMBER:
     case EMV_BOOL:
     case EMV_NULL:
@@ -218,6 +243,7 @@ EMV_TYPE_PREDICATE(emv_is_array, EMV_ARRAY)
 EMV_TYPE_PREDICATE(emv_is_object, EMV_OBJECT)
 EMV_TYPE_PREDICATE(emv_is_closure, EMV_CLOSURE)
 EMV_TYPE_PREDICATE(emv_is_native, EMV_NATIVE)
+EMV_TYPE_PREDICATE(emv_is_error, EMV_ERROR)
 
 #undef EMV_TYPE_PREDICATE
 
@@ -499,6 +525,31 @@ const char *emv_native_name(const EmValue *v)
 }
 
 /* ------------------------------------------------------------------ */
+/* Error access                                                       */
+/* ------------------------------------------------------------------ */
+
+const char *emv_error_message(const EmValue *v)
+{
+    static const char empty[] = "";
+    return v && v->type == EMV_ERROR && v->as.error.message ? v->as.error.message : empty;
+}
+
+EmValue *emv_error_code(const EmValue *v)
+{
+    return v && v->type == EMV_ERROR ? v->as.error.code : NULL;
+}
+
+uint32_t emv_error_line(const EmValue *v)
+{
+    return v && v->type == EMV_ERROR ? v->as.error.line : 0;
+}
+
+uint32_t emv_error_col(const EmValue *v)
+{
+    return v && v->type == EMV_ERROR ? v->as.error.col : 0;
+}
+
+/* ------------------------------------------------------------------ */
 /* Semantics                                                          */
 /* ------------------------------------------------------------------ */
 
@@ -521,6 +572,7 @@ bool emv_truthy(const EmValue *v)
     case EMV_OBJECT:
     case EMV_CLOSURE:
     case EMV_NATIVE:
+    case EMV_ERROR:
         return true;
     }
     return false;
@@ -544,6 +596,7 @@ bool emv_equal(const EmValue *a, const EmValue *b)
     case EMV_ARRAY:
     case EMV_OBJECT:
     case EMV_CLOSURE:
+    case EMV_ERROR:
         return a == b; /* identity, like Rust Rc::ptr_eq */
     case EMV_NATIVE:
         return false;
@@ -797,6 +850,11 @@ static void format_value(StrBuf *sb, const EmValue *v, bool quote_strings,
     case EMV_NATIVE:
         sb_append(sb, "<native function ");
         sb_append(sb, v->as.native.name);
+        sb_putc(sb, '>');
+        break;
+    case EMV_ERROR:
+        sb_append(sb, "<error: ");
+        sb_append(sb, v->as.error.message ? v->as.error.message : "");
         sb_putc(sb, '>');
         break;
     }

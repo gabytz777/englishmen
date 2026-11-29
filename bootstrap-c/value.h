@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 typedef enum {
     EMV_NUMBER = 0,
@@ -12,7 +13,8 @@ typedef enum {
     EMV_ARRAY,
     EMV_OBJECT,
     EMV_CLOSURE,
-    EMV_NATIVE
+    EMV_NATIVE,
+    EMV_ERROR
 } EmValueType;
 
 typedef struct EmValue EmValue;
@@ -41,6 +43,7 @@ EmValue *emv_array(void);
 EmValue *emv_object(void);
 EmValue *emv_closure(EmFunctionProto *proto, EmEnv *env);
 EmValue *emv_native(const char *name, EmNativeFn fn);
+EmValue *emv_error(const char *message, EmValue *code, uint32_t line, uint32_t col);
 
 /* Reference counting. */
 void emv_retain(EmValue *v);
@@ -56,6 +59,7 @@ bool emv_is_array(const EmValue *v);
 bool emv_is_object(const EmValue *v);
 bool emv_is_closure(const EmValue *v);
 bool emv_is_native(const EmValue *v);
+bool emv_is_error(const EmValue *v);
 double emv_as_number(const EmValue *v);
 bool emv_as_bool(const EmValue *v);
 const char *emv_as_cstr(const EmValue *v);
@@ -83,6 +87,12 @@ EmFunctionProto *emv_closure_proto(const EmValue *v);
 EmEnv *emv_closure_env(const EmValue *v);
 EmNativeFn emv_native_fn(const EmValue *v);
 const char *emv_native_name(const EmValue *v);
+
+/* Error access. Code is a borrowed pointer (or NULL). */
+const char *emv_error_message(const EmValue *v);
+EmValue *emv_error_code(const EmValue *v);
+uint32_t emv_error_line(const EmValue *v);
+uint32_t emv_error_col(const EmValue *v);
 
 /* Semantics. */
 bool emv_truthy(const EmValue *v);

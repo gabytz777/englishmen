@@ -27,6 +27,11 @@ struct EmEnv {
 };
 
 typedef struct {
+    size_t catch_ip;
+    size_t stack_len;
+} VmHandler;
+
+typedef struct {
     EmVm *vm;
     const EmChunk *chunk;
     EmEnv *env;
@@ -36,6 +41,9 @@ typedef struct {
     size_t ip;
     int depth;
     EmValue *result;
+    VmHandler *handlers;
+    size_t nhandlers;
+    size_t handlers_cap;
 } Exec;
 
 /* ------------------------------------------------------------------ errors */
@@ -104,6 +112,9 @@ static const char *value_type_name(const EmValue *value)
     }
     if (emv_is_closure(value) || emv_is_native(value)) {
         return "function";
+    }
+    if (emv_is_error(value)) {
+        return "error";
     }
     return "boolean";
 }
@@ -1069,6 +1080,43 @@ static int exec_chunk(EmVm *vm, const EmChunk *chunk, EmEnv *env, int depth,
                 items = NULL;
                 if (call_rc != 0) {
                     emv_release(result);
+                    EmValue *ex = em_vm_take_exception(vm);
+                    if (ex) {
+                        if (exec.nhandlers > 0) {
+                            VmHandler h = exec.handlers[exec.nhandlers - 1];
+                            exec.nhandlers--;
+                            release_values(exec.stack + h.stack_len, exec.count - h.stack_len);
+                            exec.count = h.stack_len;
+                            if (stack_push(&exec, ex, err) != 0) {
+                                emv_release(ex);
+                                goto done;
+                            }
+                            emv_release(ex);
+                            exec.ip = h.catch_ip;
+                            break;
+                        }
+                        em_vm_set_exception(vm, ex);
+                        emv_release(ex);
+                        goto done;
+                    }
+                    if (err && *err && exec.nhandlers > 0) {
+                        EmValue *errv = emv_error(*err, NULL, ins->line, ins->col);
+                        free(*err);
+                        *err = NULL;
+                        {
+                            VmHandler h = exec.handlers[exec.nhandlers - 1];
+                            exec.nhandlers--;
+                            release_values(exec.stack + h.stack_len, exec.count - h.stack_len);
+                            exec.count = h.stack_len;
+                            if (stack_push(&exec, errv, err) != 0) {
+                                emv_release(errv);
+                                goto done;
+                            }
+                            emv_release(errv);
+                            exec.ip = h.catch_ip;
+                        }
+                        break;
+                    }
                     goto done;
                 }
                 if (stack_push(&exec, result, err) != 0) {
@@ -1099,6 +1147,43 @@ static int exec_chunk(EmVm *vm, const EmChunk *chunk, EmEnv *env, int depth,
                 items = NULL;
                 if (call_rc != 0) {
                     emv_release(result);
+                    EmValue *ex = em_vm_take_exception(vm);
+                    if (ex) {
+                        if (exec.nhandlers > 0) {
+                            VmHandler h = exec.handlers[exec.nhandlers - 1];
+                            exec.nhandlers--;
+                            release_values(exec.stack + h.stack_len, exec.count - h.stack_len);
+                            exec.count = h.stack_len;
+                            if (stack_push(&exec, ex, err) != 0) {
+                                emv_release(ex);
+                                goto done;
+                            }
+                            emv_release(ex);
+                            exec.ip = h.catch_ip;
+                            break;
+                        }
+                        em_vm_set_exception(vm, ex);
+                        emv_release(ex);
+                        goto done;
+                    }
+                    if (err && *err && exec.nhandlers > 0) {
+                        EmValue *errv = emv_error(*err, NULL, ins->line, ins->col);
+                        free(*err);
+                        *err = NULL;
+                        {
+                            VmHandler h = exec.handlers[exec.nhandlers - 1];
+                            exec.nhandlers--;
+                            release_values(exec.stack + h.stack_len, exec.count - h.stack_len);
+                            exec.count = h.stack_len;
+                            if (stack_push(&exec, errv, err) != 0) {
+                                emv_release(errv);
+                                goto done;
+                            }
+                            emv_release(errv);
+                            exec.ip = h.catch_ip;
+                        }
+                        break;
+                    }
                     goto done;
                 }
                 if (!result) {
@@ -1451,6 +1536,66 @@ static int exec_chunk(EmVm *vm, const EmChunk *chunk, EmEnv *env, int depth,
             em_call_env_define(env, name, value);
             break;
 
+        case OP_TRY_START:
+            if (exec.nhandlers == exec.handlers_cap) {
+                size_t cap = exec.handlers_cap == 0 ? 8 : exec.handlers_cap * 2;
+                VmHandler *next = realloc(exec.handlers, cap * sizeof *next);
+                if (!next) {
+                    set_error(err, format_message("Out of memory while pushing handler"));
+                    goto done;
+                }
+                exec.handlers = next;
+                exec.handlers_cap = cap;
+            }
+            exec.handlers[exec.nhandlers].catch_ip = ins->a;
+            exec.handlers[exec.nhandlers].stack_len = exec.count;
+            exec.nhandlers++;
+            break;
+
+        case OP_TRY_END:
+            if (exec.nhandlers > 0) {
+                exec.nhandlers--;
+            }
+            break;
+
+        case OP_RAISE: {
+            EmValue *raised = stack_pop(&exec, err);
+            if (!raised) {
+                goto done;
+            }
+            EmValue *errv = NULL;
+            if (emv_is_error(raised)) {
+                if (emv_error_line(raised) == 0 && emv_error_col(raised) == 0) {
+                    errv = emv_error(emv_error_message(raised), emv_error_code(raised),
+                                     ins->line, ins->col);
+                    emv_release(raised);
+                } else {
+                    errv = raised;
+                }
+            } else {
+                char *msg = emv_display(raised);
+                errv = emv_error(msg ? msg : "", NULL, ins->line, ins->col);
+                free(msg);
+                emv_release(raised);
+            }
+            if (exec.nhandlers > 0) {
+                VmHandler h = exec.handlers[exec.nhandlers - 1];
+                exec.nhandlers--;
+                release_values(exec.stack + h.stack_len, exec.count - h.stack_len);
+                exec.count = h.stack_len;
+                if (stack_push(&exec, errv, err) != 0) {
+                    emv_release(errv);
+                    goto done;
+                }
+                emv_release(errv);
+                exec.ip = h.catch_ip;
+                break;
+            }
+            em_vm_set_exception(vm, errv);
+            emv_release(errv);
+            goto done;
+        }
+
         default:
             set_error(err, format_message("Corrupt bytecode: unknown instruction %u",
                                           (unsigned)ins->tag));
@@ -1465,6 +1610,7 @@ static int exec_chunk(EmVm *vm, const EmChunk *chunk, EmEnv *env, int depth,
     rc = exec.result ? 0 : -1;
 
 done:
+    free(exec.handlers);
     release_values(exec.stack, exec.count);
     if (rc != 0) {
         emv_release(exec.result);
