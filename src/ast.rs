@@ -9,10 +9,19 @@ pub enum Expr {
     Variable(String),
     PropertyAccess(Box<Expr>, String),
     Index(Box<Expr>, Box<Expr>),
+    /// `base?.name`. Evaluation short-circuits to `null` when `base` is null.
+    OptionalPropertyAccess(Box<Expr>, String),
+    /// `base?[index]`. Neither `index` nor the access runs when `base` is null.
+    OptionalIndex(Box<Expr>, Box<Expr>),
     Array(Vec<Expr>),
     Object(Vec<(String, Expr)>),
     Call(Box<Expr>, Vec<Expr>),
     MethodCall(Box<Expr>, String, Vec<Expr>),
+    /// `callee?.(args)`. Arguments are not evaluated when `callee` is null.
+    OptionalCall(Box<Expr>, Vec<Expr>),
+    /// `receiver?.name(args)`. Arguments are not evaluated when the receiver
+    /// is null.
+    OptionalMethodCall(Box<Expr>, String, Vec<Expr>),
     Binary(Box<Expr>, BinOp, Box<Expr>, Span),
     Unary(UnOp, Box<Expr>, Span),
     /// A lazy `condition ? whenTrue : whenFalse` expression.

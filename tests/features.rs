@@ -468,6 +468,82 @@ fn formatter_keeps_keyword_named_calls_hugged() {
 }
 
 #[test]
+fn optional_chaining_works_across_cli_backends() {
+    const SOURCE: &str = r#"hits = 0
+function bump()
+  hits = hits + 1
+  return 0
+end
+
+obj = {a: 7, list: [4, 5]}
+nums = [4, 5]
+function twice(n)
+  return n * 2
+end
+function inc(n)
+  return n + 1
+end
+obj.m = inc
+f = twice
+missing = null
+text = "ha"
+
+say(obj?.a)
+say(nums?[0])
+say(f?.(3))
+say(obj?.m(4))
+say(text?.repeat(2))
+say(missing?.a)
+say(missing?[bump()])
+say(missing?.(bump()))
+say(missing?.m(bump()))
+say(hits)
+flag = true
+pick = flag ? [1] : [2]
+say(pick[0])
+"#;
+
+    let out = agree("optional_chaining", SOURCE);
+    assert_eq!(
+        out.lines().collect::<Vec<_>>(),
+        vec!["7", "4", "6", "5", "haha", "null", "null", "null", "null", "0", "1"],
+        "{out}"
+    );
+
+    // The AST JSON contract uses one stable kind per optional operation.
+    let dir = scratch("optional_chaining_ast");
+    let file = dir.join("program.enm");
+    fs::write(&file, SOURCE).unwrap();
+    let path = file.to_str().unwrap();
+    let ast = run(&["build", path, "--emit", "ast-json"], Some(&dir));
+    assert!(ast.status.success(), "{}", status_text(&ast));
+    let json = output_text(&ast);
+    for kind in [
+        "OptionalPropertyAccess",
+        "OptionalIndex",
+        "OptionalCall",
+        "OptionalMethodCall",
+    ] {
+        assert!(
+            json.contains(&format!("\"kind\":\"{kind}\"")),
+            "AST JSON is missing {kind}: {json}"
+        );
+    }
+
+    // The same source must build an image the fixed-bytecode runner can load.
+    let image = dir.join("program.emb");
+    let image_path = image.to_str().unwrap();
+    let built = run(&["build", path, "-o", image_path], Some(&dir));
+    assert!(built.status.success(), "{}", status_text(&built));
+    assert!(image.exists(), "build did not write {image_path}");
+    let fixed = run(&["run-fixed", image_path], Some(&dir));
+    assert!(fixed.status.success(), "{}", status_text(&fixed));
+    assert_eq!(output_text(&fixed), out, "run-fixed disagrees with source runs");
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn bundled_feature_examples_agree_across_backends() {
     let expected = [
         (

@@ -395,6 +395,20 @@ impl Compiler {
         })
     }
 
+    /// Evaluate the receiver of an optional operation, leaving it on the
+    /// stack. The returned jump skips the whole operation when it is `null`,
+    /// so the `null` receiver itself becomes the expression's value.
+    fn optional_guard(&mut self, receiver: &Expr) -> Result<usize, EmError> {
+        self.expr(receiver)?;
+        Ok(self.emit(Op::JumpIfNullPeek(0)))
+    }
+
+    /// Point a pending optional-chain guard just past its operation.
+    fn patch_to_here(&mut self, jump: usize) {
+        let end = self.chunk.here();
+        self.chunk.patch_jump(jump, end);
+    }
+
     fn expr(&mut self, expr: &Expr) -> Result<(), EmError> {
         match expr {
             Expr::Number(n) => self.constant(Const::Number(*n)),
@@ -414,6 +428,27 @@ impl Compiler {
                 self.expr(base)?;
                 self.expr(index)?;
                 self.emit(Op::GetIndex);
+            }
+            Expr::OptionalPropertyAccess(base, name) => {
+                let jump = self.optional_guard(base)?;
+                let idx = self.chunk.add_name(name);
+                // `GetPropKeep` leaves the receiver below the value; rotate
+                // and drop it so only the result remains on the stack.
+                self.emit(Op::GetPropKeep(idx));
+                self.emit(Op::Rotate(1));
+                self.emit(Op::Pop);
+                self.patch_to_here(jump);
+            }
+            Expr::OptionalIndex(base, index) => {
+                let jump = self.optional_guard(base)?;
+                self.expr(index)?;
+                // Nothing between the guard and here runs when the receiver
+                // is null, so the index expression is skipped as well.
+                self.emit(Op::GetIndexKeep);
+                self.emit(Op::Rotate(2));
+                self.emit(Op::Pop);
+                self.emit(Op::Pop);
+                self.patch_to_here(jump);
             }
             Expr::Array(items) => {
                 for item in items {
@@ -451,6 +486,24 @@ impl Compiler {
                 }
                 let idx = self.chunk.add_name(method);
                 self.emit(Op::MethodCall(idx, args.len() as u32));
+            }
+            Expr::OptionalCall(callee, args) => {
+                let jump = self.optional_guard(callee)?;
+                for arg in args {
+                    self.expr(arg)?;
+                }
+                let name_idx = self.chunk.add_name(&describe_callee(callee));
+                self.emit(Op::Call(args.len() as u32, name_idx));
+                self.patch_to_here(jump);
+            }
+            Expr::OptionalMethodCall(base, method, args) => {
+                let jump = self.optional_guard(base)?;
+                for arg in args {
+                    self.expr(arg)?;
+                }
+                let idx = self.chunk.add_name(method);
+                self.emit(Op::MethodCall(idx, args.len() as u32));
+                self.patch_to_here(jump);
             }
             Expr::Binary(left, op, right, span) => self.binary(left, *op, right, *span)?,
             Expr::Unary(op, operand, span) => self.unary(*op, operand, *span)?,
@@ -746,7 +799,8 @@ fn const_truthy(value: &Const) -> bool {
 fn describe_callee(expr: &Expr) -> String {
     match expr {
         Expr::Variable(name) => name.clone(),
-        Expr::PropertyAccess(_, name) => name.clone(),
+        Expr::PropertyAccess(_, name) | Expr::OptionalPropertyAccess(_, name) => name.clone(),
+        Expr::MethodCall(_, name, _) | Expr::OptionalMethodCall(_, name, _) => name.clone(),
         _ => "value".to_string(),
     }
 }
@@ -808,6 +862,37 @@ mod tests {
                     "jump target {t} out of range"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn optional_chains_use_existing_null_guard_instructions() {
+        let chunk = compile_src("a = x?.y\nb = x?[i]\nc = f?.(1)\nd = x?.m(2)\n");
+        assert_eq!(
+            chunk
+                .code
+                .iter()
+                .filter(|op| matches!(op, Op::JumpIfNullPeek(_)))
+                .count(),
+            4
+        );
+        assert!(chunk.code.iter().any(|op| matches!(op, Op::GetPropKeep(_))));
+        assert!(chunk.code.contains(&Op::GetIndexKeep));
+        assert!(chunk.code.iter().any(|op| matches!(op, Op::Call(_, _))));
+        assert!(chunk
+            .code
+            .iter()
+            .any(|op| matches!(op, Op::MethodCall(_, _))));
+        for op in &chunk.code {
+            let target = match *op {
+                Op::Jump(t)
+                | Op::JumpIfFalse(t)
+                | Op::JumpIfFalsePeek(t)
+                | Op::JumpIfTruePeek(t)
+                | Op::JumpIfNullPeek(t) => t as usize,
+                _ => continue,
+            };
+            assert!(target <= chunk.code.len(), "jump target {target} out of range");
         }
     }
 

@@ -1204,6 +1204,92 @@ d = "value" ?? bump()
     }
 
     #[test]
+    fn optional_chains_agree_across_backends() {
+        let src = r#"
+obj = {a: 7, list: [4, 5]}
+p = obj?.a
+nums = [4, 5]
+q = nums?[0]
+r = obj?.list?[1]
+function twice(n)
+  return n * 2
+end
+f = twice
+s = f?.(3)
+t = obj?.list.length()
+function inc(n)
+  return n + 1
+end
+obj.m = inc
+u = obj?.m(4)
+missing = null
+v = missing?.a
+w = missing?[0]
+x = missing?.(1)
+y = missing?.m(2)
+"#;
+        assert_both(
+            src,
+            &[
+                ("p", "7"),
+                ("q", "4"),
+                ("r", "5"),
+                ("s", "6"),
+                ("t", "2"),
+                ("u", "5"),
+                ("v", "null"),
+                ("w", "null"),
+                ("x", "null"),
+                ("y", "null"),
+            ],
+        );
+    }
+
+    #[test]
+    fn optional_chains_skip_index_and_argument_evaluation_in_both_backends() {
+        let src = r#"
+hits = 0
+function bump()
+  hits = hits + 1
+  return 0
+end
+missing = null
+a = missing?[bump()]
+b = missing?.m(bump())
+c = missing?.(bump())
+"#;
+        assert_both(
+            src,
+            &[("hits", "0"), ("a", "null"), ("b", "null"), ("c", "null")],
+        );
+    }
+
+    #[test]
+    fn optional_chain_errors_match_the_interpreter() {
+        for src in [
+            "o = 5\nx = o?.a\n",
+            "o = 5\nx = o?[0]\n",
+            "f = 5\nx = f?.(1)\n",
+            "o = {}\nx = o?.m(1)\n",
+        ] {
+            assert_matches_interpreter(src);
+        }
+    }
+
+    #[test]
+    fn optional_chains_survive_bytecode_serialisation() {
+        let src = "obj = {a: 7}\nnums = [4, 5]\np = obj?.a\nq = nums?[0]\nmissing = null\nr = missing?.a\n";
+        let program = parse(tokenize(src).unwrap()).unwrap();
+        let bytes = serialize(&compile(&program).unwrap());
+        let restored = deserialize(&bytes).expect("optional-chain opcodes to round-trip");
+        let mut vm = Vm::new();
+        vm.run(restored).unwrap();
+        assert_eq!(vm.globals.get("p").unwrap().display(), "7");
+        assert_eq!(vm.globals.get("q").unwrap().display(), "4");
+        assert_eq!(vm.globals.get("r").unwrap().display(), "null");
+    }
+
+    #[test]
     fn new_instructions_survive_bytecode_serialisation() {
         let src = r#"
 x = 2 ** 8
