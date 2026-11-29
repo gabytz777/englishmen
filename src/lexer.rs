@@ -26,6 +26,7 @@ pub enum Token {
     For,
     In,
     Import,
+    Test,
     And,
     Or,
     Not,
@@ -595,6 +596,7 @@ impl Lexer {
             "for" => Token::For,
             "in" => Token::In,
             "import" => Token::Import,
+            "test" => Token::Test,
             "and" => Token::And,
             "or" => Token::Or,
             "not" => Token::Not,
@@ -870,7 +872,7 @@ mod tests {
     #[test]
     fn keywords() {
         assert_eq!(
-            toks("if else end function return repeat while for in import and or not break continue div true false null"),
+            toks("if else end function return repeat while for in import test and or not break continue div true false null"),
             vec![
                 Token::If,
                 Token::Else,
@@ -882,6 +884,7 @@ mod tests {
                 Token::For,
                 Token::In,
                 Token::Import,
+                Token::Test,
                 Token::And,
                 Token::Or,
                 Token::Not,

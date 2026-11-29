@@ -141,6 +141,9 @@ impl Compiler {
                 self.emit(Op::Import(idx));
                 Ok(())
             }
+            // Test blocks are extracted and compiled separately by `em test`.
+            // A normal program simply ignores them.
+            Stmt::Test(_, _, _) => Ok(()),
         }
     }
 

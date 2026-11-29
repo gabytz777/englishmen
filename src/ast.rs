@@ -94,6 +94,9 @@ pub enum Stmt {
     Break(Span),
     Continue(Span),
     Import(String, Span),
+    /// A named `test "name" ... end` block. Normal program execution skips
+    /// these; `em test` extracts them and runs each body as its own program.
+    Test(String, Vec<Stmt>, Span),
 }
 
 #[cfg(test)]

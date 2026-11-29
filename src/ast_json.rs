@@ -326,6 +326,15 @@ fn stmt_json(stmt: &Stmt) -> Result<String, String> {
             ("span", span_json(*span)?),
             ("name", string(name)?),
         ]),
+        Stmt::Test(name, body, span) => {
+            let body = body.iter().map(stmt_json).collect::<Result<Vec<_>, _>>()?;
+            object(vec![
+                ("kind", string("Test")?),
+                ("span", span_json(*span)?),
+                ("name", string(name)?),
+                ("body", array(body)),
+            ])
+        }
     }
 }
 
@@ -382,9 +391,13 @@ function f(a)
     return null
 end
 f(2)
+test "named check"
+    assert(true)
+end
 "#;
         let json = to_json_string(&program(source)).expect("AST should serialize");
         for kind in [
+            "Test",
             "Import",
             "FunctionDef",
             "If",
@@ -404,6 +417,17 @@ f(2)
             );
         }
         assert!(json::decode(&json).is_ok());
+    }
+
+    #[test]
+    fn test_statement_has_the_shared_json_shape() {
+        let text = to_json_string(&program("test \"named check\"\n    assert(true)\nend\n"))
+            .expect("AST should serialize");
+        assert_eq!(text, json::encode(&json::decode(&text).unwrap()).unwrap());
+        assert!(text.contains("\"kind\":\"Test\""));
+        assert!(text.contains("\"name\":\"named check\""));
+        assert!(text.contains("\"body\":["));
+        assert!(text.contains("\"span\":{"));
     }
 
     #[test]

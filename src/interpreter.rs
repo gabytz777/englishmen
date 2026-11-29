@@ -164,6 +164,8 @@ impl Interpreter {
                     Err(err)
                 }
             }
+            // `em test` runs test bodies; an ordinary program ignores them.
+            Stmt::Test(_, _, _) => Ok(Signal::Normal),
         }
     }
 

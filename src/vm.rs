@@ -60,6 +60,17 @@ impl Vm {
         }
     }
 
+    /// Build a VM with a specific global scope. The test runner uses this to
+    /// give each test a snapshot of the file's setup globals, so a failing test
+    /// cannot leak mutations into the next one.
+    pub fn with_globals(globals: Rc<Environment>) -> Self {
+        Vm {
+            globals,
+            stack: Vec::with_capacity(256),
+            frames: Vec::new(),
+        }
+    }
+
     /// Execute a compiled program in this VM's global scope.
     pub fn run(&mut self, chunk: Chunk) -> Result<(), EmError> {
         self.run_rc(Rc::new(chunk))
