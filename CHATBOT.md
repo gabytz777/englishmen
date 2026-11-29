@@ -4,11 +4,11 @@
 > Not for Codex, Claude Code, Cursor, or other coding agents.
 >
 > Chatbots only read what you paste or upload. Add this file to a Project's
-> knowledge or paste it into the chat. Target: **Englishmen 1.5.x**.
+> knowledge or paste it into the chat. Target: **Englishmen 3.0.0**.
 
 ## If you are the assistant
 
-- Answer from this file and target stable 1.5.x.
+- Answer from this file and target stable 3.0.0.
 - Do not translate requests into Python or JavaScript.
 - If something is not covered, say it is not supported rather than inventing it.
 - When you return code, put it in a `text` fence and give the run command.
@@ -32,7 +32,8 @@ Skip the question if the user has already made their choice.
 
 ## How Englishmen works
 
-Englishmen is implemented in Rust. A program goes through these stages:
+The normal `em` CLI, compiler, and VM are implemented in Rust. A program goes
+through these stages:
 
 1. **Lexer** — turns `.enm` source into tokens.
 2. **Parser** — builds an AST (abstract syntax tree).
@@ -51,6 +52,14 @@ prototypes, and source line/column information for runtime errors.
 program to it, producing a single self-contained executable. It is still
 bytecode plus a runtime, **not** native machine code. On Linux, `--appimage`
 packages that executable as an AppImage.
+
+Release 3.0.0 is the self-hosted release: the compiler pipeline also exists in
+`selfhost/*.enm`, and `bootstrap-c/emrun` is an independent C11 host that runs
+the version 2 `.emb` images that pipeline produces. `emrun` does not run `.enm`
+source or link the Rust VM. The Rust `em` binary remains the normal host for
+source files. Version 2 images produced by the pure Englishmen compiler use only
+the `host` module; native modules (`fs`, `json`, `os`, `emb`, `bytes`, `project`,
+`math`, `cowsay`, `string`) are not part of the image contract.
 
 There is no LLVM, no native code generation, and no optimization levels.
 Englishmen is dynamically typed, so values are checked at runtime. The
@@ -210,20 +219,17 @@ end
 
 ### Is there a while loop?
 
-No, and there is no `break` or `continue`. Use `repeat` for a fixed count, or
-recursion when you need a condition:
+Yes. `while`, `break`, and `continue` are supported in 3.0.0:
 
 ```text
-function countdown(n)
-    if n <= 0
-        return
-    end
+n = 3
+while n > 0
     say(n)
-    countdown(n - 1)
+    n -= 1
 end
-
-countdown(3)
 ```
+
+Use `repeat` when you need a fixed count.
 
 ### How do I define a function?
 
@@ -253,8 +259,9 @@ say("Hello, " + name + "!")
 say("Age: " + 18)
 ```
 
-If one side is a string, the other is converted to text. There is no string
-interpolation — no `${name}`, `f"..."`, or `%s`.
+If one side is a string, the other is converted to text. Double-quoted strings
+also support `{ ... }` interpolation, e.g. `"Hello, {name}!"`; there is no
+`${name}`, `f"..."`, or `%s` syntax.
 
 ### What string methods exist?
 
@@ -400,8 +407,9 @@ There is no `None`, `nil`, or `undefined`.
 
 ### How do I import modules, and what is in math/time?
 
-Only four modules exist: `math`, `time`, `qrc`, and `cowsay`. Import
-before use:
+Fifteen modules ship with `em` in 3.0.0, including `math`, `time`, `qrc`,
+`cowsay`, `string`, `json`, `fs`, `os`, `random`, `collections`, `gfx`, `text`,
+`bytes`, `emb`, and `project`. Import before use:
 
 ```text
 import math
@@ -451,14 +459,13 @@ with no arguments compiles the `main` file.
 
 ### What is missing from the language?
 
-- No `while`, `break`, or `continue`.
 - No classes, exceptions, or `switch`.
-- No `+=`, `-=`, `++`, `--`, or `**`.
-- No string interpolation, ternary, or `typeof`.
+- No `typeof`. String interpolation and ternary `? :` are supported.
 - No `map`/`filter`/`sort` on arrays, and no `length()` on objects.
-- No user input, general file I/O, random numbers, subprocesses, or networking.
-- No user-defined modules or package manager; only the five standard modules.
-- String-to-number conversion is not available in 1.5.x.
+- No subprocesses or networking; `fs` and `random` modules provide file I/O and
+  random numbers.
+- No user-defined modules or package manager; fifteen standard modules ship with `em`.
+- String-to-number conversion is not available in 3.0.0.
 
 If a user asks for one of these, say it is unsupported and offer the closest
 Englishmen-compatible approach.
@@ -472,12 +479,8 @@ Englishmen-compatible approach.
 | `x = 1;` | `x = 1` |
 | `// comment` | `$- comment -$` |
 | `if (x > 0) { ... }` | `if x > 0` … `end` |
-| `&&`, `\|\|`, `!` | `and`, `or`, `not` |
 | `elif` | `else if` |
 | `def f(x):` | `function f(x)` … `end` |
-| `x++`, `x += 1` | `x = x + 1` |
-| `x ** 2` | `math.pow(x, 2)` |
-| `f"Hello {name}"` | `"Hello " + name` |
 | `None`, `nil` | `null` |
 | `True`, `False` | `true`, `false` |
 | `len(x)` | `x.length()` for strings/arrays |

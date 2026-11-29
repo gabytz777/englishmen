@@ -1,6 +1,6 @@
 # Global builtins
 
-Global builtins are available in every scope without `import`. `em doc` prints the live catalogue; the groups below cover all 83 registered functions.
+Global builtins are available in every scope without `import`. `em doc` prints the live catalogue; the groups below cover all 84 registered functions.
 
 ## Types and conversions
 
