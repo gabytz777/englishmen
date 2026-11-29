@@ -1,195 +1,159 @@
-# Import bridge: pure `string` and `json` module objects
+# Pure module objects and the import bridge
 
-`selfhost/lib_modules.enm` is the A2 deliverable for round 3. It supplies
-ordinary Englishmen objects that can stand in for the native `string` and
-`json` modules when the self-hosted VM runs program IR through the A1 import
-bridge.
+`selfhost/lib_modules.enm` is the A2 deliverable for round 3 of the
+[full-selfhosting contract](ROUND3_CONTRACT.md). It supplies pure-Englishmen
+replacements for the native `string` and `json` modules as ordinary objects
+that the A1 import bridge can bind into a program's global environment.
 
-The file is self-contained: it has no local `.enm` imports, every global helper
-starts with `lm`, and every local variable or parameter is prefixed with the
-name of its function (for example `lmJsonParseString_out`) so concatenating it
-into `selfhost/full.enm` cannot shadow a caller's `text`, `i`, `key`, or other
-common names. The only import is `os`, used solely for the
-`EM_SELFTEST` guard. Native `string` and `json` are imported **only** inside
-that guard, where they act as reference oracles.
+The file is self-contained: there are no local `.enm` imports, every global
+helper is prefixed with `lm`, and every local variable is prefixed with its
+function name (for example `lmStringTrim_first`, `lmSelfTest_path`) so
+concatenating it into `selfhost/full.enm` cannot shadow a caller's `i`, `text`,
+`key`, or other common names. `os` is imported at the top only to read the
+`EM_SELFTEST` guard; native `string` and `json` are imported **only** inside
+the final guard and are used exclusively as oracles.
 
 ## Module-object shape
 
-```text
+```js
 lmStringModule() -> {
-    length, upper, lower, trim, split, join, contains, startsWith, endsWith,
-    replace, replaceAll, slice, substring, indexOf, lastIndexOf, charAt,
-    toNumber, capitalize, titleCase, reverse, repeat, pad, padLeft, padRight,
-    isDigit, isAlpha, isAlphanumeric, isWhitespace, isEmpty, isBlank, lines,
-    chars, swapCase, truncate
-}
+    upper: <function>, lower: <function>, trim: <function>,
+    split: <function>, contains: <function>, ... }
+
 lmJsonModule() -> {
-    encode, decode, pretty, isValid, get, set
-}
+    encode: <function>, decode: <function>, get: <function>,
+    set: <function>, pretty: <function>, isValid: <function> }
+
 lmAllModules() -> {string: lmStringModule(), json: lmJsonModule()}
 ```
 
-Every value in these objects is an Englishmen function value, not a native
-function. Callers use the same member syntax as with native modules:
+Each value is an Englishmen function whose first argument is the native
+module's first argument (`text` for `string.*`, `value` or `root` for
+`json.*`). There is no receiver and no hidden state. Objects are built with
+`{}.set("name", fn)`, so keys are stored in the same sorted `BTreeMap` order
+as native module fields.
 
-```text
+Call sites are identical to native module calls after the bridge binds the
+object:
+
+```js
 modules = lmAllModules()
-say(modules.string.upper("héllo"))
-say(modules.json.get(modules.json.decode("{\"a\":1}"), "a"))
+modules.string.upper("hello")       // "HELLO"
+modules.json.get(modules.json.decode("{\"a\":1}"), "a")  // 1
 ```
 
-`keys(lmStringModule())` has 34 entries; `keys(lmJsonModule())` has 6.
+Note that a module object with a `get` key shadows the object `get` *method*.
+Use `keys()` and `values()` for reflection on a module object, and call the
+exported function directly for JSON path lookups.
 
-### Fixed arity and `null`
+## Function coverage
 
-Native module functions are variadic; Englishmen functions have fixed arity.
-An omitted optional native argument is therefore passed as `null`:
+### `string` module object
 
-| Pure call | Native equivalent |
-| --- | --- |
-| `string.split(text, null)` | `string.split(text)` |
-| `string.slice(text, 1, null)` | `string.slice(text, 1)` |
-| `string.substring(text, 0, null)` | `string.substring(text, 0)` |
-| `string.join(items, null)` | `string.join(items)` |
-| `string.pad(text, 5, null, null)` | `string.pad(text, 5)` |
-| `string.padLeft(text, 5, null)` | `text.padLeft(5)` |
-| `string.truncate(text, 8, null)` | `text.truncate(8)` |
+All 23 keys of the native `string` module are present:
 
-## Function coverage and parity target
+`length`, `charAt`, `indexOf`, `lastIndexOf`, `substring`, `lines`, `upper`,
+`lower`, `trim`, `split`, `join`, `replace`, `reverse`, `repeat`, `pad`,
+`contains`, `startsWith`, `endsWith`, `isDigit`, `isAlpha`, `isAlphanumeric`,
+`isWhitespace`, `isEmpty`.
 
-Names that also exist in `src/modules/string.rs` follow the **native module**
-semantics. Names that only exist as string methods follow the corresponding
-method in `src/runtime.rs`.
+The native runtime method surface is covered as well, including the keys
+requested for round 3:
 
-| Group | Functions | Oracle |
-| --- | --- | --- |
-| Case and whitespace | `upper`, `lower`, `trim`, `reverse`, `capitalize`, `titleCase`, `swapCase` | `string.upper/lower/trim/reverse` or the matching string method |
-| Splitting and joining | `split`, `join`, `lines`, `chars` | `string.split/join/lines` or `text.chars()` |
-| Search | `contains`, `startsWith`, `endsWith`, `indexOf`, `lastIndexOf`, `charAt` | `string.contains/startsWith/endsWith/indexOf/lastIndexOf/charAt` |
-| Slices and replacement | `slice`, `substring`, `replace`, `replaceAll` | `text.slice(...)` for `slice`; native module for the others |
-| Numbers and padding | `toNumber`, `repeat`, `pad`, `padLeft`, `padRight`, `truncate` | `text.toNumber/padLeft/padRight/truncate` or native `string.repeat/pad` |
-| Predicates | `length`, `isDigit`, `isAlpha`, `isAlphanumeric`, `isWhitespace`, `isEmpty`, `isBlank` | native module predicates or `text.isBlank()` |
-| JSON data | `encode`, `decode`, `pretty`, `isValid`, `get`, `set` | matching `json.*` function |
+`replaceAll`, `slice`, `toNumber`, `capitalize`, `titleCase`, `padLeft`,
+`padRight`, `chars`, `swapCase`, `isBlank`, `truncate`, plus an `isNumeric`
+alias whose `isDigit` method semantics are kept separate from the ASCII-only
+module `isDigit`.
 
-Notable semantic choices:
+Semantics follow the oracle that owns each name:
 
-- `replace` replaces **all** occurrences, like `src/modules/string.rs`;
-  `replaceAll` is an alias. `substring` rejects reversed/out-of-range bounds
-  and `charAt` rejects out-of-range indexes, like the native module.
-- `slice` uses the string-method rules: negative indices count from the end,
-  bounds clamp, and reversed bounds produce an empty string.
-- `isDigit` is ASCII-only (native module), while `isAlpha`,
-  `isAlphanumeric` and `isWhitespace` use Unicode character properties.
-  `isBlank` follows the string method and is true for the empty string.
-- `toNumber` returns `null` for non-finite or malformed text, like the string
-  method. The global `toNumber` builtin is not used for this because it raises
-  on failure and Englishmen has no `try`/`catch`.
-- `repeat` uses the native module's 10,000,000-byte output guard;
-  `padLeft`, `padRight` and `truncate` use the string methods' 100,000-character
-  width cap.
-- `lines()` follows Rust `str::lines()`: CRLF pairs lose the `\r`, a trailing
-  newline does not create an extra empty line, and the empty string yields
-  `[]`.
+- Names that exist in the native **module** follow module semantics:
+  `replace` replaces every match, `charAt` and `substring` validate indexes,
+  `isDigit` accepts ASCII digits only, and `pad` takes its alignment as a
+  fourth argument (`left`, `right`, `both`, or `center`).
+- Names that only exist as native **string methods** follow method semantics:
+  `slice` clamps negative/out-of-range indexes, `toNumber` returns `null`
+  instead of raising, `capitalize` leaves the rest of the text untouched,
+  `padLeft`/`padRight` repeat and truncate the fill string, and `isBlank`
+  treats the empty string as blank.
+- Character operations are character-indexed, not byte-indexed, including
+  `indexOf`, `lastIndexOf`, `slice`, `substring`, `chars` and `repeat`'s size
+  guard.
 
-### JSON coverage
+Englishmen functions have fixed arity. Optional native arguments are passed
+explicitly as `null`: `slice(text, start, null)`, `substring(text, start,
+null)`, `pad(text, width, null, null)`, `padLeft(text, width, null)`,
+`truncate(text, width, null)`, and `join(items, null)`. `null` never becomes
+JSON output or a string value; it always means "use the native default".
 
-`json.encode` writes compact JSON with sorted object keys (Englishmen objects
-are `BTreeMap`-backed). Strings escape `"`, `\`, `\n`, `\r`, `\t`, backspace,
-form feed, and other controls as lowercase `\u00xx`; other Unicode is written
-raw. Numbers use `toString`, which is the same formatter the native module
-uses. Functions and non-finite numbers are rejected, and recursion is capped
-at depth 100 so cyclic values fail instead of overflowing.
+### `json` module object
 
-`json.decode` is a hand-written parser over the string's characters. It
-accepts the same subset as `src/modules/json.rs`: the six JSON value kinds,
-whitespace, standard escapes, `\uXXXX` escapes including surrogate pairs, and
-the strict number grammar (no leading zeros, `+`, or trailing dot). Invalid
-text and trailing characters are rejected. Like native, a valid number that
-overflows to infinity still decodes to a non-finite number; encoding that value
-afterwards is rejected by both implementations.
+All six native keys are present: `encode`, `decode`, `pretty`, `isValid`,
+`get`, `set`.
 
-`json.pretty` uses two-space indentation and the same key ordering and scalar
-encoding as `json.encode`. `json.get` and `json.set` accept dotted paths such
-as `user.name` and `items.0`. Missing paths read as `null`; `set` creates
-missing objects, appends when an array index equals its length, and mutates
-shared containers before returning the root. Failures are raised with
-`assert(false, message)`, so callers see the engine's `Assertion failed: `
-prefix, as in the pure `project` library.
+- `encode`/`pretty` serialize `null`, booleans, finite numbers, strings,
+  arrays and objects. Object keys use `keys()` order, which is the native
+  sorted order. Strings escape `"`, `\\`, control characters below U+0020,
+  and the short forms `\b`, `\f`, `\n`, `\r`, `\t`, matching
+  `src/modules/json.rs`.
+- `decode` implements the same JSON subset as a character-array parser:
+  whitespace, literals, strings with `\uXXXX` and surrogate pairs, numbers
+  (no leading zeros), arrays and objects. `isValid` shares that parser and
+  returns `false` instead of raising.
+- `get` resolves dotted paths through objects and arrays; missing paths yield
+  `null`. `set` creates missing objects, appends at `array.length`, and
+  mutates shared containers so the returned root matches native aliasing.
+
+Functions and compiled closures are not JSON values, matching native.
 
 ## How the import bridge consumes these objects
 
-Problem A in the round-3 contract adds `vmRunWithImports(ir, imports)` to
-`selfhost/vm_runtime.enm`. `imports` is an object keyed by module name; on an
-`Import` opcode the bridge binds the named object into the environment under
-that module name. A missing module must raise an error listing the available
-names. `vmRunWithRuntime(ir)` keeps working by passing an empty table.
+The A1 bridge extends the self-hosted VM with `vmRunWithImports(ir, imports)`.
+`imports` is an object mapping module name to a module object. The parent
+driver builds it once with:
 
-To wire this library in, concatenate `selfhost/lib_modules.enm` before the
-driver and pass the object table:
-
-```text
-modules = lmAllModules()
-vmRunWithImports(irFull, modules)
+```js
+imports = lmAllModules()
+vmRunWithImports(irFull, imports)
 ```
 
-A program containing `import string` / `import json` then sees `string` and
-`json` as the pure objects above. Because the functions close over the `lm*`
-globals, the whole file must be present in the same program; there is no
-local import mechanism between self-hosted files. Native modules are not
-needed for the implementation; only `os.env` is used to enable the self-test.
+On an `Import` opcode the VM binds `imports.get(moduleName)` into the global
+environment under that name. Because the bound value has the same shape as a
+native module object, existing calls such as `string.upper(...)`,
+`json.encode(...)` and `json.get(...)` need no rewriting. A missing module
+raises an error listing the available names (`string`, `json`); callers can
+add the remaining native-only modules to the same table without changing this
+file.
 
-The object shape matches what native `load_module(name)` returns (an object of
-callable members), so no bridge-side conversion is required: bind the value
-as-is.
+`vmRunWithRuntime(ir)` remains a wrapper that passes an empty table, so
+existing callers and the B2 driver are unaffected until the parent wires the
+table after A1/A2 merge.
 
-## Self-tests and verification
+## Self-tests and parity results
 
-At the bottom of the file:
-
-```text
-if os.env("EM_SELFTEST", "") == "1"
-    import string
-    import json
-    ...
-    say("ok")
-end
-```
-
-The guarded block compares pure results against native `string.*` and
-`json.*` (or the equivalent string methods) across a broad fixture set:
-
-- 14 text fixtures including empty/ASCII text, Unicode (`é`, `☃`, Japanese,
-  emoji), CRLF/newlines/tabs, quotes and backslashes, repeated patterns, and
-  case-folding edge cases (`ß`, `İ`, `ı`, `ǅ`).
-- Unary predicates and case operations, eight needles per text for search and
-  slice operations, several pad widths/alignments, and numeric parsing
-  fixtures including whitespace, signs, exponents, `NaN`, `inf`, and
-  overflowing exponents.
-- 15 JSON values covering every representable type, escaping, nested
-  containers and key ordering; 14 JSON text fixtures covering literals,
-  escapes, surrogate pairs, whitespace, duplicate keys and huge numbers;
-  14 invalid JSON texts; and dotted `get`/`set` paths on objects and arrays.
-
-With the guard disabled the file defines its functions and prints nothing.
-With `EM_SELFTEST=1` it prints exactly `ok`.
-
-Verification performed on branch `sh3-pure-modules`:
-
-- `cargo run --quiet -- fmt --check selfhost/lib_modules.enm` — clean.
-- `EM_SELFTEST=1 cargo run --quiet -- run selfhost/lib_modules.enm` — `ok`.
-- `cargo test --all-targets` — all tests passed.
-
-All commands used `TMPDIR=/home/larpington/.cache/em-round3-tmp` and
-`CARGO_TARGET_DIR=/home/larpington/.cache/em-round3-target`.
+With `EM_SELFTEST=1`, `em run selfhost/lib_modules.enm` compares every exported
+function against the native module or method on 24 string fixtures (empty and
+whitespace text, ASCII, case mixtures, punctuation, CRLF/newlines, tabs,
+Unicode BMP and supplementary characters, Greek, Cyrillic, `ß` and `İ`) and on
+a JSON fixture set covering every representable value type, escapes, surrogate
+pairs, malformed inputs, dotted `get` paths and `set` paths. It prints exactly
+`ok`; with the variable unset it prints nothing. Both the compiler/VM and the
+tree-walking interpreter pass.
 
 ## Caveats
 
-- Optional arguments use `null` instead of being omitted (see above).
-- `swapCase` infers upper/lower status from reversible case mappings rather
-  than a Unicode property table. It matches the fixture set, including
-  multi-character expansions and titlecase `ǅ`, but exotic case-ignorable
-  code points could differ from Rust's `char::is_uppercase` /
-  `char::is_lowercase`.
-- Error text is an `assert` message with the engine's `Assertion failed: `
-  prefix; native functions return plainer error strings. This matches the
-  approach used by the other pure libraries in `selfhost/`.
+- Unicode case mapping and character classes cover ASCII, Latin-1, common
+  Latin Extended-A, Greek, Cyrillic, the scripts in the fixture set, and the
+  Unicode whitespace set. Full Unicode casing/alphabetic tables are not
+  reproduced for rare scripts or context-sensitive rules beyond the tested
+  expansions (`ß` → `SS`, `İ` → `i` + combining dot).
+- Error text is produced with `assert(false, message)`, so the engine prefixes
+  it with `Assertion failed: `. Core messages match native; the inline
+  self-tests compare successful values rather than exception text.
+- Literal `{` and `}` in Englishmen source strings are written as `{{` and
+  `}}`; this is a source-level escaping rule, not a behavior difference in
+  the module objects.
+- `string` and `json` are never used by the implementation. Native globals
+  (`len`, `type`, `toString`, `toNumber`, `charCode`, `fromCharCode`, `floor`,
+  `pow`, `isNaN`, `assert`, `jsonEncode` in the self-test only) are the only
+  host substrate.

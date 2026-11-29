@@ -1,1285 +1,1576 @@
 $- Pure Englishmen implementations of the native `string` and `json` modules.
 
-   This file is self-contained: it never imports another `.enm` file and every
-   globally visible helper is prefixed with `lm`. `lmStringModule()` and
-   `lmJsonModule()` return ordinary objects whose keys are native-style member
-   names and whose values are Englishmen functions. `lmAllModules()` bundles
-   both objects for the round-3 import bridge.
+   Every global helper is prefixed with `lm` so this file can be concatenated
+   into `selfhost/full.enm` without shadowing a caller's locals. There are no
+   local `.enm` imports. Native modules are imported only inside the final
+   self-test guard, where they act as reference oracles.
 
-   Optional native arguments are passed as `null` because Englishmen functions
-   have fixed arity. For example `string.slice(text, 1, null)` means the same
-   thing as native `string.slice(text, 1)`, and `string.pad(text, 5, null,
-   null)` uses the default fill and alignment.
+   `lmStringModule()` and `lmJsonModule()` return ordinary objects whose keys
+   are native-style function names and whose values are Englishmen functions.
+   `lmAllModules()` bundles them for the import bridge as
+   `{string: ..., json: ...}`.
 
-   Native `string` and `json` modules are imported only inside the self-test
-   guard at the bottom, where they act as reference oracles.
--$
+   Where a name exists in the native `string` module, semantics follow that
+   module (`replace` replaces every match, `charAt` and `substring` validate
+   their indexes, `isDigit` is ASCII-only). Names that only exist as native
+   string methods (`replaceAll`, `slice`, `toNumber`, `capitalize`, `titleCase`,
+   `padLeft`, `padRight`, `chars`, `swapCase`, `isBlank`, `truncate`) follow the
+   corresponding method. Optional native arguments are passed as `null` here
+   because Englishmen functions have fixed arity. -$
 import os
 $- ---------------------------------------------------------------------------
-   Shared argument helpers
+   Small shared helpers
    --------------------------------------------------------------------------- -$
-function lmText(lmText_value)
-    assert(type(lmText_value) == "string", "Expected a string")
-    return lmText_value
+function lmFail(lmFail_message)
+    assert(false, lmFail_message)
 end
-function lmFinite(lmFinite_value)
-    if type(lmFinite_value) != "number"
+function lmText(lmValue_arg, lmContext_arg)
+    assert(type(lmValue_arg) == "string", "Expected a string " + lmContext_arg)
+    return lmValue_arg
+end
+function lmArray(lmValue_arg, lmContext_arg)
+    assert(type(lmValue_arg) == "array", "Expected an array " + lmContext_arg)
+    return lmValue_arg
+end
+function lmIsFinite(lmValue_arg)
+    if type(lmValue_arg) != "number"
         return false
     end
-    if isNaN(lmFinite_value)
+    if isNaN(lmValue_arg)
         return false
     end
-    return lmFinite_value <= 100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 and lmFinite_value >= -100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+    return lmValue_arg <= pow(10, 308) and lmValue_arg >= -pow(10, 308)
 end
-function lmWhole(lmWhole_value)
-    if not lmFinite(lmWhole_value)
-        return false
-    end
-    return floor(lmWhole_value) == lmWhole_value
+function lmWhole(lmValue_arg, lmContext_arg)
+    assert(type(lmValue_arg) == "number", "Expected a number " + lmContext_arg)
+    assert(lmIsFinite(lmValue_arg), "Expected a finite number " + lmContext_arg)
+    assert(lmValue_arg == floor(lmValue_arg), "Expected a whole number " + lmContext_arg)
+    return lmValue_arg
 end
-function lmIndex(lmIndex_value)
-    if not lmWhole(lmIndex_value) or lmIndex_value < 0
-        return false
-    end
-    return true
-end
-function lmChars(lmChars_source)
-    return split(lmChars_source, "")
-end
-function lmByteLength(lmByteLength_source)
-    lmByteLength_chars = lmChars(lmByteLength_source)
-    lmByteLength_total = 0
-    lmByteLength_i = 0
-    while lmByteLength_i < len(lmByteLength_chars)
-    lmByteLength_code = charCode(lmByteLength_chars[lmByteLength_i])
-    if lmByteLength_code <= 127
-        lmByteLength_total += 1
-    else if lmByteLength_code <= 2047
-        lmByteLength_total += 2
-    else if lmByteLength_code <= 65535
-        lmByteLength_total += 3
-    else
-        lmByteLength_total += 4
-    end
-    lmByteLength_i += 1
-end
-return lmByteLength_total
-end
-function lmClampIndex(lmClampIndex_length, lmClampIndex_value)
-    if not lmFinite(lmClampIndex_value)
-        if lmClampIndex_value < 0
-            return 0
-        end
-        return lmClampIndex_length
-    end
-    if lmClampIndex_value < 0
-        lmClampIndex_resolved = lmClampIndex_length - floor(-lmClampIndex_value)
+function lmClampIndex(lmLength_arg, lmIndex_arg)
+    if lmIndex_arg < 0
+        lmClampIndex_resolved = lmLength_arg + lmIndex_arg
         if lmClampIndex_resolved < 0
             return 0
         end
         return lmClampIndex_resolved
     end
-    lmClampIndex_resolved = floor(lmClampIndex_value)
-    if lmClampIndex_resolved > lmClampIndex_length
-        return lmClampIndex_length
+    if lmIndex_arg > lmLength_arg
+        return lmLength_arg
     end
-    return lmClampIndex_resolved
+    return lmIndex_arg
 end
-function lmSliceChars(lmSliceChars_source, lmSliceChars_from, lmSliceChars_to)
-    lmSliceChars_chars = lmChars(lmSliceChars_source)
-    if lmSliceChars_to < lmSliceChars_from
-        lmSliceChars_to = lmSliceChars_from
+function lmMin(lmLeft_arg, lmRight_arg)
+    if lmLeft_arg < lmRight_arg
+        return lmLeft_arg
     end
-    return join(slice(lmSliceChars_chars, lmSliceChars_from, lmSliceChars_to), "")
-end
-function lmAsciiDigit(lmAsciiDigit_char)
-    lmAsciiDigit_code = charCode(lmAsciiDigit_char)
-    return lmAsciiDigit_code >= 48 and lmAsciiDigit_code <= 57
-end
-function lmNumericText(lmNumericText_source)
-    lmNumericText_chars = lmChars(lmNumericText_source)
-    lmNumericText_size = len(lmNumericText_chars)
-    lmNumericText_pos = 0
-    if lmNumericText_size == 0
-        return false
-    end
-    if lmNumericText_chars[0] == "+" or lmNumericText_chars[0] == "-"
-        lmNumericText_pos = 1
-    end
-    lmNumericText_before = 0
-    lmNumericText_after = 0
-    lmNumericText_dot = false
-    while lmNumericText_pos < lmNumericText_size
-    lmNumericText_char = lmNumericText_chars[lmNumericText_pos]
-    if lmAsciiDigit(lmNumericText_char)
-        if lmNumericText_dot
-            lmNumericText_after += 1
-        else
-            lmNumericText_before += 1
-        end
-        lmNumericText_pos += 1
-        continue
-    end
-    if lmNumericText_char == "." and not lmNumericText_dot
-        lmNumericText_dot = true
-        lmNumericText_pos += 1
-        continue
-    end
-    if lmNumericText_char == "e" or lmNumericText_char == "E"
-        lmNumericText_pos += 1
-        if lmNumericText_pos < lmNumericText_size
-            if lmNumericText_chars[lmNumericText_pos] == "+" or lmNumericText_chars[lmNumericText_pos] == "-"
-                lmNumericText_pos += 1
-            end
-        end
-        lmNumericText_exp = 0
-        while lmNumericText_pos < lmNumericText_size
-        if not lmAsciiDigit(lmNumericText_chars[lmNumericText_pos])
-            return false
-        end
-        lmNumericText_exp += 1
-        lmNumericText_pos += 1
-    end
-    if lmNumericText_exp == 0
-        return false
-    end
-    break
-end
-return false
-end
-if lmNumericText_before + lmNumericText_after == 0
-    return false
-end
-return lmNumericText_pos == lmNumericText_size
-end
-function lmRepeatText(lmRepeatText_source, lmRepeatText_count)
-    lmRepeatText_out = ""
-    lmRepeatText_i = 0
-    while lmRepeatText_i < lmRepeatText_count
-    lmRepeatText_out += lmRepeatText_source
-    lmRepeatText_i += 1
-end
-return lmRepeatText_out
-end
-function lmRepeatChar(lmRepeatChar_char, lmRepeatChar_count)
-    return lmRepeatText(lmRepeatChar_char, lmRepeatChar_count)
-end
-function lmIsUpperChar(lmIsUpperChar_char)
-    return lmIsUpperChar_char == upper(lmIsUpperChar_char) and lower(lmIsUpperChar_char) != lmIsUpperChar_char
-end
-function lmIsLowerChar(lmIsLowerChar_char)
-    return lmIsLowerChar_char == lower(lmIsLowerChar_char) and upper(lmIsLowerChar_char) != lmIsLowerChar_char
+    return lmRight_arg
 end
 $- ---------------------------------------------------------------------------
-   String module functions
-   --------------------------------------------------------------------------- -$
-function lmStringLength(lmStringLength_source)
-    return len(lmText(lmStringLength_source))
-end
-function lmStringUpper(lmStringUpper_source)
-    return upper(lmText(lmStringUpper_source))
-end
-function lmStringLower(lmStringLower_source)
-    return lower(lmText(lmStringLower_source))
-end
-function lmStringTrim(lmStringTrim_source)
-    return trim(lmText(lmStringTrim_source))
-end
-function lmStringSplit(lmStringSplit_source, lmStringSplit_separator)
-    lmStringSplit_text = lmText(lmStringSplit_source)
-    if lmStringSplit_separator == null
-        return lmChars(lmStringSplit_text)
+   Character classification and case mapping. The ranges cover ASCII, Latin-1,
+   Latin Extended-A, Greek, Cyrillic, the common scripts used in examples, and
+   the Unicode whitespace set used by Rust's char::is_whitespace. -$
+function lmIsWhitespaceCode(lmCode_arg)
+    if lmCode_arg >= 9 and lmCode_arg <= 13
+        return true
     end
-    lmStringSplit_sep = lmText(lmStringSplit_separator)
-    if lmStringSplit_sep == ""
-        return lmChars(lmStringSplit_text)
+    if lmCode_arg == 32 or lmCode_arg == 133 or lmCode_arg == 160
+        return true
     end
-    return split(lmStringSplit_text, lmStringSplit_sep)
-end
-function lmStringJoin(lmStringJoin_items, lmStringJoin_separator)
-    assert(type(lmStringJoin_items) == "array", "Expected an array for join")
-    if lmStringJoin_separator == null
-        return join(lmStringJoin_items, "")
+    if lmCode_arg == 5760
+        return true
     end
-    return join(lmStringJoin_items, lmText(lmStringJoin_separator))
-end
-function lmStringContains(lmStringContains_source, lmStringContains_needle)
-    return contains(lmText(lmStringContains_source), lmText(lmStringContains_needle))
-end
-function lmStringStartsWith(lmStringStartsWith_source, lmStringStartsWith_prefix)
-    return startsWith(lmText(lmStringStartsWith_source), lmText(lmStringStartsWith_prefix))
-end
-function lmStringEndsWith(lmStringEndsWith_source, lmStringEndsWith_suffix)
-    return endsWith(lmText(lmStringEndsWith_source), lmText(lmStringEndsWith_suffix))
-end
-function lmStringReplace(lmStringReplace_source, lmStringReplace_old, lmStringReplace_new)
-    return replace(lmText(lmStringReplace_source), lmText(lmStringReplace_old), lmText(lmStringReplace_new))
-end
-function lmStringReplaceAll(lmStringReplaceAll_source, lmStringReplaceAll_old, lmStringReplaceAll_new)
-    return lmStringReplace(lmStringReplaceAll_source, lmStringReplaceAll_old, lmStringReplaceAll_new)
-end
-function lmStringSlice(lmStringSlice_source, lmStringSlice_start, lmStringSlice_end)
-    lmStringSlice_text = lmText(lmStringSlice_source)
-    lmStringSlice_len = len(lmStringSlice_text)
-    if lmStringSlice_start == null
-        lmStringSlice_start = 0
+    if lmCode_arg >= 8192 and lmCode_arg <= 8202
+        return true
     end
-    if lmStringSlice_end == null
-        lmStringSlice_end = lmStringSlice_len
+    if lmCode_arg == 8232 or lmCode_arg == 8233 or lmCode_arg == 8239
+        return true
     end
-    assert(type(lmStringSlice_start) == "number" and type(lmStringSlice_end) == "number", "string.slice expects numeric bounds")
-    lmStringSlice_from = lmClampIndex(lmStringSlice_len, lmStringSlice_start)
-    lmStringSlice_to = lmClampIndex(lmStringSlice_len, lmStringSlice_end)
-    return lmSliceChars(lmStringSlice_text, lmStringSlice_from, lmStringSlice_to)
-end
-function lmStringSubstring(lmStringSubstring_source, lmStringSubstring_start, lmStringSubstring_end)
-    lmStringSubstring_text = lmText(lmStringSubstring_source)
-    lmStringSubstring_len = len(lmStringSubstring_text)
-    assert(lmIndex(lmStringSubstring_start), "string.substring expects a non-negative whole start")
-    if lmStringSubstring_end == null
-        lmStringSubstring_end = lmStringSubstring_len
-    end
-    assert(lmIndex(lmStringSubstring_end), "string.substring expects a non-negative whole end")
-    assert(lmStringSubstring_start <= lmStringSubstring_end and lmStringSubstring_end <= lmStringSubstring_len, "string.substring expects 0 <= start <= end <= length")
-    return lmSliceChars(lmStringSubstring_text, lmStringSubstring_start, lmStringSubstring_end)
-end
-function lmStringIndexOf(lmStringIndexOf_source, lmStringIndexOf_needle)
-    lmStringIndexOf_text = lmText(lmStringIndexOf_source)
-    lmStringIndexOf_find = lmText(lmStringIndexOf_needle)
-    if lmStringIndexOf_find == ""
-        return 0
-    end
-    lmStringIndexOf_chars = lmChars(lmStringIndexOf_find)
-    lmStringIndexOf_needleLen = len(lmStringIndexOf_chars)
-    lmStringIndexOf_last = len(lmStringIndexOf_text) - lmStringIndexOf_needleLen
-    lmStringIndexOf_i = 0
-    while lmStringIndexOf_i <= lmStringIndexOf_last
-    if lmSliceChars(lmStringIndexOf_text, lmStringIndexOf_i, lmStringIndexOf_i + lmStringIndexOf_needleLen) == lmStringIndexOf_find
-        return lmStringIndexOf_i
-    end
-    lmStringIndexOf_i += 1
-end
-return -1
-end
-function lmStringLastIndexOf(lmStringLastIndexOf_source, lmStringLastIndexOf_needle)
-    lmStringLastIndexOf_text = lmText(lmStringLastIndexOf_source)
-    lmStringLastIndexOf_find = lmText(lmStringLastIndexOf_needle)
-    if lmStringLastIndexOf_find == ""
-        return len(lmStringLastIndexOf_text)
-    end
-    lmStringLastIndexOf_chars = lmChars(lmStringLastIndexOf_find)
-    lmStringLastIndexOf_needleLen = len(lmStringLastIndexOf_chars)
-    lmStringLastIndexOf_last = len(lmStringLastIndexOf_text) - lmStringLastIndexOf_needleLen
-    lmStringLastIndexOf_found = -1
-    lmStringLastIndexOf_i = 0
-    while lmStringLastIndexOf_i <= lmStringLastIndexOf_last
-    if lmSliceChars(lmStringLastIndexOf_text, lmStringLastIndexOf_i, lmStringLastIndexOf_i + lmStringLastIndexOf_needleLen) == lmStringLastIndexOf_find
-        lmStringLastIndexOf_found = lmStringLastIndexOf_i
-    end
-    lmStringLastIndexOf_i += 1
-end
-return lmStringLastIndexOf_found
-end
-function lmStringCharAt(lmStringCharAt_source, lmStringCharAt_index)
-    lmStringCharAt_text = lmText(lmStringCharAt_source)
-    assert(lmIndex(lmStringCharAt_index), "string.charAt expects a non-negative whole index")
-    lmStringCharAt_chars = lmChars(lmStringCharAt_text)
-    assert(lmStringCharAt_index < len(lmStringCharAt_chars), "string.charAt index is out of range")
-    return lmStringCharAt_chars[lmStringCharAt_index]
-end
-function lmStringToNumber(lmStringToNumber_source)
-    lmStringToNumber_text = trim(lmText(lmStringToNumber_source))
-    if not lmNumericText(lmStringToNumber_text)
-        return null
-    end
-    lmStringToNumber_value = parseFloat(lmStringToNumber_text)
-    if not lmFinite(lmStringToNumber_value)
-        return null
-    end
-    return lmStringToNumber_value
-end
-function lmStringCapitalize(lmStringCapitalize_source)
-    lmStringCapitalize_text = lmText(lmStringCapitalize_source)
-    if lmStringCapitalize_text == ""
-        return ""
-    end
-    lmStringCapitalize_chars = lmChars(lmStringCapitalize_text)
-    return upper(lmStringCapitalize_chars[0]) + lmSliceChars(lmStringCapitalize_text, 1, len(lmStringCapitalize_chars))
-end
-function lmStringTitleCase(lmStringTitleCase_source)
-    lmStringTitleCase_text = lmText(lmStringTitleCase_source)
-    lmStringTitleCase_chars = lmChars(lmStringTitleCase_text)
-    lmStringTitleCase_out = ""
-    lmStringTitleCase_start = true
-    lmStringTitleCase_i = 0
-    while lmStringTitleCase_i < len(lmStringTitleCase_chars)
-    lmStringTitleCase_char = lmStringTitleCase_chars[lmStringTitleCase_i]
-    if lmStringTitleCase_char.isBlank()
-        lmStringTitleCase_out += lmStringTitleCase_char
-        lmStringTitleCase_start = true
-    else if lmStringTitleCase_start
-        lmStringTitleCase_out += upper(lmStringTitleCase_char)
-        lmStringTitleCase_start = false
-    else
-        lmStringTitleCase_out += lower(lmStringTitleCase_char)
-    end
-    lmStringTitleCase_i += 1
-end
-return lmStringTitleCase_out
-end
-function lmStringReverse(lmStringReverse_source)
-    lmStringReverse_text = lmText(lmStringReverse_source)
-    lmStringReverse_chars = lmChars(lmStringReverse_text)
-    lmStringReverse_out = ""
-    lmStringReverse_i = len(lmStringReverse_chars) - 1
-    while lmStringReverse_i >= 0
-    lmStringReverse_out += lmStringReverse_chars[lmStringReverse_i]
-    lmStringReverse_i -= 1
-end
-return lmStringReverse_out
-end
-function lmStringRepeat(lmStringRepeat_source, lmStringRepeat_count)
-    lmStringRepeat_text = lmText(lmStringRepeat_source)
-    assert(lmIndex(lmStringRepeat_count), "string.repeat expects a non-negative whole count")
-    assert(lmByteLength(lmStringRepeat_text) * lmStringRepeat_count <= 10000000, "string.repeat would produce a string that is too long")
-    return lmRepeatText(lmStringRepeat_text, lmStringRepeat_count)
-end
-function lmStringPad(lmStringPad_source, lmStringPad_width, lmStringPad_fill, lmStringPad_align)
-    lmStringPad_text = lmText(lmStringPad_source)
-    assert(lmIndex(lmStringPad_width), "string.pad expects a non-negative whole width")
-    lmStringPad_fillText = " "
-    if lmStringPad_fill != null
-        lmStringPad_fillText = lmText(lmStringPad_fill)
-    end
-    lmStringPad_unit = " "
-    if lmStringPad_fillText != ""
-        lmStringPad_unit = lmChars(lmStringPad_fillText)[0]
-    end
-    lmStringPad_alignment = "left"
-    if lmStringPad_align != null
-        lmStringPad_alignment = lmText(lmStringPad_align)
-    end
-    lmStringPad_current = len(lmStringPad_text)
-    if lmStringPad_current >= lmStringPad_width
-        return lmStringPad_text
-    end
-    lmStringPad_missing = lmStringPad_width - lmStringPad_current
-    if lmStringPad_alignment == "left"
-        return lmStringPad_text + lmRepeatChar(lmStringPad_unit, lmStringPad_missing)
-    end
-    if lmStringPad_alignment == "right"
-        return lmRepeatChar(lmStringPad_unit, lmStringPad_missing) + lmStringPad_text
-    end
-    if lmStringPad_alignment != "both" and lmStringPad_alignment != "center"
-        assert(false, "string.pad alignment must be 'left', 'right' or 'center'")
-    end
-    lmStringPad_left = floor(lmStringPad_missing / 2)
-    if lmStringPad_missing % 2 == 1
-        lmStringPad_left += 1
-    end
-    lmStringPad_right = lmStringPad_missing - lmStringPad_left
-    return lmRepeatChar(lmStringPad_unit, lmStringPad_left) + lmStringPad_text + lmRepeatChar(lmStringPad_unit, lmStringPad_right)
-end
-function lmStringPadLeft(lmStringPadLeft_source, lmStringPadLeft_width, lmStringPadLeft_fill)
-    lmStringPadLeft_text = lmText(lmStringPadLeft_source)
-    assert(lmIndex(lmStringPadLeft_width), "padLeft expects a non-negative whole width")
-    lmStringPadLeft_target = lmStringPadLeft_width
-    if lmStringPadLeft_target > 100000
-        lmStringPadLeft_target = 100000
-    end
-    lmStringPadLeft_missing = lmStringPadLeft_target - len(lmStringPadLeft_text)
-    if lmStringPadLeft_missing <= 0
-        return lmStringPadLeft_text
-    end
-    lmStringPadLeft_unit = " "
-    if lmStringPadLeft_fill != null
-        lmStringPadLeft_unit = lmText(lmStringPadLeft_fill)
-    end
-    if lmStringPadLeft_unit == ""
-        lmStringPadLeft_unit = " "
-    end
-    lmStringPadLeft_padding = ""
-    while len(lmStringPadLeft_padding) < lmStringPadLeft_missing
-    lmStringPadLeft_padding += lmStringPadLeft_unit
-end
-return lmSliceChars(lmStringPadLeft_padding, 0, lmStringPadLeft_missing) + lmStringPadLeft_text
-end
-function lmStringPadRight(lmStringPadRight_source, lmStringPadRight_width, lmStringPadRight_fill)
-    lmStringPadRight_text = lmText(lmStringPadRight_source)
-    assert(lmIndex(lmStringPadRight_width), "padRight expects a non-negative whole width")
-    lmStringPadRight_target = lmStringPadRight_width
-    if lmStringPadRight_target > 100000
-        lmStringPadRight_target = 100000
-    end
-    lmStringPadRight_missing = lmStringPadRight_target - len(lmStringPadRight_text)
-    if lmStringPadRight_missing <= 0
-        return lmStringPadRight_text
-    end
-    lmStringPadRight_unit = " "
-    if lmStringPadRight_fill != null
-        lmStringPadRight_unit = lmText(lmStringPadRight_fill)
-    end
-    if lmStringPadRight_unit == ""
-        lmStringPadRight_unit = " "
-    end
-    lmStringPadRight_padding = ""
-    while len(lmStringPadRight_padding) < lmStringPadRight_missing
-    lmStringPadRight_padding += lmStringPadRight_unit
-end
-return lmStringPadRight_text + lmSliceChars(lmStringPadRight_padding, 0, lmStringPadRight_missing)
-end
-function lmStringIsDigit(lmStringIsDigit_source)
-    lmStringIsDigit_chars = lmChars(lmText(lmStringIsDigit_source))
-    if len(lmStringIsDigit_chars) == 0
-        return false
-    end
-    lmStringIsDigit_i = 0
-    while lmStringIsDigit_i < len(lmStringIsDigit_chars)
-    if not lmAsciiDigit(lmStringIsDigit_chars[lmStringIsDigit_i])
-        return false
-    end
-    lmStringIsDigit_i += 1
-end
-return true
-end
-function lmStringIsAlpha(lmStringIsAlpha_source)
-    lmStringIsAlpha_chars = lmChars(lmText(lmStringIsAlpha_source))
-    if len(lmStringIsAlpha_chars) == 0
-        return false
-    end
-    lmStringIsAlpha_i = 0
-    while lmStringIsAlpha_i < len(lmStringIsAlpha_chars)
-    if not lmStringIsAlpha_chars[lmStringIsAlpha_i].isAlpha()
-        return false
-    end
-    lmStringIsAlpha_i += 1
-end
-return true
-end
-function lmStringIsAlphanumeric(lmStringIsAlphanumeric_source)
-    lmStringIsAlphanumeric_chars = lmChars(lmText(lmStringIsAlphanumeric_source))
-    if len(lmStringIsAlphanumeric_chars) == 0
-        return false
-    end
-    lmStringIsAlphanumeric_i = 0
-    while lmStringIsAlphanumeric_i < len(lmStringIsAlphanumeric_chars)
-    lmStringIsAlphanumeric_char = lmStringIsAlphanumeric_chars[lmStringIsAlphanumeric_i]
-    if not lmStringIsAlphanumeric_char.isAlpha() and not lmAsciiDigit(lmStringIsAlphanumeric_char)
-        return false
-    end
-    lmStringIsAlphanumeric_i += 1
-end
-return true
-end
-function lmStringIsWhitespace(lmStringIsWhitespace_source)
-    lmStringIsWhitespace_chars = lmChars(lmText(lmStringIsWhitespace_source))
-    if len(lmStringIsWhitespace_chars) == 0
-        return false
-    end
-    lmStringIsWhitespace_i = 0
-    while lmStringIsWhitespace_i < len(lmStringIsWhitespace_chars)
-    if not lmStringIsWhitespace_chars[lmStringIsWhitespace_i].isBlank()
-        return false
-    end
-    lmStringIsWhitespace_i += 1
-end
-return true
-end
-function lmStringIsEmpty(lmStringIsEmpty_source)
-    return len(lmText(lmStringIsEmpty_source)) == 0
-end
-function lmStringIsBlank(lmStringIsBlank_source)
-    lmStringIsBlank_chars = lmChars(lmText(lmStringIsBlank_source))
-    lmStringIsBlank_i = 0
-    while lmStringIsBlank_i < len(lmStringIsBlank_chars)
-    if not lmStringIsBlank_chars[lmStringIsBlank_i].isBlank()
-        return false
-    end
-    lmStringIsBlank_i += 1
-end
-return true
-end
-function lmStringLines(lmStringLines_source)
-    lmStringLines_text = lmText(lmStringLines_source)
-    if lmStringLines_text == ""
-        return []
-    end
-    lmStringLines_raw = split(lmStringLines_text, "\n")
-    lmStringLines_count = len(lmStringLines_raw)
-    lmStringLines_dropLast = lmStringLines_count > 0 and lmStringLines_raw[lmStringLines_count - 1] == "" and lmStringLines_text.endsWith("\n")
-    lmStringLines_out = []
-    lmStringLines_i = 0
-    while lmStringLines_i < lmStringLines_count
-    lmStringLines_part = lmStringLines_raw[lmStringLines_i]
-    if lmStringLines_i < lmStringLines_count - 1 and lmStringLines_part.endsWith("")
-        lmStringLines_part = lmSliceChars(lmStringLines_part, 0, len(lmStringLines_part) - 1)
-    end
-    if not (lmStringLines_dropLast and lmStringLines_i == lmStringLines_count - 1)
-        lmStringLines_out.add(lmStringLines_part)
-    end
-    lmStringLines_i += 1
-end
-return lmStringLines_out
-end
-function lmStringChars(lmStringChars_source)
-    return lmChars(lmText(lmStringChars_source))
-end
-function lmStringSwapCase(lmStringSwapCase_source)
-    lmStringSwapCase_chars = lmChars(lmText(lmStringSwapCase_source))
-    lmStringSwapCase_out = ""
-    lmStringSwapCase_i = 0
-    while lmStringSwapCase_i < len(lmStringSwapCase_chars)
-    lmStringSwapCase_char = lmStringSwapCase_chars[lmStringSwapCase_i]
-    if lmIsUpperChar(lmStringSwapCase_char)
-        lmStringSwapCase_out += lower(lmStringSwapCase_char)
-    else if lmIsLowerChar(lmStringSwapCase_char)
-        lmStringSwapCase_out += upper(lmStringSwapCase_char)
-    else
-        lmStringSwapCase_out += lmStringSwapCase_char
-    end
-    lmStringSwapCase_i += 1
-end
-return lmStringSwapCase_out
-end
-function lmStringTruncate(lmStringTruncate_source, lmStringTruncate_width, lmStringTruncate_suffix)
-    lmStringTruncate_text = lmText(lmStringTruncate_source)
-    assert(lmIndex(lmStringTruncate_width), "truncate expects a non-negative whole width")
-    lmStringTruncate_target = lmStringTruncate_width
-    if lmStringTruncate_target > 100000
-        lmStringTruncate_target = 100000
-    end
-    if len(lmStringTruncate_text) <= lmStringTruncate_target
-        return lmStringTruncate_text
-    end
-    lmStringTruncate_tail = "..."
-    if lmStringTruncate_suffix != null
-        lmStringTruncate_tail = lmText(lmStringTruncate_suffix)
-    end
-    lmStringTruncate_chars = lmChars(lmStringTruncate_text)
-    lmStringTruncate_tailChars = lmChars(lmStringTruncate_tail)
-    lmStringTruncate_kept = lmStringTruncate_target - len(lmStringTruncate_tailChars)
-    if lmStringTruncate_kept < 0
-        lmStringTruncate_kept = 0
-    end
-    lmStringTruncate_out = lmSliceChars(lmStringTruncate_text, 0, lmStringTruncate_kept)
-    lmStringTruncate_left = lmStringTruncate_target - lmStringTruncate_kept
-    lmStringTruncate_tailI = 0
-    while lmStringTruncate_tailI < lmStringTruncate_left and lmStringTruncate_tailI < len(lmStringTruncate_tailChars)
-    lmStringTruncate_out += lmStringTruncate_tailChars[lmStringTruncate_tailI]
-    lmStringTruncate_tailI += 1
-end
-return lmStringTruncate_out
-end
-function lmStringModule()
-    return {length: lmStringLength, upper: lmStringUpper, lower: lmStringLower, trim: lmStringTrim, split: lmStringSplit, join: lmStringJoin, contains: lmStringContains, startsWith: lmStringStartsWith, endsWith: lmStringEndsWith, replace: lmStringReplace, replaceAll: lmStringReplaceAll, slice: lmStringSlice, substring: lmStringSubstring, indexOf: lmStringIndexOf, lastIndexOf: lmStringLastIndexOf, charAt: lmStringCharAt, toNumber: lmStringToNumber, capitalize: lmStringCapitalize, titleCase: lmStringTitleCase, reverse: lmStringReverse, repeat: lmStringRepeat, pad: lmStringPad, padLeft: lmStringPadLeft, padRight: lmStringPadRight, isDigit: lmStringIsDigit, isAlpha: lmStringIsAlpha, isAlphanumeric: lmStringIsAlphanumeric, isWhitespace: lmStringIsWhitespace, isEmpty: lmStringIsEmpty, isBlank: lmStringIsBlank, lines: lmStringLines, chars: lmStringChars, swapCase: lmStringSwapCase, truncate: lmStringTruncate}
-end
-$- ---------------------------------------------------------------------------
-   JSON encoding
-   --------------------------------------------------------------------------- -$
-function lmJsonHexDigit(lmJsonHexDigit_n)
-    lmJsonHexDigit_digits = "0123456789abcdef"
-    if lmJsonHexDigit_n < 0 or lmJsonHexDigit_n > 15
-        return -1
-    end
-    return lmJsonHexDigit_digits[lmJsonHexDigit_n]
-end
-function lmJsonHex4(lmJsonHex4_n)
-    lmJsonHex4_out = ""
-    lmJsonHex4_i = 3
-    while lmJsonHex4_i >= 0
-    lmJsonHex4_out = lmJsonHexDigit(floor(lmJsonHex4_n / pow(16, lmJsonHex4_i)) % 16) + lmJsonHex4_out
-    lmJsonHex4_i -= 1
-end
-return lmJsonHex4_out
-end
-function lmJsonQuote(lmJsonQuote_source)
-    lmJsonQuote_chars = lmChars(lmText(lmJsonQuote_source))
-    lmJsonQuote_out = "\""
-    lmJsonQuote_i = 0
-    while lmJsonQuote_i < len(lmJsonQuote_chars)
-    lmJsonQuote_char = lmJsonQuote_chars[lmJsonQuote_i]
-    if lmJsonQuote_char == "\""
-        lmJsonQuote_out += "\\\""
-    else if lmJsonQuote_char == "\\"
-        lmJsonQuote_out += "\\\\"
-    else if lmJsonQuote_char == "\n"
-        lmJsonQuote_out += "\\n"
-    else if lmJsonQuote_char == ""
-        lmJsonQuote_out += "\\r"
-    else if lmJsonQuote_char == "\t"
-        lmJsonQuote_out += "\\t"
-    else if lmJsonQuote_char == ""
-        lmJsonQuote_out += "\\b"
-    else if lmJsonQuote_char == ""
-        lmJsonQuote_out += "\\f"
-    else if charCode(lmJsonQuote_char) < 32
-        lmJsonQuote_out += "\\u00" + lmJsonHex4(charCode(lmJsonQuote_char))
-    else
-        lmJsonQuote_out += lmJsonQuote_char
-    end
-    lmJsonQuote_i += 1
-end
-return lmJsonQuote_out + "\""
-end
-function lmJsonEncodeInner(lmJsonEncodeInner_value, lmJsonEncodeInner_depth)
-    if lmJsonEncodeInner_depth > 100
-        assert(false, "JSON value is nested too deeply")
-    end
-    lmJsonEncodeInner_type = type(lmJsonEncodeInner_value)
-    if lmJsonEncodeInner_type == "null"
-        return "null"
-    end
-    if lmJsonEncodeInner_type == "boolean"
-        if lmJsonEncodeInner_value
-            return "true"
-        end
-        return "false"
-    end
-    if lmJsonEncodeInner_type == "number"
-        assert(lmFinite(lmJsonEncodeInner_value), "Cannot encode a non-finite number as JSON")
-        return toString(lmJsonEncodeInner_value)
-    end
-    if lmJsonEncodeInner_type == "string"
-        return lmJsonQuote(lmJsonEncodeInner_value)
-    end
-    if lmJsonEncodeInner_type == "array"
-        lmJsonEncodeInner_out = "["
-        lmJsonEncodeInner_i = 0
-        while lmJsonEncodeInner_i < len(lmJsonEncodeInner_value)
-        if lmJsonEncodeInner_i > 0
-            lmJsonEncodeInner_out += ","
-        end
-        lmJsonEncodeInner_out += lmJsonEncodeInner(lmJsonEncodeInner_value[lmJsonEncodeInner_i], lmJsonEncodeInner_depth + 1)
-        lmJsonEncodeInner_i += 1
-    end
-    return lmJsonEncodeInner_out + "]"
-end
-if lmJsonEncodeInner_type == "object"
-    lmJsonEncodeInner_out = "\{"
-    lmJsonEncodeInner_keys = keys(lmJsonEncodeInner_value)
-    lmJsonEncodeInner_i = 0
-    while lmJsonEncodeInner_i < len(lmJsonEncodeInner_keys)
-    if lmJsonEncodeInner_i > 0
-        lmJsonEncodeInner_out += ","
-    end
-    lmJsonEncodeInner_key = lmJsonEncodeInner_keys[lmJsonEncodeInner_i]
-    lmJsonEncodeInner_out += lmJsonQuote(lmJsonEncodeInner_key) + ":"
-    lmJsonEncodeInner_out += lmJsonEncodeInner(lmJsonEncodeInner_value.get(lmJsonEncodeInner_key), lmJsonEncodeInner_depth + 1)
-    lmJsonEncodeInner_i += 1
-end
-return lmJsonEncodeInner_out + "\}"
-end
-assert(false, "Cannot encode a " + lmJsonEncodeInner_type + " as JSON")
-end
-function lmJsonEncode(lmJsonEncode_value)
-    return lmJsonEncodeInner(lmJsonEncode_value, 0)
-end
-$- ---------------------------------------------------------------------------
-   JSON decoding
-   --------------------------------------------------------------------------- -$
-function lmJsonState(lmJsonState_text, lmJsonState_strict)
-    return {chars: split(lmJsonState_text, ""), pos: 0, strict: lmJsonState_strict, error: ""}
-end
-function lmJsonFail(lmJsonFail_state, lmJsonFail_message)
-    lmJsonFail_state.error = lmJsonFail_message
-    if lmJsonFail_state.strict
-        assert(false, lmJsonFail_message)
-    end
-    return null
-end
-function lmJsonSkipWs(lmJsonSkipWs_state)
-    while lmJsonSkipWs_state.pos < len(lmJsonSkipWs_state.chars)
-    lmJsonSkipWs_char = lmJsonSkipWs_state.chars[lmJsonSkipWs_state.pos]
-    if lmJsonSkipWs_char != " " and lmJsonSkipWs_char != "\t" and lmJsonSkipWs_char != "\n" and lmJsonSkipWs_char != ""
-        break
-    end
-    lmJsonSkipWs_state.pos += 1
-end
-end
-function lmJsonTail(lmJsonTail_state)
-    lmJsonTail_out = ""
-    lmJsonTail_i = lmJsonTail_state.pos
-    while lmJsonTail_i < len(lmJsonTail_state.chars)
-    lmJsonTail_out += lmJsonTail_state.chars[lmJsonTail_i]
-    lmJsonTail_i += 1
-end
-return lmJsonTail_out
-end
-function lmJsonConsumeLiteral(lmJsonConsumeLiteral_state, lmJsonConsumeLiteral_literal)
-    if startsWith(lmJsonTail(lmJsonConsumeLiteral_state), lmJsonConsumeLiteral_literal)
-        lmJsonConsumeLiteral_state.pos += len(lmJsonConsumeLiteral_literal)
+    if lmCode_arg == 8287 or lmCode_arg == 12288
         return true
     end
     return false
 end
-function lmJsonHexValue(lmJsonHexValue_char)
-    lmJsonHexValue_digits = "0123456789abcdefABCDEF"
-    lmJsonHexValue_i = 0
-    while lmJsonHexValue_i < len(lmJsonHexValue_digits)
-    if lmJsonHexValue_digits[lmJsonHexValue_i] == lmJsonHexValue_char
-        if lmJsonHexValue_i < 16
-            return lmJsonHexValue_i
-        end
-        return lmJsonHexValue_i - 6
+function lmIsAsciiDigitCode(lmCode_arg)
+    return lmCode_arg >= 48 and lmCode_arg <= 57
+end
+function lmIsNumericCode(lmCode_arg)
+    if lmIsAsciiDigitCode(lmCode_arg)
+        return true
     end
-    lmJsonHexValue_i += 1
+    if lmCode_arg == 178 or lmCode_arg == 179 or lmCode_arg == 185
+        return true
+    end
+    if lmCode_arg >= 188 and lmCode_arg <= 190
+        return true
+    end
+    if lmCode_arg >= 1632 and lmCode_arg <= 1641
+        return true
+    end
+    if lmCode_arg >= 1776 and lmCode_arg <= 1785
+        return true
+    end
+    if lmCode_arg >= 2406 and lmCode_arg <= 2415
+        return true
+    end
+    if lmCode_arg >= 65296 and lmCode_arg <= 65305
+        return true
+    end
+    return false
+end
+function lmIsAlphaCode(lmCode_arg)
+    if lmCode_arg >= 65 and lmCode_arg <= 90
+        return true
+    end
+    if lmCode_arg >= 97 and lmCode_arg <= 122
+        return true
+    end
+    if lmCode_arg >= 192 and lmCode_arg <= 214
+        return true
+    end
+    if lmCode_arg >= 216 and lmCode_arg <= 246
+        return true
+    end
+    if lmCode_arg >= 248 and lmCode_arg <= 767
+        return true
+    end
+    if lmCode_arg >= 880 and lmCode_arg <= 931
+        return true
+    end
+    if lmCode_arg >= 945 and lmCode_arg <= 969
+        return true
+    end
+    if lmCode_arg >= 1024 and lmCode_arg <= 1327
+        return true
+    end
+    if lmCode_arg >= 1424 and lmCode_arg <= 1535
+        return true
+    end
+    if lmCode_arg >= 1536 and lmCode_arg <= 1791
+        return true
+    end
+    if lmCode_arg >= 2304 and lmCode_arg <= 2361
+        return true
+    end
+    if lmCode_arg >= 3040 and lmCode_arg <= 3199
+        return true
+    end
+    if lmCode_arg >= 12352 and lmCode_arg <= 12543
+        return true
+    end
+    if lmCode_arg >= 19968 and lmCode_arg <= 40959
+        return true
+    end
+    if lmCode_arg >= 44032 and lmCode_arg <= 55215
+        return true
+    end
+    return false
+end
+function lmIsUpperCode(lmCode_arg)
+    if lmCode_arg >= 65 and lmCode_arg <= 90
+        return true
+    end
+    if lmCode_arg >= 192 and lmCode_arg <= 214
+        return true
+    end
+    if lmCode_arg >= 216 and lmCode_arg <= 222
+        return true
+    end
+    if lmCode_arg >= 256 and lmCode_arg <= 542
+        return true
+    end
+    if lmCode_arg == 376
+        return true
+    end
+    if lmCode_arg >= 913 and lmCode_arg <= 931
+        return true
+    end
+    if lmCode_arg >= 1024 and lmCode_arg <= 1043
+        return true
+    end
+    if lmCode_arg >= 1048 and lmCode_arg <= 1071
+        return true
+    end
+    return false
+end
+function lmIsLowerCode(lmCode_arg)
+    if lmCode_arg >= 97 and lmCode_arg <= 122
+        return true
+    end
+    if lmCode_arg >= 223 and lmCode_arg <= 246
+        return true
+    end
+    if lmCode_arg >= 248 and lmCode_arg <= 255
+        return true
+    end
+    if lmCode_arg >= 257 and lmCode_arg <= 543
+        return true
+    end
+    if lmCode_arg >= 945 and lmCode_arg <= 969
+        return true
+    end
+    if lmCode_arg >= 1072 and lmCode_arg <= 1091
+        return true
+    end
+    if lmCode_arg >= 1096 and lmCode_arg <= 1119
+        return true
+    end
+    return false
+end
+function lmUpperChar(lmChar_arg)
+    lmCode = charCode(lmChar_arg)
+    if lmCode >= 97 and lmCode <= 122
+        return fromCharCode(lmCode - 32)
+    end
+    if lmCode >= 224 and lmCode <= 246
+        return fromCharCode(lmCode - 32)
+    end
+    if lmCode >= 248 and lmCode <= 254
+        return fromCharCode(lmCode - 32)
+    end
+    if lmCode == 255
+        return fromCharCode(376)
+    end
+    if lmCode == 223
+        return "SS"
+    end
+    if lmCode == 181
+        return fromCharCode(939)
+    end
+    if lmCode >= 257 and lmCode <= 311 and lmCode % 2 == 1
+        return fromCharCode(lmCode - 1)
+    end
+    if lmCode >= 313 and lmCode <= 327 and lmCode % 2 == 1
+        return fromCharCode(lmCode - 1)
+    end
+    if lmCode >= 331 and lmCode <= 375 and lmCode % 2 == 1
+        return fromCharCode(lmCode - 1)
+    end
+    if lmCode >= 377 and lmCode <= 381 and lmCode % 2 == 1
+        return fromCharCode(lmCode - 1)
+    end
+    if lmCode >= 945 and lmCode <= 961
+        return fromCharCode(lmCode - 32)
+    end
+    if lmCode == 962
+        return fromCharCode(931)
+    end
+    if lmCode >= 963 and lmCode <= 971
+        return fromCharCode(lmCode - 32)
+    end
+    if lmCode >= 1072 and lmCode <= 1103
+        return fromCharCode(lmCode - 32)
+    end
+    if lmCode >= 1104 and lmCode <= 1119
+        return fromCharCode(lmCode - 80)
+    end
+    return lmChar_arg
+end
+function mLowerChar(lmChar_arg)
+    lmCode = charCode(lmChar_arg)
+    if lmCode >= 65 and lmCode <= 90
+        return fromCharCode(lmCode + 32)
+    end
+    if lmCode >= 192 and lmCode <= 214
+        return fromCharCode(lmCode + 32)
+    end
+    if lmCode >= 216 and lmCode <= 222
+        return fromCharCode(lmCode + 32)
+    end
+    if lmCode == 376
+        return fromCharCode(255)
+    end
+    if lmCode == 939
+        return fromCharCode(181)
+    end
+    if lmCode == 304
+        return "i" + fromCharCode(775)
+    end
+    if lmCode >= 256 and lmCode <= 310 and lmCode % 2 == 0
+        return fromCharCode(lmCode + 1)
+    end
+    if lmCode >= 312 and lmCode <= 326 and lmCode % 2 == 0
+        return fromCharCode(lmCode + 1)
+    end
+    if lmCode >= 330 and lmCode <= 374 and lmCode % 2 == 0
+        return fromCharCode(lmCode + 1)
+    end
+    if lmCode >= 376 and lmCode <= 380 and lmCode % 2 == 0
+        return fromCharCode(lmCode + 1)
+    end
+    if lmCode >= 913 and lmCode <= 929
+        return fromCharCode(lmCode + 32)
+    end
+    if lmCode == 931
+        return fromCharCode(963)
+    end
+    if lmCode >= 931 and lmCode <= 939
+        return fromCharCode(lmCode + 32)
+    end
+    if lmCode >= 1024 and lmCode <= 1055
+        return fromCharCode(lmCode + 32)
+    end
+    if lmCode >= 1056 and lmCode <= 1071
+        return fromCharCode(lmCode + 80)
+    end
+    return lmChar_arg
+end
+$- ---------------------------------------------------------------------------
+   Character arrays, slices and substring search -$
+function lmStringChars(lmText_arg)
+    lmText(lmText_arg, "for lmStringChars")
+    lmOut = []
+    lmIndex = 0
+    while lmIndex < len(lmText_arg)
+    lmOut.add(lmText_arg[lmIndex])
+    lmIndex += 1
+end
+return lmOut
+end
+function lmJoinChars(lmChars_arg, lmFrom_arg, lmTo_arg)
+    lmOut = ""
+    lmIndex = lmFrom_arg
+    while lmIndex < lmTo_arg
+    lmOut += lmChars_arg[lmIndex]
+    lmIndex += 1
+end
+return lmOut
+end
+function lmMatchAt(lmChars_arg, lmStart_arg, lmNeedle_arg)
+    if lmStart_arg < 0
+        return false
+    end
+    if lmStart_arg + len(lmNeedle_arg) > len(lmChars_arg)
+        return false
+    end
+    lmIndex = 0
+    while lmIndex < len(lmNeedle_arg)
+    if lmChars_arg[lmStart_arg + lmIndex] != lmNeedle_arg[lmIndex]
+        return false
+    end
+    lmIndex += 1
+end
+return true
+end
+function lmFindFrom(lmChars_arg, lmNeedle_arg, lmStart_arg)
+    if len(lmNeedle_arg) == 0
+        return lmStart_arg
+    end
+    lmLast = len(lmChars_arg) - len(lmNeedle_arg)
+    lmIndex = lmStart_arg
+    while lmIndex <= lmLast
+    if lmMatchAt(lmChars_arg, lmIndex, lmNeedle_arg)
+        return lmIndex
+    end
+    lmIndex += 1
 end
 return -1
 end
-function lmJsonParseHex4(lmJsonParseHex4_state)
-    if lmJsonParseHex4_state.pos + 4 > len(lmJsonParseHex4_state.chars)
-        return lmJsonFail(lmJsonParseHex4_state, "Incomplete Unicode escape in JSON string")
+function lmFindLast(lmChars_arg, lmNeedle_arg)
+    if len(lmNeedle_arg) == 0
+        return len(lmChars_arg)
     end
-    lmJsonParseHex4_value = 0
-    lmJsonParseHex4_i = 0
-    while lmJsonParseHex4_i < 4
-    lmJsonParseHex4_digit = lmJsonHexValue(lmJsonParseHex4_state.chars[lmJsonParseHex4_state.pos])
-    if lmJsonParseHex4_digit < 0
-        return lmJsonFail(lmJsonParseHex4_state, "Invalid Unicode escape in JSON string")
+    lmIndex = len(lmChars_arg) - len(lmNeedle_arg)
+    while lmIndex >= 0
+    if lmMatchAt(lmChars_arg, lmIndex, lmNeedle_arg)
+        return lmIndex
     end
-    lmJsonParseHex4_value = lmJsonParseHex4_value * 16 + lmJsonParseHex4_digit
-    lmJsonParseHex4_state.pos += 1
-    lmJsonParseHex4_i += 1
+    lmIndex -= 1
 end
-return lmJsonParseHex4_value
+return -1
 end
-function lmJsonParseString(lmJsonParseString_state)
-    lmJsonParseString_state.pos += 1
-    lmJsonParseString_out = ""
-    while true
-    if lmJsonParseString_state.pos >= len(lmJsonParseString_state.chars)
-        return lmJsonFail(lmJsonParseString_state, "Unterminated JSON string")
-    end
-    lmJsonParseString_char = lmJsonParseString_state.chars[lmJsonParseString_state.pos]
-    lmJsonParseString_state.pos += 1
-    if lmJsonParseString_char == "\""
-        return lmJsonParseString_out
-    end
-    if lmJsonParseString_char == "\\"
-        if lmJsonParseString_state.pos >= len(lmJsonParseString_state.chars)
-            return lmJsonFail(lmJsonParseString_state, "Unterminated JSON escape sequence")
-        end
-        lmJsonParseString_escape = lmJsonParseString_state.chars[lmJsonParseString_state.pos]
-        lmJsonParseString_state.pos += 1
-        if lmJsonParseString_escape == "\""
-            lmJsonParseString_out += "\""
-        else if lmJsonParseString_escape == "\\"
-            lmJsonParseString_out += "\\"
-        else if lmJsonParseString_escape == "/"
-            lmJsonParseString_out += "/"
-        else if lmJsonParseString_escape == "b"
-            lmJsonParseString_out += ""
-        else if lmJsonParseString_escape == "f"
-            lmJsonParseString_out += ""
-        else if lmJsonParseString_escape == "n"
-            lmJsonParseString_out += "\n"
-        else if lmJsonParseString_escape == "r"
-            lmJsonParseString_out += ""
-        else if lmJsonParseString_escape == "t"
-            lmJsonParseString_out += "\t"
-        else if lmJsonParseString_escape == "u"
-            lmJsonParseString_code = lmJsonParseHex4(lmJsonParseString_state)
-            if lmJsonParseString_state.error != ""
-                return null
-            end
-            if lmJsonParseString_code >= 55296 and lmJsonParseString_code <= 57343
-                if lmJsonParseString_code > 56319
-                    return lmJsonFail(lmJsonParseString_state, "Expected a high surrogate in JSON string")
-                end
-                if lmJsonParseString_state.pos + 1 >= len(lmJsonParseString_state.chars) or lmJsonParseString_state.chars[lmJsonParseString_state.pos] != "\\" or lmJsonParseString_state.chars[lmJsonParseString_state.pos + 1] != "u"
-                    return lmJsonFail(lmJsonParseString_state, "Expected a low surrogate in JSON string")
-                end
-                lmJsonParseString_state.pos += 2
-                lmJsonParseString_low = lmJsonParseHex4(lmJsonParseString_state)
-                if lmJsonParseString_state.error != ""
-                    return null
-                end
-                if lmJsonParseString_low < 56320 or lmJsonParseString_low > 57343
-                    return lmJsonFail(lmJsonParseString_state, "Invalid low surrogate in JSON string")
-                end
-                lmJsonParseString_code = 65536 + (lmJsonParseString_code - 55296) * 1024 + (lmJsonParseString_low - 56320)
-            end
-            if lmJsonParseString_code >= 55296 and lmJsonParseString_code <= 57343
-                return lmJsonFail(lmJsonParseString_state, "Invalid Unicode escape in JSON string")
-            end
-            lmJsonParseString_out += fromCharCode(lmJsonParseString_code)
+function lmTakeChars(lmText_arg, lmCount_arg)
+    lmChars = lmStringChars(lmText_arg)
+    return lmJoinChars(lmChars, 0, lmMin(lmCount_arg, len(lmChars)))
+end
+function lmRepeatText(lmText_arg, lmCount_arg)
+    lmOut = ""
+    lmIndex = 0
+    while lmIndex < lmCount_arg
+    lmOut += lmText_arg
+    lmIndex += 1
+end
+return lmOut
+end
+function lmStringByteLength(lmText_arg)
+    lmChars = lmStringChars(lmText_arg)
+    lmTotal = 0
+    for lmChar in lmChars
+        lmCode = charCode(lmChar)
+        if lmCode <= 127
+            lmTotal += 1
+        else if lmCode <= 2047
+            lmTotal += 2
+        else if lmCode <= 65535
+            lmTotal += 3
         else
-            return lmJsonFail(lmJsonParseString_state, "Invalid JSON escape sequence")
+            lmTotal += 4
         end
-    else if charCode(lmJsonParseString_char) < 32
-        return lmJsonFail(lmJsonParseString_state, "Control character in JSON string")
-    else
-        lmJsonParseString_out += lmJsonParseString_char
     end
+    return lmTotal
+end
+$- ---------------------------------------------------------------------------
+   Native string module and string method parity -$
+function lmStringLength(lmText_arg)
+    return len(lmText(lmText_arg, "for string.length"))
+end
+function lmStringUpper(lmText_arg)
+    lmText(lmText_arg, "for string.upper")
+    lmOut = ""
+    for lmChar in lmStringChars(lmText_arg)
+        lmOut += lmUpperChar(lmChar)
+    end
+    return lmOut
+end
+function lmStringLower(lmText_arg)
+    lmText(lmText_arg, "for string.lower")
+    lmOut = ""
+    for lmChar in lmStringChars(lmText_arg)
+        lmOut += mLowerChar(lmChar)
+    end
+    return lmOut
+end
+function lmStringTrim(lmText_arg)
+    lmText(lmText_arg, "for string.trim")
+    lmChars = lmStringChars(lmText_arg)
+    lmFirst = 0
+    while lmFirst < len(lmChars) and lmIsWhitespaceCode(charCode(lmChars[lmFirst]))
+    lmFirst += 1
+end
+lmLast = len(lmChars)
+while lmLast > lmFirst and lmIsWhitespaceCode(charCode(lmChars[lmLast - 1]))
+lmLast -= 1
+end
+return lmJoinChars(lmChars, lmFirst, lmLast)
+end
+function lmStringSplit(lmText_arg, lmSeparator_arg)
+    lmText(lmText_arg, "for string.split")
+    lmText(lmSeparator_arg, "as the separator for string.split")
+    lmChars = lmStringChars(lmText_arg)
+    if len(lmSeparator_arg) == 0
+        return lmChars
+    end
+    lmNeedle = lmStringChars(lmSeparator_arg)
+    lmOut = []
+    lmPosition = 0
+    while true
+    lmFound = lmFindFrom(lmChars, lmNeedle, lmPosition)
+    if lmFound < 0
+        lmOut.add(lmJoinChars(lmChars, lmPosition, len(lmChars)))
+        return lmOut
+    end
+    lmOut.add(lmJoinChars(lmChars, lmPosition, lmFound))
+    lmPosition = lmFound + len(lmNeedle)
 end
 end
-function lmJsonValidNumber(lmJsonValidNumber_text)
-    lmJsonValidNumber_chars = lmChars(lmJsonValidNumber_text)
-    lmJsonValidNumber_size = len(lmJsonValidNumber_chars)
-    lmJsonValidNumber_pos = 0
-    if lmJsonValidNumber_size == 0
+function lmStringJoin(lmItems_arg, lmSeparator_arg)
+    lmArray(lmItems_arg, "as the array for string.join")
+    lmSeparator = ""
+    if lmSeparator_arg != null
+        lmSeparator = lmText(lmSeparator_arg, "as the separator for string.join")
+    end
+    lmOut = ""
+    lmIndex = 0
+    while lmIndex < len(lmItems_arg)
+    if lmIndex > 0
+        lmOut += lmSeparator
+    end
+    lmOut += toString(lmItems_arg[lmIndex])
+    lmIndex += 1
+end
+return lmOut
+end
+function lmStringReplace(lmText_arg, lmOld_arg, lmNew_arg)
+    lmText(lmText_arg, "for string.replace")
+    lmText(lmOld_arg, "as the text to replace for string.replace")
+    lmText(lmNew_arg, "as the replacement for string.replace")
+    lmChars = lmStringChars(lmText_arg)
+    if len(lmOld_arg) == 0
+        lmOut = lmNew_arg
+        for lmChar in lmChars
+            lmOut += lmChar + lmNew_arg
+        end
+        return lmOut
+    end
+    lmNeedle = lmStringChars(lmOld_arg)
+    lmOut = ""
+    lmPosition = 0
+    while true
+    lmFound = lmFindFrom(lmChars, lmNeedle, lmPosition)
+    if lmFound < 0
+        lmOut += lmJoinChars(lmChars, lmPosition, len(lmChars))
+        return lmOut
+    end
+    lmOut += lmJoinChars(lmChars, lmPosition, lmFound)
+    lmOut += lmNew_arg
+    lmPosition = lmFound + len(lmNeedle)
+end
+end
+function lmStringReverse(lmText_arg)
+    lmText(lmText_arg, "for string.reverse")
+    lmChars = lmStringChars(lmText_arg)
+    lmOut = ""
+    lmIndex = len(lmChars) - 1
+    while lmIndex >= 0
+    lmOut += lmChars[lmIndex]
+    lmIndex -= 1
+end
+return lmOut
+end
+function lmStringRepeat(lmText_arg, lmCount_arg)
+    lmText(lmText_arg, "for string.repeat")
+    lmCount = lmWhole(lmCount_arg, "as the repeat count for string.repeat")
+    assert(lmCount >= 0, "string.repeat expects a non-negative repeat count")
+    lmBytes = lmStringByteLength(lmText_arg)
+    assert(lmCount * lmBytes <= 10000000, "string.repeat would produce a string that is too long")
+    return lmRepeatText(lmText_arg, lmCount)
+end
+function lmStringPad(lmText_arg, lmWidth_arg, lmFill_arg, lmAlign_arg)
+    lmText(lmText_arg, "for string.pad")
+    lmWidth = lmWhole(lmWidth_arg, "as the width for string.pad")
+    assert(lmWidth >= 0, "string.pad expects a non-negative width")
+    lmFill = " "
+    if lmFill_arg != null
+        lmFill = lmText(lmFill_arg, "as the fill text for string.pad")
+    end
+    lmUnit = " "
+    if len(lmFill) > 0
+        lmUnit = lmFill[0]
+    end
+    lmAlign = "left"
+    if lmAlign_arg != null
+        lmAlign = lmText(lmAlign_arg, "as the alignment for string.pad")
+    end
+    lmCurrent = len(lmText_arg)
+    if lmCurrent >= lmWidth
+        return lmText_arg
+    end
+    lmMissing = lmWidth - lmCurrent
+    lmLeft = 0
+    if lmAlign == "right"
+        lmLeft = lmMissing
+    else if lmAlign == "both" or lmAlign == "center"
+        lmLeft = floor(lmMissing / 2)
+        if lmMissing % 2 == 1
+            lmLeft += 1
+        end
+    else if lmAlign != "left"
+        assert(false, "string.pad alignment must be 'left', 'right' or 'center'")
+    end
+    return lmRepeatText(lmUnit, lmLeft) + lmText_arg + lmRepeatText(lmUnit, lmMissing - lmLeft)
+end
+function lmStringPadLeft(lmText_arg, lmWidth_arg, lmFill_arg)
+    lmText(lmText_arg, "for padLeft")
+    lmWidth = lmWhole(lmWidth_arg, "as a target width for padLeft")
+    assert(lmWidth >= 0, "padLeft() expects a non-negative whole width")
+    lmMissing = lmMin(lmWidth, 100000) - len(lmText_arg)
+    if lmMissing <= 0
+        return lmText_arg
+    end
+    lmUnit = " "
+    if lmFill_arg != null
+        lmUnit = lmText(lmFill_arg, "as padding for padLeft")
+        if len(lmUnit) == 0
+            lmUnit = " "
+        end
+    end
+    lmPadding = lmTakeChars(lmRepeatText(lmUnit, lmMissing), lmMissing)
+    return lmPadding + lmText_arg
+end
+function lmStringPadRight(lmText_arg, lmWidth_arg, lmFill_arg)
+    lmText(lmText_arg, "for padRight")
+    lmWidth = lmWhole(lmWidth_arg, "as a target width for padRight")
+    assert(lmWidth >= 0, "padRight() expects a non-negative whole width")
+    lmMissing = lmMin(lmWidth, 100000) - len(lmText_arg)
+    if lmMissing <= 0
+        return lmText_arg
+    end
+    lmUnit = " "
+    if lmFill_arg != null
+        lmUnit = lmText(lmFill_arg, "as padding for padRight")
+        if len(lmUnit) == 0
+            lmUnit = " "
+        end
+    end
+    lmPadding = lmTakeChars(lmRepeatText(lmUnit, lmMissing), lmMissing)
+    return lmText_arg + lmPadding
+end
+function lmStringTruncate(lmText_arg, lmWidth_arg, lmSuffix_arg)
+    lmText(lmText_arg, "for truncate")
+    lmWidth = lmWhole(lmWidth_arg, "as a maximum width for truncate")
+    assert(lmWidth >= 0, "truncate() expects a non-negative whole width")
+    lmWidth = lmMin(lmWidth, 100000)
+    lmSuffix = "..."
+    if lmSuffix_arg != null
+        lmSuffix = lmText(lmSuffix_arg, "as a suffix for truncate")
+    end
+    lmChars = lmStringChars(lmText_arg)
+    if len(lmChars) <= lmWidth
+        return lmText_arg
+    end
+    lmSuffixChars = lmStringChars(lmSuffix)
+    lmKept = lmWidth - len(lmSuffixChars)
+    if lmKept < 0
+        lmKept = 0
+    end
+    lmOut = lmJoinChars(lmChars, 0, lmKept)
+    lmOut += lmJoinChars(lmSuffixChars, 0, lmMin(len(lmSuffixChars), lmWidth - lmKept))
+    return lmOut
+end
+function lmStringIndexOf(lmText_arg, lmNeedle_arg)
+    lmText(lmText_arg, "for string.indexOf")
+    lmText(lmNeedle_arg, "as the text to find for string.indexOf")
+    if len(lmNeedle_arg) == 0
+        return 0
+    end
+    return lmFindFrom(lmStringChars(lmText_arg), lmStringChars(lmNeedle_arg), 0)
+end
+function lmStringLastIndexOf(lmText_arg, lmNeedle_arg)
+    lmText(lmText_arg, "for string.lastIndexOf")
+    lmText(lmNeedle_arg, "as the text to find for string.lastIndexOf")
+    if len(lmNeedle_arg) == 0
+        return len(lmText_arg)
+    end
+    return lmFindLast(lmStringChars(lmText_arg), lmStringChars(lmNeedle_arg))
+end
+function lmStringContains(lmText_arg, lmNeedle_arg)
+    lmText(lmText_arg, "for string.contains")
+    lmText(lmNeedle_arg, "to search for with string.contains")
+    return lmStringIndexOf(lmText_arg, lmNeedle_arg) >= 0
+end
+function lmStringStartsWith(lmText_arg, lmPrefix_arg)
+    lmText(lmText_arg, "for string.startsWith")
+    lmText(lmPrefix_arg, "as the prefix for string.startsWith")
+    return lmMatchAt(lmStringChars(lmText_arg), 0, lmStringChars(lmPrefix_arg))
+end
+function lmStringEndsWith(lmText_arg, lmSuffix_arg)
+    lmText(lmText_arg, "for string.endsWith")
+    lmText(lmSuffix_arg, "as the suffix for string.endsWith")
+    lmChars = lmStringChars(lmText_arg)
+    return lmMatchAt(lmChars, len(lmChars) - len(lmSuffix_arg), lmStringChars(lmSuffix_arg))
+end
+function lmStringCharAt(lmText_arg, lmIndex_arg)
+    lmText(lmText_arg, "for string.charAt")
+    lmIndex = lmWhole(lmIndex_arg, "as the index for string.charAt")
+    lmLength = len(lmText_arg)
+    assert(lmIndex >= 0 and lmIndex < lmLength, "string.charAt index " + toString(lmIndex) + " is out of range for a " + toString(lmLength) + "-character string")
+    return lmText_arg[lmIndex]
+end
+function lmStringSlice(lmText_arg, lmStart_arg, lmEnd_arg)
+    lmText(lmText_arg, "for slice")
+    lmStart = lmWhole(lmStart_arg, "as a start index for slice")
+    lmLength = len(lmText_arg)
+    lmEnd = lmLength
+    if lmEnd_arg != null
+        lmEnd = lmWhole(lmEnd_arg, "as an end index for slice")
+    end
+    lmFrom = lmClampIndex(lmLength, lmStart)
+    lmTo = lmClampIndex(lmLength, lmEnd)
+    if lmTo < lmFrom
+        lmTo = lmFrom
+    end
+    return lmJoinChars(lmStringChars(lmText_arg), lmFrom, lmTo)
+end
+function lmStringSubstring(lmText_arg, lmStart_arg, lmEnd_arg)
+    lmText(lmText_arg, "for string.substring")
+    lmStart = lmWhole(lmStart_arg, "as the start for string.substring")
+    lmLength = len(lmText_arg)
+    lmEnd = lmLength
+    if lmEnd_arg != null
+        lmEnd = lmWhole(lmEnd_arg, "as the end for string.substring")
+    end
+    assert(lmStart >= 0 and lmStart <= lmEnd and lmEnd <= lmLength, "string.substring expects 0 <= start <= end <= length")
+    return lmJoinChars(lmStringChars(lmText_arg), lmStart, lmEnd)
+end
+function lmIsDecimalText(lmText_arg)
+    lmChars = lmStringChars(lmText_arg)
+    lmIndex = 0
+    if len(lmChars) == 0
         return false
     end
-    if lmJsonValidNumber_chars[0] == "-"
-        lmJsonValidNumber_pos = 1
+    if lmChars[0] == "+" or lmChars[0] == "-"
+        lmIndex += 1
     end
-    if lmJsonValidNumber_pos >= lmJsonValidNumber_size
+    if lmIndex >= len(lmChars)
         return false
     end
-    if lmJsonValidNumber_chars[lmJsonValidNumber_pos] == "0"
-        lmJsonValidNumber_pos += 1
-        if lmJsonValidNumber_pos < lmJsonValidNumber_size and lmAsciiDigit(lmJsonValidNumber_chars[lmJsonValidNumber_pos])
+    lmDigits = 0
+    while lmIndex < len(lmChars) and lmIsAsciiDigitCode(charCode(lmChars[lmIndex]))
+    lmDigits += 1
+    lmIndex += 1
+end
+if lmIndex < len(lmChars) and lmChars[lmIndex] == "."
+    lmIndex += 1
+    while lmIndex < len(lmChars) and lmIsAsciiDigitCode(charCode(lmChars[lmIndex]))
+    lmDigits += 1
+    lmIndex += 1
+end
+end
+if lmDigits == 0
+    return false
+end
+if lmIndex < len(lmChars) and (lmChars[lmIndex] == "e" or lmChars[lmIndex] == "E")
+    lmIndex += 1
+    if lmIndex < len(lmChars) and (lmChars[lmIndex] == "+" or lmChars[lmIndex] == "-")
+        lmIndex += 1
+    end
+    lmExponentDigits = 0
+    while lmIndex < len(lmChars) and lmIsAsciiDigitCode(charCode(lmChars[lmIndex]))
+    lmExponentDigits += 1
+    lmIndex += 1
+end
+if lmExponentDigits == 0
+    return false
+end
+end
+return lmIndex == len(lmChars)
+end
+function lmStringToNumber(lmText_arg)
+    lmText(lmText_arg, "for toNumber")
+    lmTrimmed = lmStringTrim(lmText_arg)
+    if not lmIsDecimalText(lmTrimmed)
+        return null
+    end
+    return toNumber(lmTrimmed)
+end
+function lmStringCapitalize(lmText_arg)
+    lmText(lmText_arg, "for capitalize")
+    if len(lmText_arg) == 0
+        return ""
+    end
+    lmOut = lmUpperChar(lmText_arg[0])
+    lmIndex = 1
+    while lmIndex < len(lmText_arg)
+    lmOut += lmText_arg[lmIndex]
+    lmIndex += 1
+end
+return lmOut
+end
+function lmStringTitleCase(lmText_arg)
+    lmText(lmText_arg, "for titleCase")
+    lmOut = ""
+    lmStartOfWord = true
+    for lmChar in lmStringChars(lmText_arg)
+        if lmIsWhitespaceCode(charCode(lmChar))
+            lmOut += lmChar
+            lmStartOfWord = true
+        else if lmStartOfWord
+            lmOut += lmUpperChar(lmChar)
+            lmStartOfWord = false
+        else
+            lmOut += mLowerChar(lmChar)
+        end
+    end
+    return lmOut
+end
+function lmStringSwapCase(lmText_arg)
+    lmText(lmText_arg, "for swapCase")
+    lmOut = ""
+    for lmChar in lmStringChars(lmText_arg)
+        lmCode = charCode(lmChar)
+        if lmIsUpperCode(lmCode)
+            lmOut += mLowerChar(lmChar)
+        else if lmIsLowerCode(lmCode)
+            lmOut += lmUpperChar(lmChar)
+        else
+            lmOut += lmChar
+        end
+    end
+    return lmOut
+end
+function lmAllWhitespace(lmText_arg, lmNonEmpty_arg)
+    lmText(lmText_arg, "for a character class predicate")
+    lmChars = lmStringChars(lmText_arg)
+    if lmNonEmpty_arg and len(lmChars) == 0
+        return false
+    end
+    for lmChar in lmChars
+        if not lmIsWhitespaceCode(charCode(lmChar))
             return false
         end
-    else if lmAsciiDigit(lmJsonValidNumber_chars[lmJsonValidNumber_pos])
-        while lmJsonValidNumber_pos < lmJsonValidNumber_size and lmAsciiDigit(lmJsonValidNumber_chars[lmJsonValidNumber_pos])
-        lmJsonValidNumber_pos += 1
+    end
+    return true
+end
+function lmStringIsBlank(lmText_arg)
+    return lmAllWhitespace(lmText_arg, false)
+end
+function lmStringIsWhitespace(lmText_arg)
+    return lmAllWhitespace(lmText_arg, true)
+end
+function lmStringIsEmpty(lmText_arg)
+    lmText(lmText_arg, "for string.isEmpty")
+    return len(lmText_arg) == 0
+end
+function lmStringIsDigit(lmText_arg)
+    lmText(lmText_arg, "for string.isDigit")
+    if len(lmText_arg) == 0
+        return false
+    end
+    for lmChar in lmStringChars(lmText_arg)
+        if not lmIsAsciiDigitCode(charCode(lmChar))
+            return false
+        end
+    end
+    return true
+end
+function lmStringIsNumeric(lmText_arg)
+    lmText(lmText_arg, "for isDigit")
+    if len(lmText_arg) == 0
+        return false
+    end
+    for lmChar in lmStringChars(lmText_arg)
+        if not lmIsNumericCode(charCode(lmChar))
+            return false
+        end
+    end
+    return true
+end
+function lmStringIsAlpha(lmText_arg)
+    lmText(lmText_arg, "for string.isAlpha")
+    if len(lmText_arg) == 0
+        return false
+    end
+    for lmChar in lmStringChars(lmText_arg)
+        if not lmIsAlphaCode(charCode(lmChar))
+            return false
+        end
+    end
+    return true
+end
+function lmStringIsAlphanumeric(lmText_arg)
+    lmText(lmText_arg, "for string.isAlphanumeric")
+    if len(lmText_arg) == 0
+        return false
+    end
+    for lmChar in lmStringChars(lmText_arg)
+        lmCode = charCode(lmChar)
+        if not lmIsAlphaCode(lmCode) and not lmIsAsciiDigitCode(lmCode)
+            return false
+        end
+    end
+    return true
+end
+function lmStripCarriageReturn(lmText_arg)
+    lmChars = lmStringChars(lmText_arg)
+    if len(lmChars) > 0 and lmChars[len(lmChars) - 1] == fromCharCode(13)
+        return lmJoinChars(lmChars, 0, len(lmChars) - 1)
+    end
+    return lmText_arg
+end
+function lmStringLines(lmText_arg)
+    lmText(lmText_arg, "for string.lines")
+    lmChars = lmStringChars(lmText_arg)
+    lmOut = []
+    lmCurrent = ""
+    for lmChar in lmChars
+        if lmChar == "\n"
+            lmOut.add(lmStripCarriageReturn(lmCurrent))
+            lmCurrent = ""
+        else
+            lmCurrent += lmChar
+        end
+    end
+    if len(lmCurrent) > 0
+        lmOut.add(lmStripCarriageReturn(lmCurrent))
+    end
+    return lmOut
+end
+$- ---------------------------------------------------------------------------
+   Module objects -$
+function lmStringModule()
+    lmModule = {}
+    lmModule.set("length", lmStringLength)
+    lmModule.set("charAt", lmStringCharAt)
+    lmModule.set("indexOf", lmStringIndexOf)
+    lmModule.set("lastIndexOf", lmStringLastIndexOf)
+    lmModule.set("substring", lmStringSubstring)
+    lmModule.set("lines", lmStringLines)
+    lmModule.set("upper", lmStringUpper)
+    lmModule.set("lower", lmStringLower)
+    lmModule.set("trim", lmStringTrim)
+    lmModule.set("split", lmStringSplit)
+    lmModule.set("join", lmStringJoin)
+    lmModule.set("replace", lmStringReplace)
+    lmModule.set("reverse", lmStringReverse)
+    lmModule.set("repeat", lmStringRepeat)
+    lmModule.set("pad", lmStringPad)
+    lmModule.set("contains", lmStringContains)
+    lmModule.set("startsWith", lmStringStartsWith)
+    lmModule.set("endsWith", lmStringEndsWith)
+    lmModule.set("isDigit", lmStringIsDigit)
+    lmModule.set("isAlpha", lmStringIsAlpha)
+    lmModule.set("isAlphanumeric", lmStringIsAlphanumeric)
+    lmModule.set("isWhitespace", lmStringIsWhitespace)
+    lmModule.set("isEmpty", lmStringIsEmpty)
+    lmModule.set("replaceAll", lmStringReplace)
+    lmModule.set("slice", lmStringSlice)
+    lmModule.set("toNumber", lmStringToNumber)
+    lmModule.set("capitalize", lmStringCapitalize)
+    lmModule.set("titleCase", lmStringTitleCase)
+    lmModule.set("padLeft", lmStringPadLeft)
+    lmModule.set("padRight", lmStringPadRight)
+    lmModule.set("chars", lmStringChars)
+    lmModule.set("swapCase", lmStringSwapCase)
+    lmModule.set("isBlank", lmStringIsBlank)
+    lmModule.set("isNumeric", lmStringIsNumeric)
+    lmModule.set("truncate", lmStringTruncate)
+    return lmModule
+end
+$- ---------------------------------------------------------------------------
+   JSON: compact and pretty writing -$
+function lmJsonIndent(lmLevel_arg)
+    lmOut = ""
+    lmIndex = 0
+    while lmIndex < lmLevel_arg
+    lmOut += "  "
+    lmIndex += 1
+end
+return lmOut
+end
+function lmJsonHex4(lmNumber_arg)
+    lmDigits = "0123456789abcdef"
+    lmOut = ""
+    lmIndex = 3
+    while lmIndex >= 0
+    lmOut = lmDigits[lmNumber_arg % 16] + lmOut
+    lmNumber_arg = floor(lmNumber_arg / 16)
+    lmIndex -= 1
+end
+return lmOut
+end
+function lmJsonQuote(lmText_arg)
+    lmText(lmText_arg, "for json.encode")
+    lmOut = "\""
+    for lmChar in lmStringChars(lmText_arg)
+        lmCode = charCode(lmChar)
+        if lmChar == "\""
+            lmOut += "\\\""
+        else if lmChar == "\\"
+            lmOut += "\\\\"
+        else if lmChar == "\n"
+            lmOut += "\\n"
+        else if lmCode == 13
+            lmOut += "\\r"
+        else if lmChar == "\t"
+            lmOut += "\\t"
+        else if lmCode == 8
+            lmOut += "\\b"
+        else if lmCode == 12
+            lmOut += "\\f"
+        else if lmCode < 32
+            lmOut += "\\u" + lmJsonHex4(lmCode)
+        else
+            lmOut += lmChar
+        end
+    end
+    return lmOut + "\""
+end
+function lmJsonWrite(lmValue_arg, lmDepth_arg, lmPretty_arg)
+    if lmDepth_arg > 100
+        assert(false, "JSON value is nested too deeply")
+    end
+    lmKind = type(lmValue_arg)
+    if lmKind == "null"
+        return "null"
+    end
+    if lmKind == "boolean"
+        if lmValue_arg
+            return "true"
+        end
+        return "false"
+    end
+    if lmKind == "number"
+        assert(lmIsFinite(lmValue_arg), "Cannot encode a non-finite number as JSON")
+        return toString(lmValue_arg)
+    end
+    if lmKind == "string"
+        return lmJsonQuote(lmValue_arg)
+    end
+    if lmKind == "array"
+        lmLength = len(lmValue_arg)
+        if lmLength == 0
+            return "[]"
+        end
+        lmOut = "["
+        lmIndex = 0
+        while lmIndex < lmLength
+        if lmPretty_arg
+            lmOut += "\n" + lmJsonIndent(lmDepth_arg + 1)
+        end
+        lmOut += lmJsonWrite(lmValue_arg[lmIndex], lmDepth_arg + 1, lmPretty_arg)
+        if lmIndex + 1 < lmLength
+            lmOut += ","
+        end
+        lmIndex += 1
+    end
+    if lmPretty_arg
+        lmOut += "\n" + lmJsonIndent(lmDepth_arg)
+    end
+    return lmOut + "]"
+end
+if lmKind == "object"
+    lmKeys = lmValue_arg.keys()
+    lmLength = len(lmKeys)
+    if lmLength == 0
+        return "\{\}"
+    end
+    lmOut = "\{"
+    lmIndex = 0
+    while lmIndex < lmLength
+    if lmPretty_arg
+        lmOut += "\n" + lmJsonIndent(lmDepth_arg + 1)
+    end
+    lmOut += lmJsonQuote(lmKeys[lmIndex]) + ":"
+    if lmPretty_arg
+        lmOut += " "
+    end
+    lmOut += lmJsonWrite(lmValue_arg.get(lmKeys[lmIndex]), lmDepth_arg + 1, lmPretty_arg)
+    if lmIndex + 1 < lmLength
+        lmOut += ","
+    end
+    lmIndex += 1
+end
+if lmPretty_arg
+    lmOut += "\n" + lmJsonIndent(lmDepth_arg)
+end
+return lmOut + "\}"
+end
+assert(false, "Cannot encode a " + lmKind + " as JSON")
+end
+function lmJsonEncode(lmValue_arg)
+    return lmJsonWrite(lmValue_arg, 0, false)
+end
+function lmJsonPretty(lmValue_arg)
+    return lmJsonWrite(lmValue_arg, 0, true)
+end
+$- ---------------------------------------------------------------------------
+   JSON: parsing. Parse helpers return [ok, value, position] instead of raising
+   so that isValid can share exactly the same grammar as decode. -$
+function lmJsonSkip(lmChars_arg, lmPosition_arg)
+    lmPosition = lmPosition_arg
+    while lmPosition < len(lmChars_arg)
+    lmCode = charCode(lmChars_arg[lmPosition])
+    if lmCode != 32 and lmCode != 9 and lmCode != 10 and lmCode != 13
+        return lmPosition
+    end
+    lmPosition += 1
+end
+return lmPosition
+end
+function lmJsonParseHex4(lmChars_arg, lmPosition_arg)
+    if lmPosition_arg + 4 > len(lmChars_arg)
+        return [false, 0, lmPosition_arg]
+    end
+    lmValue = 0
+    lmIndex = 0
+    while lmIndex < 4
+    lmCode = charCode(lmChars_arg[lmPosition_arg + lmIndex])
+    if lmCode >= 48 and lmCode <= 57
+        lmDigit = lmCode - 48
+    else if lmCode >= 65 and lmCode <= 70
+        lmDigit = lmCode - 55
+    else if lmCode >= 97 and lmCode <= 102
+        lmDigit = lmCode - 87
+    else
+        return [false, 0, lmPosition_arg + lmIndex]
+    end
+    lmValue = lmValue * 16 + lmDigit
+    lmIndex += 1
+end
+return [true, lmValue, lmPosition_arg + 4]
+end
+function lmJsonParseString(lmChars_arg, lmPosition_arg)
+    lmPosition = lmPosition_arg + 1
+    lmOut = ""
+    while true
+    if lmPosition >= len(lmChars_arg)
+        return [false, null, lmPosition]
+    end
+    lmChar = lmChars_arg[lmPosition]
+    lmPosition += 1
+    if lmChar == "\""
+        return [true, lmOut, lmPosition]
+    end
+    if lmChar == "\\"
+        if lmPosition >= len(lmChars_arg)
+            return [false, null, lmPosition]
+        end
+        lmEscape = lmChars_arg[lmPosition]
+        lmPosition += 1
+        if lmEscape == "\""
+            lmOut += "\""
+        else if lmEscape == "\\"
+            lmOut += "\\"
+        else if lmEscape == "/"
+            lmOut += "/"
+        else if lmEscape == "b"
+            lmOut += fromCharCode(8)
+        else if lmEscape == "f"
+            lmOut += fromCharCode(12)
+        else if lmEscape == "n"
+            lmOut += "\n"
+        else if lmEscape == "r"
+            lmOut += fromCharCode(13)
+        else if lmEscape == "t"
+            lmOut += "\t"
+        else if lmEscape == "u"
+            lmHigh = lmJsonParseHex4(lmChars_arg, lmPosition)
+            if not lmHigh[0]
+                return [false, null, lmHigh[2]]
+            end
+            lmCode = lmHigh[1]
+            lmPosition = lmHigh[2]
+            if lmCode >= 55296 and lmCode <= 56319
+                if lmPosition + 1 >= len(lmChars_arg)
+                    return [false, null, lmPosition]
+                end
+                if lmChars_arg[lmPosition] != "\\" or lmChars_arg[lmPosition + 1] != "u"
+                    return [false, null, lmPosition]
+                end
+                lmLow = lmJsonParseHex4(lmChars_arg, lmPosition + 2)
+                if not lmLow[0]
+                    return [false, null, lmLow[2]]
+                end
+                if lmLow[1] < 56320 or lmLow[1] > 57343
+                    return [false, null, lmLow[2]]
+                end
+                lmCode = 65536 + (lmCode - 55296) * 1024 + (lmLow[1] - 56320)
+                lmPosition = lmLow[2]
+            end
+            if lmCode >= 56320 and lmCode <= 57343
+                return [false, null, lmPosition]
+            end
+            lmOut += fromCharCode(lmCode)
+        else
+            return [false, null, lmPosition]
+        end
+    else if charCode(lmChar) < 32
+        return [false, null, lmPosition - 1]
+    else
+        lmOut += lmChar
+    end
+end
+end
+function lmJsonIsNumberChar(lmChar_arg)
+    lmCode = charCode(lmChar_arg)
+    if lmIsAsciiDigitCode(lmCode)
+        return true
+    end
+    return lmChar_arg == "-" or lmChar_arg == "+" or lmChar_arg == "." or lmChar_arg == "e" or lmChar_arg == "E"
+end
+function lmJsonValidNumber(lmText_arg)
+    lmChars = lmStringChars(lmText_arg)
+    lmIndex = 0
+    if len(lmChars) == 0
+        return false
+    end
+    if lmChars[0] == "-"
+        lmIndex += 1
+    end
+    if lmIndex >= len(lmChars)
+        return false
+    end
+    if lmChars[lmIndex] == "0"
+        lmIndex += 1
+        if lmIndex < len(lmChars) and lmIsAsciiDigitCode(charCode(lmChars[lmIndex]))
+            return false
+        end
+    else if lmIsAsciiDigitCode(charCode(lmChars[lmIndex]))
+        while lmIndex < len(lmChars) and lmIsAsciiDigitCode(charCode(lmChars[lmIndex]))
+        lmIndex += 1
     end
 else
     return false
 end
-if lmJsonValidNumber_pos < lmJsonValidNumber_size and lmJsonValidNumber_chars[lmJsonValidNumber_pos] == "."
-    lmJsonValidNumber_pos += 1
-    if lmJsonValidNumber_pos >= lmJsonValidNumber_size or not lmAsciiDigit(lmJsonValidNumber_chars[lmJsonValidNumber_pos])
+if lmIndex < len(lmChars) and lmChars[lmIndex] == "."
+    lmIndex += 1
+    if lmIndex >= len(lmChars) or not lmIsAsciiDigitCode(charCode(lmChars[lmIndex]))
         return false
     end
-    while lmJsonValidNumber_pos < lmJsonValidNumber_size and lmAsciiDigit(lmJsonValidNumber_chars[lmJsonValidNumber_pos])
-    lmJsonValidNumber_pos += 1
+    while lmIndex < len(lmChars) and lmIsAsciiDigitCode(charCode(lmChars[lmIndex]))
+    lmIndex += 1
 end
-end
-if lmJsonValidNumber_pos < lmJsonValidNumber_size
-    lmJsonValidNumber_exp = lmJsonValidNumber_chars[lmJsonValidNumber_pos]
-    if lmJsonValidNumber_exp == "e" or lmJsonValidNumber_exp == "E"
-        lmJsonValidNumber_pos += 1
-        if lmJsonValidNumber_pos < lmJsonValidNumber_size
-            lmJsonValidNumber_sign = lmJsonValidNumber_chars[lmJsonValidNumber_pos]
-            if lmJsonValidNumber_sign == "+" or lmJsonValidNumber_sign == "-"
-                lmJsonValidNumber_pos += 1
-            end
-        end
-        if lmJsonValidNumber_pos >= lmJsonValidNumber_size or not lmAsciiDigit(lmJsonValidNumber_chars[lmJsonValidNumber_pos])
-            return false
-        end
-        while lmJsonValidNumber_pos < lmJsonValidNumber_size and lmAsciiDigit(lmJsonValidNumber_chars[lmJsonValidNumber_pos])
-        lmJsonValidNumber_pos += 1
+if lmIndex < len(lmChars) and (lmChars[lmIndex] == "e" or lmChars[lmIndex] == "E")
+    lmIndex += 1
+    if lmIndex < len(lmChars) and (lmChars[lmIndex] == "+" or lmChars[lmIndex] == "-")
+        lmIndex += 1
     end
+    if lmIndex >= len(lmChars) or not lmIsAsciiDigitCode(charCode(lmChars[lmIndex]))
+        return false
+    end
+    while lmIndex < len(lmChars) and lmIsAsciiDigitCode(charCode(lmChars[lmIndex]))
+    lmIndex += 1
 end
 end
-return lmJsonValidNumber_pos == lmJsonValidNumber_size
 end
-function lmJsonParseNumber(lmJsonParseNumber_state)
-    lmJsonParseNumber_start = lmJsonParseNumber_state.pos
-    while lmJsonParseNumber_state.pos < len(lmJsonParseNumber_state.chars)
-    lmJsonParseNumber_char = lmJsonParseNumber_state.chars[lmJsonParseNumber_state.pos]
-    if lmAsciiDigit(lmJsonParseNumber_char) or lmJsonParseNumber_char == "-" or lmJsonParseNumber_char == "+" or lmJsonParseNumber_char == "." or lmJsonParseNumber_char == "e" or lmJsonParseNumber_char == "E"
-        lmJsonParseNumber_state.pos += 1
+return lmIndex == len(lmChars)
+end
+function lmJsonParseNumber(lmChars_arg, lmPosition_arg)
+    lmStart = lmPosition_arg
+    while lmPosition_arg < len(lmChars_arg) and lmJsonIsNumberChar(lmChars_arg[lmPosition_arg])
+    lmPosition_arg += 1
+end
+lmNumberText = lmJoinChars(lmChars_arg, lmStart, lmPosition_arg)
+if not lmJsonValidNumber(lmNumberText)
+    return [false, null, lmStart]
+end
+return [true, toNumber(lmNumberText), lmPosition_arg]
+end
+function lmJsonParseValue(lmChars_arg, lmPosition_arg)
+    lmPosition = lmJsonSkip(lmChars_arg, lmPosition_arg)
+    if lmPosition >= len(lmChars_arg)
+        return [false, null, lmPosition]
+    end
+    lmChar = lmChars_arg[lmPosition]
+    if lmChar == "\""
+        return lmJsonParseString(lmChars_arg, lmPosition)
+    end
+    if lmChar == "\{"
+        return lmJsonParseObject(lmChars_arg, lmPosition)
+    end
+    if lmChar == "["
+        return lmJsonParseArray(lmChars_arg, lmPosition)
+    end
+    if lmMatchAt(lmChars_arg, lmPosition, lmStringChars("true"))
+        return [true, true, lmPosition + 4]
+    end
+    if lmMatchAt(lmChars_arg, lmPosition, lmStringChars("false"))
+        return [true, false, lmPosition + 5]
+    end
+    if lmMatchAt(lmChars_arg, lmPosition, lmStringChars("null"))
+        return [true, null, lmPosition + 4]
+    end
+    if lmChar == "-" or lmIsAsciiDigitCode(charCode(lmChar))
+        return lmJsonParseNumber(lmChars_arg, lmPosition)
+    end
+    return [false, null, lmPosition]
+end
+function lmJsonParseArray(lmChars_arg, lmPosition_arg)
+    lmPosition = lmJsonSkip(lmChars_arg, lmPosition_arg + 1)
+    lmOut = []
+    if lmPosition < len(lmChars_arg) and lmChars_arg[lmPosition] == "]"
+        return [true, lmOut, lmPosition + 1]
+    end
+    while true
+    lmParsed = lmJsonParseValue(lmChars_arg, lmPosition)
+    if not lmParsed[0]
+        return lmParsed
+    end
+    lmOut.add(lmParsed[1])
+    lmPosition = lmJsonSkip(lmChars_arg, lmParsed[2])
+    if lmPosition >= len(lmChars_arg)
+        return [false, null, lmPosition]
+    end
+    if lmChars_arg[lmPosition] == ","
+        lmPosition = lmJsonSkip(lmChars_arg, lmPosition + 1)
         continue
     end
-    break
+    if lmChars_arg[lmPosition] == "]"
+        return [true, lmOut, lmPosition + 1]
+    end
+    return [false, null, lmPosition]
 end
-lmJsonParseNumber_text = lmJsonTailSlice(lmJsonParseNumber_state, lmJsonParseNumber_start, lmJsonParseNumber_state.pos)
-if not lmJsonValidNumber(lmJsonParseNumber_text)
-    return lmJsonFail(lmJsonParseNumber_state, "Invalid JSON number '" + lmJsonParseNumber_text + "'")
 end
-return parseFloat(lmJsonParseNumber_text)
-end
-function lmJsonTailSlice(lmJsonTailSlice_state, lmJsonTailSlice_from, lmJsonTailSlice_to)
-    return join(slice(lmJsonTailSlice_state.chars, lmJsonTailSlice_from, lmJsonTailSlice_to), "")
-end
-function lmJsonParseArray(lmJsonParseArray_state)
-    lmJsonParseArray_state.pos += 1
-    lmJsonParseArray_items = []
-    lmJsonSkipWs(lmJsonParseArray_state)
-    if lmJsonParseArray_state.pos < len(lmJsonParseArray_state.chars) and lmJsonParseArray_state.chars[lmJsonParseArray_state.pos] == "]"
-        lmJsonParseArray_state.pos += 1
-        return lmJsonParseArray_items
+function lmJsonParseObject(lmChars_arg, lmPosition_arg)
+    lmPosition = lmJsonSkip(lmChars_arg, lmPosition_arg + 1)
+    lmOut = {}
+    if lmPosition < len(lmChars_arg) and lmChars_arg[lmPosition] == "\}"
+        return [true, lmOut, lmPosition + 1]
     end
     while true
-    lmJsonSkipWs(lmJsonParseArray_state)
-    lmJsonParseArray_value = lmJsonParseValue(lmJsonParseArray_state)
-    if lmJsonParseArray_state.error != ""
-        return null
+    if lmPosition >= len(lmChars_arg) or lmChars_arg[lmPosition] != "\""
+        return [false, null, lmPosition]
     end
-    lmJsonParseArray_items.add(lmJsonParseArray_value)
-    lmJsonSkipWs(lmJsonParseArray_state)
-    if lmJsonParseArray_state.pos >= len(lmJsonParseArray_state.chars)
-        return lmJsonFail(lmJsonParseArray_state, "Expected ',' or ']' at position " + toString(lmJsonParseArray_state.pos))
+    lmKey = lmJsonParseString(lmChars_arg, lmPosition)
+    if not lmKey[0]
+        return lmKey
     end
-    lmJsonParseArray_char = lmJsonParseArray_state.chars[lmJsonParseArray_state.pos]
-    lmJsonParseArray_state.pos += 1
-    if lmJsonParseArray_char == "]"
-        return lmJsonParseArray_items
+    lmPosition = lmJsonSkip(lmChars_arg, lmKey[2])
+    if lmPosition >= len(lmChars_arg) or lmChars_arg[lmPosition] != ":"
+        return [false, null, lmPosition]
     end
-    if lmJsonParseArray_char != ","
-        return lmJsonFail(lmJsonParseArray_state, "Expected ',' or ']' at position " + toString(lmJsonParseArray_state.pos - 1))
+    lmParsed = lmJsonParseValue(lmChars_arg, lmPosition + 1)
+    if not lmParsed[0]
+        return lmParsed
     end
+    lmOut.set(lmKey[1], lmParsed[1])
+    lmPosition = lmJsonSkip(lmChars_arg, lmParsed[2])
+    if lmPosition >= len(lmChars_arg)
+        return [false, null, lmPosition]
+    end
+    if lmChars_arg[lmPosition] == ","
+        lmPosition = lmJsonSkip(lmChars_arg, lmPosition + 1)
+        continue
+    end
+    if lmChars_arg[lmPosition] == "\}"
+        return [true, lmOut, lmPosition + 1]
+    end
+    return [false, null, lmPosition]
 end
 end
-function lmJsonParseObject(lmJsonParseObject_state)
-    lmJsonParseObject_state.pos += 1
-    lmJsonParseObject_fields = {}
-    lmJsonSkipWs(lmJsonParseObject_state)
-    if lmJsonParseObject_state.pos < len(lmJsonParseObject_state.chars) and lmJsonParseObject_state.chars[lmJsonParseObject_state.pos] == "\}"
-        lmJsonParseObject_state.pos += 1
-        return lmJsonParseObject_fields
+function lmJsonDecode(lmText_arg)
+    lmText(lmText_arg, "for json.decode")
+    lmChars = lmStringChars(lmText_arg)
+    lmParsed = lmJsonParseValue(lmChars, 0)
+    if not lmParsed[0]
+        assert(false, "Invalid JSON text")
     end
-    while true
-    lmJsonSkipWs(lmJsonParseObject_state)
-    if lmJsonParseObject_state.pos >= len(lmJsonParseObject_state.chars) or lmJsonParseObject_state.chars[lmJsonParseObject_state.pos] != "\""
-        return lmJsonFail(lmJsonParseObject_state, "Expected a string key at position " + toString(lmJsonParseObject_state.pos))
+    lmPosition = lmJsonSkip(lmChars, lmParsed[2])
+    if lmPosition != len(lmChars)
+        assert(false, "Unexpected trailing JSON characters at position " + toString(lmPosition))
     end
-    lmJsonParseObject_key = lmJsonParseString(lmJsonParseObject_state)
-    if lmJsonParseObject_state.error != ""
-        return null
-    end
-    lmJsonSkipWs(lmJsonParseObject_state)
-    if lmJsonParseObject_state.pos >= len(lmJsonParseObject_state.chars) or lmJsonParseObject_state.chars[lmJsonParseObject_state.pos] != ":"
-        return lmJsonFail(lmJsonParseObject_state, "Expected ':' at position " + toString(lmJsonParseObject_state.pos))
-    end
-    lmJsonParseObject_state.pos += 1
-    lmJsonSkipWs(lmJsonParseObject_state)
-    lmJsonParseObject_value = lmJsonParseValue(lmJsonParseObject_state)
-    if lmJsonParseObject_state.error != ""
-        return null
-    end
-    lmJsonParseObject_fields.set(lmJsonParseObject_key, lmJsonParseObject_value)
-    lmJsonSkipWs(lmJsonParseObject_state)
-    if lmJsonParseObject_state.pos >= len(lmJsonParseObject_state.chars)
-        return lmJsonFail(lmJsonParseObject_state, "Expected ',' or '\}' at position " + toString(lmJsonParseObject_state.pos))
-    end
-    lmJsonParseObject_char = lmJsonParseObject_state.chars[lmJsonParseObject_state.pos]
-    lmJsonParseObject_state.pos += 1
-    if lmJsonParseObject_char == "\}"
-        return lmJsonParseObject_fields
-    end
-    if lmJsonParseObject_char != ","
-        return lmJsonFail(lmJsonParseObject_state, "Expected ',' or '\}' at position " + toString(lmJsonParseObject_state.pos - 1))
-    end
+    return lmParsed[1]
 end
+function lmJsonIsValid(lmText_arg)
+    if type(lmText_arg) != "string"
+        return false
+    end
+    lmChars = lmStringChars(lmText_arg)
+    lmParsed = lmJsonParseValue(lmChars, 0)
+    if not lmParsed[0]
+        return false
+    end
+    return lmJsonSkip(lmChars, lmParsed[2]) == len(lmChars)
 end
-function lmJsonParseValue(lmJsonParseValue_state)
-    if lmJsonParseValue_state.error != ""
-        return null
+$- ---------------------------------------------------------------------------
+   JSON: dotted paths -$
+function lmJsonIndex(lmSegment_arg)
+    if len(lmSegment_arg) == 0
+        return -1
     end
-    lmJsonSkipWs(lmJsonParseValue_state)
-    if lmJsonParseValue_state.pos >= len(lmJsonParseValue_state.chars)
-        return lmJsonFail(lmJsonParseValue_state, "Unexpected JSON character at position " + toString(lmJsonParseValue_state.pos))
+    lmStart = 0
+    if lmSegment_arg[0] == "+"
+        lmStart = 1
     end
-    lmJsonParseValue_char = lmJsonParseValue_state.chars[lmJsonParseValue_state.pos]
-    if lmJsonParseValue_char == "\""
-        return lmJsonParseString(lmJsonParseValue_state)
+    if lmStart >= len(lmSegment_arg)
+        return -1
     end
-    if lmJsonParseValue_char == "\{"
-        return lmJsonParseObject(lmJsonParseValue_state)
+    lmIndex = lmStart
+    while lmIndex < len(lmSegment_arg)
+    if not lmIsAsciiDigitCode(charCode(lmSegment_arg[lmIndex]))
+        return -1
     end
-    if lmJsonParseValue_char == "["
-        return lmJsonParseArray(lmJsonParseValue_state)
+    lmIndex += 1
+end
+return toNumber(lmSegment_arg)
+end
+function lmJsonGet(lmRoot_arg, lmPath_arg)
+    lmText(lmPath_arg, "as the path for json.get")
+    if len(lmPath_arg) == 0
+        return lmRoot_arg
     end
-    if lmJsonParseValue_char == "t"
-        if lmJsonConsumeLiteral(lmJsonParseValue_state, "true")
+    lmSegments = lmStringSplit(lmPath_arg, ".")
+    lmCurrent = lmRoot_arg
+    for lmSegment in lmSegments
+        lmKind = type(lmCurrent)
+        if lmKind == "object"
+            lmCurrent = lmCurrent.get(lmSegment)
+        else if lmKind == "array"
+            lmIndex = lmJsonIndex(lmSegment)
+            if lmIndex < 0 or lmIndex >= len(lmCurrent)
+                lmCurrent = null
+            else
+                lmCurrent = lmCurrent[lmIndex]
+            end
+        else
+            lmCurrent = null
+        end
+    end
+    return lmCurrent
+end
+function lmJsonSetAt(lmContainer_arg, lmSegments_arg, lmAt_arg, lmValue_arg)
+    lmSegment = lmSegments_arg[lmAt_arg]
+    lmLast = lmAt_arg == len(lmSegments_arg) - 1
+    lmKind = type(lmContainer_arg)
+    if lmKind == "object"
+        if lmLast
+            lmContainer_arg.set(lmSegment, lmValue_arg)
             return true
         end
-        return lmJsonFail(lmJsonParseValue_state, "Unexpected JSON character at position " + toString(lmJsonParseValue_state.pos))
-    end
-    if lmJsonParseValue_char == "f"
-        if lmJsonConsumeLiteral(lmJsonParseValue_state, "false")
+        lmChild = lmContainer_arg.get(lmSegment)
+        if lmChild == null
+            lmChild = {}
+            lmContainer_arg.set(lmSegment, lmChild)
+        else if type(lmChild) != "object" and type(lmChild) != "array"
             return false
         end
-        return lmJsonFail(lmJsonParseValue_state, "Unexpected JSON character at position " + toString(lmJsonParseValue_state.pos))
+        return lmJsonSetAt(lmChild, lmSegments_arg, lmAt_arg + 1, lmValue_arg)
     end
-    if lmJsonParseValue_char == "n"
-        if lmJsonConsumeLiteral(lmJsonParseValue_state, "null")
-            return null
+    if lmKind == "array"
+        lmIndex = lmJsonIndex(lmSegment)
+        if lmIndex < 0
+            return false
         end
-        return lmJsonFail(lmJsonParseValue_state, "Unexpected JSON character at position " + toString(lmJsonParseValue_state.pos))
-    end
-    if lmJsonParseValue_char == "-" or lmAsciiDigit(lmJsonParseValue_char)
-        return lmJsonParseNumber(lmJsonParseValue_state)
-    end
-    return lmJsonFail(lmJsonParseValue_state, "Unexpected JSON character at position " + toString(lmJsonParseValue_state.pos))
-end
-function lmJsonDecode(lmJsonDecode_text)
-    assert(type(lmJsonDecode_text) == "string", "json.decode expects a string")
-    lmJsonDecode_state = lmJsonState(lmJsonDecode_text, true)
-    lmJsonDecode_value = lmJsonParseValue(lmJsonDecode_state)
-    lmJsonSkipWs(lmJsonDecode_state)
-    assert(lmJsonDecode_state.pos == len(lmJsonDecode_state.chars), "Unexpected trailing JSON characters at position " + toString(lmJsonDecode_state.pos))
-    return lmJsonDecode_value
-end
-function lmJsonIsValid(lmJsonIsValid_text)
-    if type(lmJsonIsValid_text) != "string"
-        return false
-    end
-    lmJsonIsValid_state = lmJsonState(lmJsonIsValid_text, false)
-    lmJsonParseValue(lmJsonIsValid_state)
-    if lmJsonIsValid_state.error != ""
-        return false
-    end
-    lmJsonSkipWs(lmJsonIsValid_state)
-    return lmJsonIsValid_state.pos == len(lmJsonIsValid_state.chars)
-end
-$- ---------------------------------------------------------------------------
-   JSON paths and pretty printing
-   --------------------------------------------------------------------------- -$
-function lmJsonIndent(lmJsonIndent_level)
-    return lmRepeatText("  ", lmJsonIndent_level)
-end
-function lmJsonPrettyInner(lmJsonPrettyInner_value, lmJsonPrettyInner_level)
-    if lmJsonPrettyInner_level > 100
-        assert(false, "JSON value is nested too deeply")
-    end
-    lmJsonPrettyInner_type = type(lmJsonPrettyInner_value)
-    if lmJsonPrettyInner_type == "array"
-        if len(lmJsonPrettyInner_value) == 0
-            return "[]"
-        end
-        lmJsonPrettyInner_out = "[\n"
-        lmJsonPrettyInner_i = 0
-        while lmJsonPrettyInner_i < len(lmJsonPrettyInner_value)
-        lmJsonPrettyInner_out += lmJsonIndent(lmJsonPrettyInner_level + 1)
-        lmJsonPrettyInner_out += lmJsonPrettyInner(lmJsonPrettyInner_value[lmJsonPrettyInner_i], lmJsonPrettyInner_level + 1)
-        if lmJsonPrettyInner_i + 1 < len(lmJsonPrettyInner_value)
-            lmJsonPrettyInner_out += ","
-        end
-        lmJsonPrettyInner_out += "\n"
-        lmJsonPrettyInner_i += 1
-    end
-    return lmJsonPrettyInner_out + lmJsonIndent(lmJsonPrettyInner_level) + "]"
-end
-if lmJsonPrettyInner_type == "object"
-    lmJsonPrettyInner_keys = keys(lmJsonPrettyInner_value)
-    if len(lmJsonPrettyInner_keys) == 0
-        return "\{\}"
-    end
-    lmJsonPrettyInner_out = "\{\n"
-    lmJsonPrettyInner_i = 0
-    while lmJsonPrettyInner_i < len(lmJsonPrettyInner_keys)
-    lmJsonPrettyInner_out += lmJsonIndent(lmJsonPrettyInner_level + 1)
-    lmJsonPrettyInner_key = lmJsonPrettyInner_keys[lmJsonPrettyInner_i]
-    lmJsonPrettyInner_out += lmJsonQuote(lmJsonPrettyInner_key) + ": "
-    lmJsonPrettyInner_out += lmJsonPrettyInner(lmJsonPrettyInner_value.get(lmJsonPrettyInner_key), lmJsonPrettyInner_level + 1)
-    if lmJsonPrettyInner_i + 1 < len(lmJsonPrettyInner_keys)
-        lmJsonPrettyInner_out += ","
-    end
-    lmJsonPrettyInner_out += "\n"
-    lmJsonPrettyInner_i += 1
-end
-return lmJsonPrettyInner_out + lmJsonIndent(lmJsonPrettyInner_level) + "\}"
-end
-return lmJsonEncodeInner(lmJsonPrettyInner_value, lmJsonPrettyInner_level)
-end
-function lmJsonPretty(lmJsonPretty_value)
-    return lmJsonPrettyInner(lmJsonPretty_value, 0)
-end
-function lmJsonArrayIndex(lmJsonArrayIndex_segment)
-    if not lmNumericText(lmJsonArrayIndex_segment)
-        return -1
-    end
-    lmJsonArrayIndex_number = parseFloat(lmJsonArrayIndex_segment)
-    if not lmIndex(lmJsonArrayIndex_number)
-        return -1
-    end
-    return lmJsonArrayIndex_number
-end
-function lmJsonGet(lmJsonGet_root, lmJsonGet_path)
-    assert(type(lmJsonGet_path) == "string", "json.get expects a path string")
-    if lmJsonGet_path == ""
-        return lmJsonGet_root
-    end
-    lmJsonGet_segments = split(lmJsonGet_path, ".")
-    lmJsonGet_current = lmJsonGet_root
-    lmJsonGet_i = 0
-    while lmJsonGet_i < len(lmJsonGet_segments)
-    lmJsonGet_segment = lmJsonGet_segments[lmJsonGet_i]
-    if type(lmJsonGet_current) == "object"
-        lmJsonGet_current = lmJsonGet_current.get(lmJsonGet_segment, null)
-    else if type(lmJsonGet_current) == "array"
-        lmJsonGet_index = lmJsonArrayIndex(lmJsonGet_segment)
-        if lmJsonGet_index < 0 or lmJsonGet_index >= len(lmJsonGet_current)
-            lmJsonGet_current = null
-        else
-            lmJsonGet_current = lmJsonGet_current[lmJsonGet_index]
-        end
-    else
-        lmJsonGet_current = null
-    end
-    lmJsonGet_i += 1
-end
-return lmJsonGet_current
-end
-function lmJsonSetAt(lmJsonSetAt_container, lmJsonSetAt_segments, lmJsonSetAt_pos, lmJsonSetAt_value)
-    lmJsonSetAt_segment = lmJsonSetAt_segments[lmJsonSetAt_pos]
-    lmJsonSetAt_last = lmJsonSetAt_pos == len(lmJsonSetAt_segments) - 1
-    if type(lmJsonSetAt_container) == "object"
-        if lmJsonSetAt_last
-            lmJsonSetAt_container.set(lmJsonSetAt_segment, lmJsonSetAt_value)
-            return
-        end
-        lmJsonSetAt_child = lmJsonSetAt_container.get(lmJsonSetAt_segment, null)
-        if type(lmJsonSetAt_child) == "object" or type(lmJsonSetAt_child) == "array"
-            lmJsonSetAt(lmJsonSetAt_child, lmJsonSetAt_segments, lmJsonSetAt_pos + 1, lmJsonSetAt_value)
-            return
-        end
-        if type(lmJsonSetAt_child) != "null"
-            assert(false, "Cannot descend into a " + type(lmJsonSetAt_child) + " at '" + lmJsonSetAt_segment + "' for json.set")
-        end
-        lmJsonSetAt_child = {}
-        lmJsonSetAt_container.set(lmJsonSetAt_segment, lmJsonSetAt_child)
-        lmJsonSetAt(lmJsonSetAt_child, lmJsonSetAt_segments, lmJsonSetAt_pos + 1, lmJsonSetAt_value)
-        return
-    end
-    if type(lmJsonSetAt_container) == "array"
-        lmJsonSetAt_index = lmJsonArrayIndex(lmJsonSetAt_segment)
-        assert(lmJsonSetAt_index >= 0, "Expected an array index in path, found '" + lmJsonSetAt_segment + "'")
-        if lmJsonSetAt_last
-            if lmJsonSetAt_index < len(lmJsonSetAt_container)
-                lmJsonSetAt_container[lmJsonSetAt_index] = lmJsonSetAt_value
-            else if lmJsonSetAt_index == len(lmJsonSetAt_container)
-                lmJsonSetAt_container.add(lmJsonSetAt_value)
-            else
-                assert(false, "json.set array index is past the end of the array")
+        if lmLast
+            if lmIndex < len(lmContainer_arg)
+                lmContainer_arg[lmIndex] = lmValue_arg
+                return true
             end
-            return
+            if lmIndex == len(lmContainer_arg)
+                lmContainer_arg.add(lmValue_arg)
+                return true
+            end
+            return false
         end
-        assert(lmJsonSetAt_index < len(lmJsonSetAt_container), "json.set array index is past the end of the array")
-        lmJsonSetAt_child = lmJsonSetAt_container[lmJsonSetAt_index]
-        if type(lmJsonSetAt_child) != "object" and type(lmJsonSetAt_child) != "array"
-            assert(false, "Cannot descend into a non-container for json.set")
+        if lmIndex >= len(lmContainer_arg)
+            return false
         end
-        lmJsonSetAt(lmJsonSetAt_child, lmJsonSetAt_segments, lmJsonSetAt_pos + 1, lmJsonSetAt_value)
-        return
+        lmChild = lmContainer_arg[lmIndex]
+        if type(lmChild) != "object" and type(lmChild) != "array"
+            return false
+        end
+        return lmJsonSetAt(lmChild, lmSegments_arg, lmAt_arg + 1, lmValue_arg)
     end
-    assert(false, "json.set cannot descend into a " + type(lmJsonSetAt_container) + " at '" + lmJsonSetAt_segment + "'")
+    return false
 end
-function lmJsonSet(lmJsonSet_root, lmJsonSet_path, lmJsonSet_value)
-    assert(type(lmJsonSet_path) == "string", "json.set expects a path string")
-    if lmJsonSet_path == ""
-        return lmJsonSet_value
+function lmJsonSet(lmRoot_arg, lmPath_arg, lmValue_arg)
+    lmText(lmPath_arg, "as the path for json.set")
+    if len(lmPath_arg) == 0
+        return lmValue_arg
     end
-    lmJsonSet_result = lmJsonSet_root
-    if lmJsonSet_result == null
-        lmJsonSet_result = {}
+    lmRoot = lmRoot_arg
+    lmKind = type(lmRoot)
+    if lmKind == "null"
+        lmRoot = {}
+    else if lmKind != "object" and lmKind != "array"
+        assert(false, "json.set expects an object, array or null root, found " + lmKind)
     end
-    assert(type(lmJsonSet_result) == "object" or type(lmJsonSet_result) == "array", "json.set expects an object, array or null root")
-    lmJsonSet_segments = split(lmJsonSet_path, ".")
-    lmJsonSetAt(lmJsonSet_result, lmJsonSet_segments, 0, lmJsonSet_value)
-    return lmJsonSet_result
+    lmSegments = lmStringSplit(lmPath_arg, ".")
+    assert(lmJsonSetAt(lmRoot, lmSegments, 0, lmValue_arg), "Cannot set JSON path '" + lmPath_arg + "'")
+    return lmRoot
 end
 function lmJsonModule()
-    return {encode: lmJsonEncode, decode: lmJsonDecode, pretty: lmJsonPretty, isValid: lmJsonIsValid, get: lmJsonGet, set: lmJsonSet}
+    lmModule = {}
+    lmModule.set("encode", lmJsonEncode)
+    lmModule.set("decode", lmJsonDecode)
+    lmModule.set("pretty", lmJsonPretty)
+    lmModule.set("isValid", lmJsonIsValid)
+    lmModule.set("get", lmJsonGet)
+    lmModule.set("set", lmJsonSet)
+    return lmModule
 end
 function lmAllModules()
-    return {string: lmStringModule(), json: lmJsonModule()}
+    lmModules = {}
+    lmModules.set("string", lmStringModule())
+    lmModules.set("json", lmJsonModule())
+    return lmModules
 end
 $- ---------------------------------------------------------------------------
-   Self-tests: native modules are oracles only below this point.
-   --------------------------------------------------------------------------- -$
+   Self-tests. Native modules are imported only here and are never used by the
+   implementations above. -$
+function lmSelfTestSame(lmActual_arg, lmExpected_arg, lmLabel_arg)
+    assert(jsonEncode(lmActual_arg) == jsonEncode(lmExpected_arg), "self-test failed: " + lmLabel_arg)
+end
+function lmSelfTest()
+    lmSelfTest_strings = lmStringModule()
+    lmSelfTest_json = lmJsonModule()
+    lmSelfTest_modules = lmAllModules()
+    assert(type(lmSelfTest_modules.get("string")) == "object", "lmAllModules.string")
+    assert(type(lmSelfTest_modules.get("json")) == "object", "lmAllModules.json")
+    for lmSelfTest_key in string.keys()
+        assert(lmSelfTest_strings.has(lmSelfTest_key), "missing native string key " + lmSelfTest_key)
+    end
+    for lmSelfTest_candidate in lmSelfTest_strings.values()
+        assert(type(lmSelfTest_candidate) == "function", "string module value is not a function")
+    end
+    for lmSelfTest_key in ["replaceAll", "slice", "toNumber", "capitalize", "titleCase", "padLeft", "padRight", "chars", "swapCase", "isBlank", "isNumeric", "truncate"]
+        assert(lmSelfTest_strings.has(lmSelfTest_key), "missing string method key " + lmSelfTest_key)
+    end
+    for lmSelfTest_key in json.keys()
+        assert(lmSelfTest_json.has(lmSelfTest_key), "missing native json key " + lmSelfTest_key)
+    end
+    for lmSelfTest_candidate in lmSelfTest_json.values()
+        assert(type(lmSelfTest_candidate) == "function", "json module value is not a function")
+    end
+    lmSelfTest_fixtures = ["", "hello", "Hello, world", "  padded \n", "a-b-a", "héllo ☃", "日本語", "🙂 hi", "line1\nline2\n", "ab\tab", "123", " 12.5 ", "abc123", " \t\n", "MiXeD CaSe", "a,b,,c", "abcabc", "aaaa", "x", "☃☃", "αβγδ", "Привет", "ß", "İ"]
+    for lmSelfTest_text in lmSelfTest_fixtures
+        lmSelfTest_length = len(lmSelfTest_text)
+        lmSelfTestSame(lmSelfTest_strings.length(lmSelfTest_text), string.length(lmSelfTest_text), "string.length")
+        lmSelfTestSame(lmSelfTest_strings.upper(lmSelfTest_text), string.upper(lmSelfTest_text), "string.upper " + lmSelfTest_text)
+        lmSelfTestSame(lmSelfTest_strings.lower(lmSelfTest_text), string.lower(lmSelfTest_text), "string.lower " + lmSelfTest_text)
+        lmSelfTestSame(lmSelfTest_strings.trim(lmSelfTest_text), string.trim(lmSelfTest_text), "string.trim " + lmSelfTest_text)
+        lmSelfTestSame(lmSelfTest_strings.reverse(lmSelfTest_text), string.reverse(lmSelfTest_text), "string.reverse " + lmSelfTest_text)
+        lmSelfTestSame(lmSelfTest_strings.lines(lmSelfTest_text), string.lines(lmSelfTest_text), "string.lines " + lmSelfTest_text)
+        lmSelfTestSame(lmSelfTest_strings.chars(lmSelfTest_text), lmSelfTest_text.chars(), "chars " + lmSelfTest_text)
+        lmSelfTestSame(lmSelfTest_strings.capitalize(lmSelfTest_text), lmSelfTest_text.capitalize(), "capitalize " + lmSelfTest_text)
+        lmSelfTestSame(lmSelfTest_strings.titleCase(lmSelfTest_text), lmSelfTest_text.titleCase(), "titleCase " + lmSelfTest_text)
+        lmSelfTestSame(lmSelfTest_strings.swapCase(lmSelfTest_text), lmSelfTest_text.swapCase(), "swapCase " + lmSelfTest_text)
+        lmSelfTestSame(lmSelfTest_strings.isDigit(lmSelfTest_text), string.isDigit(lmSelfTest_text), "string.isDigit " + lmSelfTest_text)
+        lmSelfTestSame(lmSelfTest_strings.isAlpha(lmSelfTest_text), string.isAlpha(lmSelfTest_text), "string.isAlpha " + lmSelfTest_text)
+        lmSelfTestSame(lmSelfTest_strings.isAlphanumeric(lmSelfTest_text), string.isAlphanumeric(lmSelfTest_text), "string.isAlphanumeric " + lmSelfTest_text)
+        lmSelfTestSame(lmSelfTest_strings.isWhitespace(lmSelfTest_text), string.isWhitespace(lmSelfTest_text), "string.isWhitespace " + lmSelfTest_text)
+        lmSelfTestSame(lmSelfTest_strings.isEmpty(lmSelfTest_text), string.isEmpty(lmSelfTest_text), "string.isEmpty " + lmSelfTest_text)
+        lmSelfTestSame(lmSelfTest_strings.isBlank(lmSelfTest_text), lmSelfTest_text.isBlank(), "isBlank " + lmSelfTest_text)
+        lmSelfTestSame(lmSelfTest_strings.toNumber(lmSelfTest_text), lmSelfTest_text.toNumber(), "toNumber " + lmSelfTest_text)
+        lmSelfTestSame(lmSelfTest_strings.split(lmSelfTest_text, ","), string.split(lmSelfTest_text, ","), "string.split comma " + lmSelfTest_text)
+        lmSelfTestSame(lmSelfTest_strings.split(lmSelfTest_text, ""), string.split(lmSelfTest_text, ""), "string.split chars " + lmSelfTest_text)
+        lmSelfTestSame(lmSelfTest_strings.contains(lmSelfTest_text, "a"), string.contains(lmSelfTest_text, "a"), "string.contains " + lmSelfTest_text)
+        lmSelfTestSame(lmSelfTest_strings.contains(lmSelfTest_text, "☃"), string.contains(lmSelfTest_text, "☃"), "string.contains snowman " + lmSelfTest_text)
+        lmSelfTestSame(lmSelfTest_strings.startsWith(lmSelfTest_text, "a"), string.startsWith(lmSelfTest_text, "a"), "string.startsWith " + lmSelfTest_text)
+        lmSelfTestSame(lmSelfTest_strings.endsWith(lmSelfTest_text, "a"), string.endsWith(lmSelfTest_text, "a"), "string.endsWith " + lmSelfTest_text)
+        lmSelfTestSame(lmSelfTest_strings.indexOf(lmSelfTest_text, "a"), string.indexOf(lmSelfTest_text, "a"), "string.indexOf " + lmSelfTest_text)
+        lmSelfTestSame(lmSelfTest_strings.indexOf(lmSelfTest_text, "☃"), string.indexOf(lmSelfTest_text, "☃"), "string.indexOf snowman " + lmSelfTest_text)
+        lmSelfTestSame(lmSelfTest_strings.lastIndexOf(lmSelfTest_text, "a"), string.lastIndexOf(lmSelfTest_text, "a"), "string.lastIndexOf " + lmSelfTest_text)
+        lmSelfTestSame(lmSelfTest_strings.slice(lmSelfTest_text, 0, 2), lmSelfTest_text.slice(0, 2), "slice " + lmSelfTest_text)
+        lmSelfTestSame(lmSelfTest_strings.slice(lmSelfTest_text, -2, null), lmSelfTest_text.slice(-2), "slice negative " + lmSelfTest_text)
+        if lmSelfTest_length > 0
+            lmSelfTestSame(lmSelfTest_strings.charAt(lmSelfTest_text, 0), string.charAt(lmSelfTest_text, 0), "string.charAt first " + lmSelfTest_text)
+            lmSelfTestSame(lmSelfTest_strings.charAt(lmSelfTest_text, lmSelfTest_length - 1), string.charAt(lmSelfTest_text, lmSelfTest_length - 1), "string.charAt last " + lmSelfTest_text)
+            lmSelfTestSame(lmSelfTest_strings.substring(lmSelfTest_text, 0, lmMin(lmSelfTest_length, 2)), string.substring(lmSelfTest_text, 0, lmMin(lmSelfTest_length, 2)), "string.substring " + lmSelfTest_text)
+        end
+    end
+    lmSelfTestSample = "a-b-a"
+    lmSelfTestSame(lmSelfTest_strings.replace(lmSelfTestSample, "a", "z"), string.replace(lmSelfTestSample, "a", "z"), "string.replace")
+    lmSelfTestSame(lmSelfTest_strings.replaceAll(lmSelfTestSample, "a", "z"), lmSelfTestSample.replaceAll("a", "z"), "replaceAll")
+    lmSelfTestSame(lmSelfTest_strings.replace("", "", "x"), string.replace("", "", "x"), "string.replace empty needle")
+    lmSelfTestSame(lmSelfTest_strings.replace("abcabc", "abc", "x"), string.replace("abcabc", "abc", "x"), "string.replace repeated")
+    lmSelfTestSame(lmSelfTest_strings.repeat("ab", 3), string.repeat("ab", 3), "string.repeat")
+    lmSelfTestSame(lmSelfTest_strings.repeat("ab", 0), string.repeat("ab", 0), "string.repeat zero")
+    lmSelfTestSame(lmSelfTest_strings.repeat("☃", 2).repeat(1), "☃☃", "string.repeat unicode")
+    lmSelfTestSame(lmSelfTest_strings.pad("hi", 5, "*", null), string.pad("hi", 5, "*"), "string.pad left")
+    lmSelfTestSame(lmSelfTest_strings.pad("hi", 5, "*", "right"), string.pad("hi", 5, "*", "right"), "string.pad right")
+    lmSelfTestSame(lmSelfTest_strings.pad("hi", 6, "*", "center"), string.pad("hi", 6, "*", "center"), "string.pad center")
+    lmSelfTestSame(lmSelfTest_strings.pad("hi", 7, "*", "both"), string.pad("hi", 7, "*", "both"), "string.pad both")
+    lmSelfTestSame(lmSelfTest_strings.padLeft("7", 3, "0"), "7".padLeft(3, "0"), "padLeft")
+    lmSelfTestSame(lmSelfTest_strings.padRight("7", 4, ".-"), "7".padRight(4, ".-"), "padRight")
+    lmSelfTestSame(lmSelfTest_strings.truncate("hello world", 8, null), "hello world".truncate(8), "truncate")
+    lmSelfTestSame(lmSelfTest_strings.truncate("hello", 2, "!"), "hello".truncate(2, "!"), "truncate suffix")
+    lmSelfTestSame(lmSelfTest_strings.truncate("hello", 10, null), "hello".truncate(10), "truncate no-op")
+    lmSelfTestItems = ["a", "b", 3, true, null]
+    lmSelfTestSame(lmSelfTest_strings.join(lmSelfTestItems, "-"), string.join(lmSelfTestItems, "-"), "string.join")
+    lmSelfTestSame(lmSelfTest_strings.join(lmSelfTestItems, null), string.join(lmSelfTestItems), "string.join default separator")
+    lmSelfTest_values = [null, true, false, 0, -1, 2.5, 100000000000000000000, "", "quote \" slash \\ newline \n return " + fromCharCode(13) + " tab \t control " + fromCharCode(31) + " unicode ☃", [], [1, "two", null, true], {b: 2, a: {y: "z", x: [1, 2]}}]
+    for lmSelfTest_value in lmSelfTest_values
+        lmSelfTestEncoded = json.encode(lmSelfTest_value)
+        lmSelfTestSame(lmSelfTest_json.encode(lmSelfTest_value), lmSelfTestEncoded, "json.encode")
+        lmSelfTestSame(lmSelfTest_json.pretty(lmSelfTest_value), json.pretty(lmSelfTest_value), "json.pretty")
+        lmSelfTestSame(lmSelfTest_json.decode(lmSelfTestEncoded), json.decode(lmSelfTestEncoded), "json.decode")
+        lmSelfTestSame(lmSelfTest_json.encode(lmSelfTest_json.decode(lmSelfTestEncoded)), lmSelfTestEncoded, "json round trip")
+    end
+    lmSelfTestUnicode = "\"\\u2603 \\uD83D\\uDE00 \\\" \\\\ \\/ \\b \\f \\n \\r \\t\""
+    lmSelfTestSame(lmSelfTest_json.decode(lmSelfTestUnicode), json.decode(lmSelfTestUnicode), "json.decode escapes")
+    lmSelfTestInvalid = ["", "\{", "[1,]", "\{\"a\" 1\}", "01", "tru", "[1] extra", "'x'", "null extra", "\"\\uD800\"", "\"\\uDC00\"", "\{\"a\":\}"]
+    for lmSelfTest_text in lmSelfTestInvalid
+        lmSelfTestSame(lmSelfTest_json.isValid(lmSelfTest_text), json.isValid(lmSelfTest_text), "json.isValid invalid " + lmSelfTest_text)
+    end
+    lmSelfTestValid = ["null", "true", "false", "0", "-1.5e3", "\"ok\"", "[1, 2, \{\"a\": false\}]", "\{\"a\": [1, 2.5, true]\}", "  \{ \"x\" : [ ] \}  "]
+    for lmSelfTest_text in lmSelfTestValid
+        lmSelfTestSame(lmSelfTest_json.isValid(lmSelfTest_text), json.isValid(lmSelfTest_text), "json.isValid valid " + lmSelfTest_text)
+    end
+    lmSelfTestDoc = "\{\"user\":\{\"name\":\"Ada\"\},\"items\":[1,2],\"ok\":true\}"
+    for lmSelfTest_path in ["", "user.name", "items.1", "missing.path", "items.9", "ok"]
+        lmSelfTestSame(lmSelfTest_json.get(json.decode(lmSelfTestDoc), lmSelfTest_path), json.get(json.decode(lmSelfTestDoc), lmSelfTest_path), "json.get " + lmSelfTest_path)
+    end
+    for lmSelfTest_path in ["", "user.age", "items.1", "new.flag", "items.2", "user"]
+        lmSelfTestPureRoot = json.decode(lmSelfTestDoc)
+        lmSelfTestNativeRoot = json.decode(lmSelfTestDoc)
+        lmSelfTestSame(lmSelfTest_json.set(lmSelfTestPureRoot, lmSelfTest_path, 36), json.set(lmSelfTestNativeRoot, lmSelfTest_path, 36), "json.set " + lmSelfTest_path)
+    end
+    lmSelfTestSame(lmSelfTest_json.set(null, "a.b", true), json.set(null, "a.b", true), "json.set null root")
+end
 if os.env("EM_SELFTEST", "") == "1"
     import string
     import json
-    function lmSelfEqual(lmSelfEqual_left, lmSelfEqual_right, lmSelfEqual_label)
-        assert(lmSelfEqual_left == lmSelfEqual_right, "self-test failed: " + lmSelfEqual_label)
-    end
-    function lmSelfSameArray(lmSelfSameArray_left, lmSelfSameArray_right, lmSelfSameArray_label)
-        if type(lmSelfSameArray_left) != "array" or type(lmSelfSameArray_right) != "array"
-            assert(false, "self-test failed: " + lmSelfSameArray_label + " is not an array")
-        end
-        assert(len(lmSelfSameArray_left) == len(lmSelfSameArray_right), "self-test failed: " + lmSelfSameArray_label + " length")
-        lmSelfSameArray_i = 0
-        while lmSelfSameArray_i < len(lmSelfSameArray_left)
-        lmSelfEqual(lmSelfSameArray_left[lmSelfSameArray_i], lmSelfSameArray_right[lmSelfSameArray_i], lmSelfSameArray_label + "[" + toString(lmSelfSameArray_i) + "]")
-        lmSelfSameArray_i += 1
-    end
-end
-lmSelfString = lmStringModule()
-lmSelfJson = lmJsonModule()
-lmSelfAll = lmAllModules()
-lmSelfSameArray(keys(lmSelfAll), ["json", "string"], "lmAllModules keys")
-assert(keys(lmSelfString).length() == 34, "self-test failed: string module key count")
-assert(keys(lmSelfJson).length() == 6, "self-test failed: json module key count")
-lmSelfTexts = ["", "hello", "  padded  ", "a-b-a", "héllo ☃", "日本語", "🙂🙃", "a\nb\tc", "a\nb\nc", "quote \" and \\ slash", "abababa", "ßİıǅ", "0123456789", "abcXYZ"]
-lmSelfUnary = ["length", "upper", "lower", "trim", "reverse", "isDigit", "isAlpha", "isAlphanumeric", "isWhitespace", "isEmpty", "lines"]
-for lmSelfText in lmSelfTexts
-    for lmSelfName in lmSelfUnary
-        lmSelfExpected = string.get(lmSelfName)(lmSelfText)
-        lmSelfActual = lmSelfString.get(lmSelfName)(lmSelfText)
-        if type(lmSelfExpected) == "array"
-            lmSelfSameArray(lmSelfActual, lmSelfExpected, lmSelfName + " " + lmSelfText)
-        else
-            lmSelfEqual(lmSelfActual, lmSelfExpected, lmSelfName + " " + lmSelfText)
-        end
-    end
-    lmSelfEqual(lmSelfString.replace(lmSelfText, "a", "Z"), string.replace(lmSelfText, "a", "Z"), "replace " + lmSelfText)
-    lmSelfEqual(lmSelfString.replaceAll(lmSelfText, "a", "Z"), lmSelfText.replaceAll("a", "Z"), "replaceAll " + lmSelfText)
-    lmSelfEqual(lmSelfString.capitalize(lmSelfText), lmSelfText.capitalize(), "capitalize " + lmSelfText)
-    lmSelfEqual(lmSelfString.titleCase(lmSelfText), lmSelfText.titleCase(), "titleCase " + lmSelfText)
-    lmSelfEqual(lmSelfString.swapCase(lmSelfText), lmSelfText.swapCase(), "swapCase " + lmSelfText)
-    lmSelfEqual(lmSelfString.isBlank(lmSelfText), lmSelfText.isBlank(), "isBlank " + lmSelfText)
-    lmSelfSameArray(lmSelfString.chars(lmSelfText), lmSelfText.chars(), "chars " + lmSelfText)
-    for lmSelfNeedle in ["", "a", "é", "☃", "🙂", "aba", "zzz", lmSelfText]
-        lmSelfEqual(lmSelfString.contains(lmSelfText, lmSelfNeedle), string.contains(lmSelfText, lmSelfNeedle), "contains " + lmSelfText)
-        lmSelfEqual(lmSelfString.startsWith(lmSelfText, lmSelfNeedle), string.startsWith(lmSelfText, lmSelfNeedle), "startsWith " + lmSelfText)
-        lmSelfEqual(lmSelfString.endsWith(lmSelfText, lmSelfNeedle), string.endsWith(lmSelfText, lmSelfNeedle), "endsWith " + lmSelfText)
-        lmSelfEqual(lmSelfString.indexOf(lmSelfText, lmSelfNeedle), string.indexOf(lmSelfText, lmSelfNeedle), "indexOf " + lmSelfText)
-        lmSelfEqual(lmSelfString.lastIndexOf(lmSelfText, lmSelfNeedle), string.lastIndexOf(lmSelfText, lmSelfNeedle), "lastIndexOf " + lmSelfText)
-        lmSelfEqual(lmSelfString.slice(lmSelfText, 1, null), lmSelfText.slice(1), "slice open " + lmSelfText)
-        lmSelfEqual(lmSelfString.slice(lmSelfText, -2, 3), lmSelfText.slice(-2, 3), "slice negative " + lmSelfText)
-        lmSelfEqual(lmSelfString.slice(lmSelfText, 99, -99), lmSelfText.slice(99, -99), "slice clamped " + lmSelfText)
-    end
-    lmSelfEqual(lmSelfString.truncate(lmSelfText, 4, ".."), lmSelfText.truncate(4, ".."), "truncate " + lmSelfText)
-    lmSelfEqual(lmSelfString.truncate(lmSelfText, 6, null), lmSelfText.truncate(6), "truncate default " + lmSelfText)
-    lmSelfEqual(lmSelfString.padLeft(lmSelfText, 12, "ab"), lmSelfText.padLeft(12, "ab"), "padLeft " + lmSelfText)
-    lmSelfEqual(lmSelfString.padRight(lmSelfText, 12, "ab"), lmSelfText.padRight(12, "ab"), "padRight " + lmSelfText)
-    lmSelfEqual(lmSelfString.pad(lmSelfText, 10, "*x", "left"), string.pad(lmSelfText, 10, "*x", "left"), "pad left " + lmSelfText)
-    lmSelfEqual(lmSelfString.pad(lmSelfText, 10, "*x", "right"), string.pad(lmSelfText, 10, "*x", "right"), "pad right " + lmSelfText)
-    lmSelfEqual(lmSelfString.pad(lmSelfText, 11, "*x", "center"), string.pad(lmSelfText, 11, "*x", "center"), "pad center " + lmSelfText)
-    lmSelfEqual(lmSelfString.pad(lmSelfText, 11, "*x", "both"), string.pad(lmSelfText, 11, "*x", "both"), "pad both " + lmSelfText)
-    lmSelfEqual(lmSelfString.repeat(lmSelfText, 3), string.repeat(lmSelfText, 3), "repeat " + lmSelfText)
-    lmSelfSameArray(lmSelfString.split(lmSelfText, "a"), string.split(lmSelfText, "a"), "split " + lmSelfText)
-    lmSelfSameArray(lmSelfString.split(lmSelfText, null), string.split(lmSelfText), "split default " + lmSelfText)
-    lmSelfEqual(lmSelfString.substring(lmSelfText, 0, len(lmSelfText)), string.substring(lmSelfText, 0), "substring full " + lmSelfText)
-    if len(lmSelfText) > 1
-        lmSelfEqual(lmSelfString.substring(lmSelfText, 0, 1), string.substring(lmSelfText, 0, 1), "substring short " + lmSelfText)
-    end
-    if len(lmSelfText) > 0
-        lmSelfEqual(lmSelfString.charAt(lmSelfText, 0), string.charAt(lmSelfText, 0), "charAt " + lmSelfText)
-    end
-end
-lmSelfJoined = ["a", "b", 3, true, null]
-lmSelfEqual(lmSelfString.join(lmSelfJoined, "-"), string.join(lmSelfJoined, "-"), "join")
-lmSelfEqual(lmSelfString.join(lmSelfJoined, null), string.join(lmSelfJoined), "join default")
-lmSelfNumbers = ["", " 42 ", "-3.5", "+7", ".5", "1.", "1e3", "2.5E-2", "NaN", "inf", "abc", "\t12\n", "1e400", "0x10"]
-for lmSelfNumberText in lmSelfNumbers
-    lmSelfEqual(lmSelfString.toNumber(lmSelfNumberText), lmSelfNumberText.toNumber(), "toNumber " + lmSelfNumberText)
-end
-lmSelfJsonValues = [null, true, false, 0, -1, 2.5, 0.0000001, 12345678901234, "", "plain", "quote \" slash \\ newline \n tab \t back  form  snowman ☃ emoji 🙂", [], [1, "two", false, null], [[1, 2], {b: 2, a: [true, null]}], {z: 1, a: {y: "yes", x: [3, 4]}, m: null}]
-for lmSelfJsonValue in lmSelfJsonValues
-    lmSelfEqual(lmSelfJson.encode(lmSelfJsonValue), json.encode(lmSelfJsonValue), "json.encode " + toString(lmSelfJsonValue))
-    lmSelfEqual(lmSelfJson.pretty(lmSelfJsonValue), json.pretty(lmSelfJsonValue), "json.pretty " + toString(lmSelfJsonValue))
-    lmSelfEqual(lmSelfJson.encode(lmSelfJson.decode(json.encode(lmSelfJsonValue))), json.encode(lmSelfJsonValue), "json round trip " + toString(lmSelfJsonValue))
-end
-lmSelfJsonTexts = ["null", "true", "false", "0", "-12.5e2", "\"\"", "\"a\\\"b\\\\c\\n\\r\\t\\b\\f\\/d\"", "\"\\u2603 \\uD83D\\uDE00\"", "[]", "\{\}", "[1, 2, \{\"a\": [3, null]\}]", " \{ \"a\" : 1 , \"b\" : [true, false] \} ", "\{\"a\":1,\"a\":2\}"]
-for lmSelfJsonText in lmSelfJsonTexts
-    lmSelfEqual(lmSelfJson.encode(lmSelfJson.decode(lmSelfJsonText)), json.encode(json.decode(lmSelfJsonText)), "json.decode " + lmSelfJsonText)
-    lmSelfEqual(lmSelfJson.isValid(lmSelfJsonText), json.isValid(lmSelfJsonText), "json.isValid " + lmSelfJsonText)
-end
-lmSelfEqual(lmSelfJson.decode("1e400"), json.decode("1e400"), "json.decode huge number")
-lmSelfBadJson = ["", "\{", "[1,]", "\{\"a\" 1\}", "01", "tru", "[1] extra", "'x'", "\"\\uD800\"", "\"\\u00ZZ\"", "\"ab\"", "1.", "+1", "[1 2]"]
-for lmSelfBadText in lmSelfBadJson
-    lmSelfEqual(lmSelfJson.isValid(lmSelfBadText), json.isValid(lmSelfBadText), "json.isValid bad " + lmSelfBadText)
-end
-lmSelfPathValue = json.decode("\{\"user\":\{\"name\":\"Ada\",\"age\":36\},\"items\":[10,20],\"flag\":true,\"nil\":null\}")
-lmSelfPurePathValue = lmSelfJson.decode("\{\"user\":\{\"name\":\"Ada\",\"age\":36\},\"items\":[10,20],\"flag\":true,\"nil\":null\}")
-for lmSelfPath in ["", "user", "user.name", "user.age", "items.0", "items.1", "flag", "nil", "missing.path", "items.9", "name.first"]
-    lmSelfEqual(lmSelfJson.encode(lmSelfJson.get(lmSelfPurePathValue, lmSelfPath)), json.encode(json.get(lmSelfPathValue, lmSelfPath)), "json.get " + lmSelfPath)
-end
-lmSelfSetCases = [[{user: {name: "Ada"}}, "user.age", 36], [null, "a.b", true], [[1, 2], "1", 9], [[1, 2], "2", 3], [{}, "a.0.b", "deep"]]
-for lmSelfCase in lmSelfSetCases
-    lmSelfPureRoot = lmSelfCase[0]
-    lmSelfNativeRoot = json.decode(json.encode(lmSelfCase[0]))
-    lmSelfPureSet = lmSelfJson.set(lmSelfPureRoot, lmSelfCase[1], lmSelfCase[2])
-    lmSelfNativeSet = json.set(lmSelfNativeRoot, lmSelfCase[1], lmSelfCase[2])
-    lmSelfEqual(lmSelfJson.encode(lmSelfPureSet), json.encode(lmSelfNativeSet), "json.set " + lmSelfCase[1])
-end
-say("ok")
+    lmSelfTest()
+    say("ok")
 end
