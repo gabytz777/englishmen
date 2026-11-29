@@ -1,3 +1,4 @@
+use crate::abi;
 use crate::appimage;
 use crate::ast::{BinOp, Stmt};
 use crate::bundle;
@@ -35,7 +36,8 @@ pub fn run() -> ExitCode {
     let auto_check_due = !args.first().is_some_and(|arg| {
         matches!(
             arg.as_str(),
-            "update" | "install" | "uninstall" | "repair" | "--help" | "-h" | "--version" | "-v"
+            "update" | "install" | "uninstall" | "repair" | "abi" | "--help" | "-h" | "--version"
+            | "-v"
         )
     });
     if auto_check_due {
@@ -95,6 +97,7 @@ pub fn run() -> ExitCode {
         "fmt" => cmd_fmt(&args[1..]),
         "eval" => cmd_eval(&args[1..]),
         "doc" => cmd_doc(&args[1..]),
+        "abi" => cmd_abi(&args[1..]),
         "run" => match args.get(1) {
             Some(file) => finish(cmd_run_path(file, &args[2..])),
             None => {
@@ -137,6 +140,8 @@ Usage:
     em fmt <file.enm>         Format source (--check verifies without writing)
     em eval "<source>"        Compile and run a one-line program
     em doc                    Print the language quick reference
+    em abi [--check|--version N]
+                              Show the stable C ABI or check conformance
     em new [name]             Create a new project
     em add <name> [source]    Add a dependency to englishmen.emc
     em remove <name>          Remove a dependency from englishmen.emc
@@ -274,7 +279,27 @@ fn cmd_run_fixed(path: &Path, rest: &[String]) -> ExitCode {
     if path.extension().and_then(|e| e.to_str()) == Some("em") {
         return legacy_extension_notice(path);
     }
-    cmd_run_bytecode(path, time)
+    cmd_run_bytecode(path, time, &program_args_from(rest))
+}
+
+/// Arguments after `--` (or after the CLI flags) become `host.args()` for a
+/// bytecode image, exactly like `emrun <image.emb> [program args...]`.
+fn program_args_from(rest: &[String]) -> Vec<String> {
+    let mut args = Vec::new();
+    let mut after_separator = false;
+    for arg in rest {
+        if after_separator {
+            args.push(arg.clone());
+            continue;
+        }
+        match arg.as_str() {
+            "--" => after_separator = true,
+            "--time" | "--interpret" | "--write-emb" => {}
+            _ if arg.starts_with('-') => {}
+            _ => args.push(arg.clone()),
+        }
+    }
+    args
 }
 
 fn cmd_run_path(path: &str, rest: &[String]) -> ExitCode {
@@ -314,7 +339,7 @@ fn cmd_run_path(path: &str, rest: &[String]) -> ExitCode {
             eprintln!("Error: '--interpret' only applies to '.enm' source files");
             return ExitCode::FAILURE;
         }
-        return cmd_run_bytecode(path, time);
+        return cmd_run_bytecode(path, time, &program_args_from(rest));
     }
     cmd_run_file(path, interpret, time)
 }
@@ -372,7 +397,8 @@ fn cmd_run_file(path: &Path, interpret: bool, time: bool) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn cmd_run_bytecode(path: &Path, time: bool) -> ExitCode {
+fn cmd_run_bytecode(path: &Path, time: bool, script_args: &[String]) -> ExitCode {
+    crate::modules::host::set_program_args(script_args.to_vec());
     let started = Instant::now();
     let filename = display_name(path);
     let bytes = match std::fs::read(path) {
@@ -1040,6 +1066,74 @@ fn cmd_doc(args: &[String]) -> ExitCode {
     }
     println!("{}", LANGUAGE_DOC.trim_end());
     ExitCode::SUCCESS
+}
+
+/// `em abi` reports the stable C ABI implemented by this core and checks that
+/// the built-in `host` module still matches the frozen key set.  It is the Rust
+/// counterpart of the C conformance test and needs no installation or project.
+fn cmd_abi(args: &[String]) -> ExitCode {
+    let mut check = false;
+    let mut version: Option<u32> = None;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--check" => check = true,
+            "--version" => match args.get(i + 1).and_then(|v| v.parse::<u32>().ok()) {
+                Some(value) => {
+                    version = Some(value);
+                    i += 1;
+                }
+                None => {
+                    eprintln!("Error: 'em abi --version' needs an integer version\n");
+                    return ExitCode::FAILURE;
+                }
+            },
+            "--help" | "-h" => {
+                println!("    em abi [--check|--version N]");
+                return ExitCode::SUCCESS;
+            }
+            bad => {
+                eprintln!("Error: Unknown abi option '{bad}'\n");
+                return ExitCode::FAILURE;
+            }
+        }
+        i += 1;
+    }
+
+    if let Some(requested) = version {
+        match abi::negotiate(requested)
+            .and_then(|_| abi::negotiate_module(abi::EM_HOST_MODULE_NAME, abi::EM_HOST_ABI_VERSION))
+        {
+            Ok(result) => {
+                println!(
+                    "requested {requested}; negotiated C ABI v{} with module '{}' v{}",
+                    result.abi,
+                    abi::EM_HOST_MODULE_NAME,
+                    result.module
+                );
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("Error: {error}");
+                ExitCode::FAILURE
+            }
+        }
+    } else {
+        println!("core: Englishmen C ABI v{}", abi::ABI_VERSION);
+        println!("{}", abi::description());
+        println!(
+            "native host modules: {}",
+            crate::modules::HOST_MODULES.join(", ")
+        );
+        let module = crate::modules::host::module();
+        let report = abi::conformance_report(&module);
+        println!("{}", report.summary());
+        if check && !report.is_conforming() {
+            ExitCode::FAILURE
+        } else {
+            ExitCode::SUCCESS
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
