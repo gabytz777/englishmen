@@ -1,0 +1,4 @@
+# Englishmen sources are lexed with LF-only line endings on every platform.
+*.enm text eol=lf
+*.emb binary
+*.sh text eol=lf
