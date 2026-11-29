@@ -29,6 +29,12 @@ struct EmFrame {
     size_t ip;
 };
 
+typedef struct {
+    size_t catch_ip;
+    size_t stack_len;
+    size_t nframes;
+} EmHandler;
+
 struct EmVm {
     EmEnv *globals;
     EmValue **stack;
@@ -41,6 +47,10 @@ struct EmVm {
     EmImportEntry *imports;
     size_t nimports;
     size_t imports_cap;
+    EmHandler *handlers;
+    size_t nhandlers;
+    size_t handlers_cap;
+    EmValue *pending_exception;
 };
 
 void *em_alloc(size_t size)
@@ -106,6 +116,7 @@ static const char *em_type_name(EmValueType type)
     case EMV_OBJECT: return "object";
     case EMV_CLOSURE:
     case EMV_NATIVE: return "function";
+    case EMV_ERROR:  return "error";
     }
     return "unknown";
 }
@@ -139,6 +150,8 @@ void em_vm_free(EmVm *vm)
     vm_release_frames(vm);
     free(vm->stack);
     free(vm->frames);
+    free(vm->handlers);
+    emv_release(vm->pending_exception);
     for (size_t i = 0; i < vm->nimports; i++) {
         free(vm->imports[i].name);
         emv_release(vm->imports[i].module);
@@ -172,6 +185,27 @@ char *em_vm_error_message(EmVm *vm)
 {
     if (!vm || !vm->error_message) return NULL;
     return em_strdup(vm->error_message);
+}
+
+void em_vm_set_exception(EmVm *vm, EmValue *error)
+{
+    if (!vm) return;
+    if (vm->pending_exception) {
+        emv_release(vm->pending_exception);
+        vm->pending_exception = NULL;
+    }
+    if (error) {
+        emv_retain(error);
+        vm->pending_exception = error;
+    }
+}
+
+EmValue *em_vm_take_exception(EmVm *vm)
+{
+    if (!vm || !vm->pending_exception) return NULL;
+    EmValue *error = vm->pending_exception;
+    vm->pending_exception = NULL;
+    return error; /* caller owns the reference */
 }
 
 EmEnv *em_vm_global_env(EmVm *vm)
@@ -245,6 +279,26 @@ static EmValue *stack_peek(EmVm *vm)
 {
     if (vm->stack_len == 0) return NULL;
     return vm->stack[vm->stack_len - 1];
+}
+
+static void push_handler(EmVm *vm, size_t catch_ip)
+{
+    if (vm->nhandlers == vm->handlers_cap) {
+        size_t cap = vm->handlers_cap == 0 ? 8 : vm->handlers_cap * 2;
+        vm->handlers = em_realloc(vm->handlers, cap * sizeof *vm->handlers);
+        vm->handlers_cap = cap;
+    }
+    vm->handlers[vm->nhandlers].catch_ip = catch_ip;
+    vm->handlers[vm->nhandlers].stack_len = vm->stack_len;
+    vm->handlers[vm->nhandlers].nframes = vm->nframes;
+    vm->nhandlers++;
+}
+
+static bool pop_handler(EmVm *vm)
+{
+    if (vm->nhandlers == 0) return false;
+    vm->nhandlers--;
+    return true;
 }
 
 static int push_root_frame(EmVm *vm, const EmChunk *chunk)
@@ -440,6 +494,32 @@ static EmValue *get_property(EmValue *base, const char *name, char **err)
         *err = em_format("Unknown property '%s'", name);
         return NULL;
     }
+    if (emv_is_error(base)) {
+        if (strcmp(name, "message") == 0) {
+            return emv_string(emv_error_message(base));
+        }
+        if (strcmp(name, "code") == 0) {
+            EmValue *code = emv_error_code(base);
+            if (code && emv_is_string(code)) {
+                emv_retain(code);
+                return code;
+            }
+            return emv_string("E008");
+        }
+        if (strcmp(name, "span") == 0) {
+            EmValue *span = emv_object();
+            EmValue *line = emv_number((double)emv_error_line(base));
+            EmValue *col = emv_number((double)emv_error_col(base));
+            emv_object_set(span, "line", line);
+            emv_object_set(span, "col", col);
+            emv_object_set(span, "end_col", emv_null());
+            emv_release(line);
+            emv_release(col);
+            return span;
+        }
+        *err = em_format("Unknown property '%s'", name);
+        return NULL;
+    }
     *err = em_format("Cannot access property '%s' on a %s",
                      name, em_type_name(emv_type(base)));
     return NULL;
@@ -600,6 +680,18 @@ static int execute(EmVm *vm)
             EmValue *value = get_property(base, name, &err);
             emv_release(base);
             if (!value) {
+                if (vm->nhandlers > 0) {
+                    EmValue *errv = emv_error(err, NULL, ins.line, ins.col);
+                    free(err);
+                    EmHandler h = vm->handlers[vm->nhandlers - 1];
+                    vm->nhandlers--;
+                    while (vm->stack_len > h.stack_len) {
+                        emv_release(stack_pop(vm));
+                    }
+                    stack_push(vm, errv);
+                    frame->ip = h.catch_ip;
+                    break;
+                }
                 em_vm_error(vm, ins.line, ins.col, err);
                 free(err);
                 goto fail;
@@ -655,6 +747,18 @@ static int execute(EmVm *vm)
             EmValue *value = get_property(base, name, &err);
             emv_release(base);
             if (!value) {
+                if (vm->nhandlers > 0) {
+                    EmValue *errv = emv_error(err, NULL, ins.line, ins.col);
+                    free(err);
+                    EmHandler h = vm->handlers[vm->nhandlers - 1];
+                    vm->nhandlers--;
+                    while (vm->stack_len > h.stack_len) {
+                        emv_release(stack_pop(vm));
+                    }
+                    stack_push(vm, errv);
+                    frame->ip = h.catch_ip;
+                    break;
+                }
                 em_vm_error(vm, ins.line, ins.col, err);
                 free(err);
                 goto fail;
@@ -671,6 +775,18 @@ static int execute(EmVm *vm)
             char *err = NULL;
             EmValue *value = get_index(base, index, &err);
             if (!value) {
+                if (vm->nhandlers > 0) {
+                    EmValue *errv = emv_error(err, NULL, ins.line, ins.col);
+                    free(err);
+                    EmHandler h = vm->handlers[vm->nhandlers - 1];
+                    vm->nhandlers--;
+                    while (vm->stack_len > h.stack_len) {
+                        emv_release(stack_pop(vm));
+                    }
+                    stack_push(vm, errv);
+                    frame->ip = h.catch_ip;
+                    break;
+                }
                 em_vm_error(vm, ins.line, ins.col, err);
                 free(err);
                 goto fail;
@@ -690,6 +806,18 @@ static int execute(EmVm *vm)
             EmValue *index = vm->stack[vm->stack_len - 1];
             char *err = NULL;
             if (!set_index(base, index, value, &err)) {
+                if (vm->nhandlers > 0) {
+                    EmValue *errv = emv_error(err, NULL, ins.line, ins.col);
+                    free(err);
+                    EmHandler h = vm->handlers[vm->nhandlers - 1];
+                    vm->nhandlers--;
+                    while (vm->stack_len > h.stack_len) {
+                        emv_release(stack_pop(vm));
+                    }
+                    stack_push(vm, errv);
+                    frame->ip = h.catch_ip;
+                    break;
+                }
                 em_vm_error(vm, ins.line, ins.col, err);
                 free(err);
                 goto fail;
@@ -766,7 +894,39 @@ static int execute(EmVm *vm)
             free(args);
             emv_release(target);
             if (status != 0) {
+                EmValue *ex = em_vm_take_exception(vm);
+                if (ex) {
+                    free(call_err);
+                    emv_release(result);
+                    if (vm->nhandlers > 0) {
+                        EmHandler h = vm->handlers[vm->nhandlers - 1];
+                        vm->nhandlers--;
+                        while (vm->stack_len > h.stack_len) {
+                            emv_release(stack_pop(vm));
+                        }
+                        stack_push(vm, ex);
+                        frame->ip = h.catch_ip;
+                        break;
+                    }
+                    em_vm_error(vm, emv_error_line(ex), emv_error_col(ex),
+                                emv_error_message(ex));
+                    emv_release(ex);
+                    goto fail;
+                }
                 if (call_err) {
+                    if (vm->nhandlers > 0) {
+                        EmValue *errv = emv_error(call_err, NULL, ins.line, ins.col);
+                        free(call_err);
+                        EmHandler h = vm->handlers[vm->nhandlers - 1];
+                        vm->nhandlers--;
+                        while (vm->stack_len > h.stack_len) {
+                            emv_release(stack_pop(vm));
+                        }
+                        emv_release(result);
+                        stack_push(vm, errv);
+                        frame->ip = h.catch_ip;
+                        break;
+                    }
                     em_vm_error(vm, ins.line, ins.col, call_err);
                     free(call_err);
                 } else {
@@ -820,6 +980,18 @@ static int execute(EmVm *vm)
             emv_release(left);
             emv_release(right);
             if (!value) {
+                if (vm->nhandlers > 0) {
+                    EmValue *errv = emv_error(err, NULL, ins.line, ins.col);
+                    free(err);
+                    EmHandler h = vm->handlers[vm->nhandlers - 1];
+                    vm->nhandlers--;
+                    while (vm->stack_len > h.stack_len) {
+                        emv_release(stack_pop(vm));
+                    }
+                    stack_push(vm, errv);
+                    frame->ip = h.catch_ip;
+                    break;
+                }
                 em_vm_error(vm, ins.line, ins.col, err);
                 free(err);
                 goto fail;
@@ -842,6 +1014,19 @@ static int execute(EmVm *vm)
                 const char *context = (EmOp)ins.tag == OP_NEG ? "for unary '-'"
                                                               : "for bitwise '~'";
                 if (!expect_number(value, context, &n, &err)) {
+                    if (vm->nhandlers > 0) {
+                        EmValue *errv = emv_error(err, NULL, ins.line, ins.col);
+                        free(err);
+                        emv_release(value);
+                        EmHandler h = vm->handlers[vm->nhandlers - 1];
+                        vm->nhandlers--;
+                        while (vm->stack_len > h.stack_len) {
+                            emv_release(stack_pop(vm));
+                        }
+                        stack_push(vm, errv);
+                        frame->ip = h.catch_ip;
+                        break;
+                    }
                     em_vm_error(vm, ins.line, ins.col, err);
                     free(err);
                     emv_release(value);
@@ -882,6 +1067,18 @@ static int execute(EmVm *vm)
             char *err = NULL;
             EmValue *value = get_property(base, name, &err);
             if (!value) {
+                if (vm->nhandlers > 0) {
+                    EmValue *errv = emv_error(err, NULL, ins.line, ins.col);
+                    free(err);
+                    EmHandler h = vm->handlers[vm->nhandlers - 1];
+                    vm->nhandlers--;
+                    while (vm->stack_len > h.stack_len) {
+                        emv_release(stack_pop(vm));
+                    }
+                    stack_push(vm, errv);
+                    frame->ip = h.catch_ip;
+                    break;
+                }
                 em_vm_error(vm, ins.line, ins.col, err);
                 free(err);
                 goto fail;
@@ -924,6 +1121,19 @@ static int execute(EmVm *vm)
             double n = 0.0;
             char *err = NULL;
             if (!expect_number(count, "as a repeat count", &n, &err)) {
+                if (vm->nhandlers > 0) {
+                    EmValue *errv = emv_error(err, NULL, ins.line, ins.col);
+                    free(err);
+                    emv_release(count);
+                    EmHandler h = vm->handlers[vm->nhandlers - 1];
+                    vm->nhandlers--;
+                    while (vm->stack_len > h.stack_len) {
+                        emv_release(stack_pop(vm));
+                    }
+                    stack_push(vm, errv);
+                    frame->ip = h.catch_ip;
+                    break;
+                }
                 em_vm_error(vm, ins.line, ins.col, err);
                 free(err);
                 emv_release(count);
@@ -1000,6 +1210,49 @@ static int execute(EmVm *vm)
             if (!module) FAILF("Unknown module '%s'", name);
             em_call_env_define(frame->env, name, module);
             break;
+        }
+        case OP_TRY_START:
+            push_handler(vm, ins.a);
+            break;
+        case OP_TRY_END:
+            pop_handler(vm);
+            break;
+        case OP_RAISE: {
+            EmValue *raised = stack_pop(vm);
+            if (!raised) FAILS(STACK_UNDERFLOW);
+            EmValue *errv = NULL;
+            if (emv_is_error(raised)) {
+                if (emv_error_line(raised) == 0 && emv_error_col(raised) == 0) {
+                    errv = emv_error(emv_error_message(raised), emv_error_code(raised),
+                                     ins.line, ins.col);
+                    emv_release(raised);
+                } else {
+                    errv = raised;
+                }
+            } else {
+                char *msg = emv_display(raised);
+                errv = emv_error(msg ? msg : "", NULL, ins.line, ins.col);
+                free(msg);
+                emv_release(raised);
+            }
+            if (vm->nhandlers > 0) {
+                EmHandler h = vm->handlers[vm->nhandlers - 1];
+                vm->nhandlers--;
+                while (vm->stack_len > h.stack_len) {
+                    emv_release(stack_pop(vm));
+                }
+                /* vm.c only executes root frame; handlers are within it. */
+                stack_push(vm, errv);
+                frame->ip = h.catch_ip;
+                break;
+            }
+            /* Uncaught: keep stable diagnostic format. */
+            {
+                const char *msg = emv_error_message(errv);
+                em_vm_error(vm, emv_error_line(errv), emv_error_col(errv), msg);
+                emv_release(errv);
+                goto fail;
+            }
         }
         default:
             FAILF("Corrupt bytecode: unknown opcode %u", (unsigned)ins.tag);

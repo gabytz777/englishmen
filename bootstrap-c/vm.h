@@ -23,4 +23,8 @@ int em_vm_call_method(EmVm *vm, EmValue *receiver, const char *name,
 void em_vm_error(EmVm *vm, uint32_t line, uint32_t col, const char *message);
 char *em_vm_error_message(EmVm *vm);
 
+/* Catchable exception side channel. */
+void em_vm_set_exception(EmVm *vm, EmValue *error);
+EmValue *em_vm_take_exception(EmVm *vm);
+
 #endif

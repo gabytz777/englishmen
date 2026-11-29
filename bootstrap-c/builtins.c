@@ -105,6 +105,7 @@ static const char *type_name(EmValueType type)
     case EMV_OBJECT: return "object";
     case EMV_CLOSURE:
     case EMV_NATIVE: return "function";
+    case EMV_ERROR: return "error";
     }
     return "null";
 }
@@ -784,6 +785,36 @@ static EmValue *em_builtin_is_function(EmVm *vm, EmValue **args, size_t argc, ch
         return NULL;
     EmValueType type = emv_type(args[0]);
     return emv_bool(type == EMV_CLOSURE || type == EMV_NATIVE);
+}
+
+static EmValue *em_builtin_isError(EmVm *vm, EmValue **args, size_t argc, char **err)
+{
+    (void)vm;
+    if (!exact_args(argc, 1, "isError", err))
+        return NULL;
+    return emv_bool(emv_is_error(args[0]));
+}
+
+static EmValue *em_builtin_error(EmVm *vm, EmValue **args, size_t argc, char **err)
+{
+    (void)vm;
+    if (!at_least_args(argc, 1, "error", err) || !no_extra_args(argc, 2, "error", err))
+        return NULL;
+    const char *msg;
+    size_t msg_len;
+    if (!expect_string(args[0], "as the error message", &msg, &msg_len, err))
+        return NULL;
+    EmValue *code = NULL;
+    if (argc == 2) {
+        const char *code_text;
+        size_t code_len;
+        if (!expect_string(args[1], "as the error code", &code_text, &code_len, err))
+            return NULL;
+        code = emv_string(code_text);
+    }
+    EmValue *result = emv_error(msg, code, 0, 0);
+    emv_release(code);
+    return result;
 }
 
 static EmValue *em_builtin_is_nan(EmVm *vm, EmValue **args, size_t argc, char **err)
@@ -3022,6 +3053,8 @@ static const BuiltinEntry kBuiltins[] = {
     {"isBool", em_builtin_isBool},
     {"isNull", em_builtin_isNull},
     {"isFunction", em_builtin_is_function},
+    {"isError", em_builtin_isError},
+    {"error", em_builtin_error},
     {"isNaN", em_builtin_is_nan},
     {"parseInt", em_builtin_parse_int},
     {"parseFloat", em_builtin_parse_float},

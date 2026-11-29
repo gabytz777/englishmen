@@ -86,7 +86,10 @@ typedef enum {
     OP_ROTATE = 51,
     OP_GET_PROP_KEEP = 52,
     OP_GET_INDEX_KEEP = 53,
-    OP_JUMP_IF_NULL_PEEK = 54
+    OP_JUMP_IF_NULL_PEEK = 54,
+    OP_TRY_START = 55,
+    OP_TRY_END = 56,
+    OP_RAISE = 57
 } EmOp;
 
 typedef struct {

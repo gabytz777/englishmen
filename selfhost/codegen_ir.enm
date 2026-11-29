@@ -5,7 +5,7 @@ $- Pure-Englishmen AST -> emb IR code generator.
 $- A compilation context is one chunk. Functions get a fresh context so their
    constant pools, jumps and nested prototypes stay independent. -$
 function cgCtx()
-    return {constants: [], functions: [], code: [], breaks: [], heads: [], pops: []}
+    return {constants: [], functions: [], code: [], breaks: [], heads: [], pops: [], tryDepths: [], tryDepth: 0}
 end
 function cgField(cgField_node, cgField_key, cgField_fallback)
     if cgField_node == null or type(cgField_node) != "object"
@@ -98,7 +98,7 @@ function cgPatch(cgPatch_ctx, cgPatch_index, cgPatch_target)
     assert(type(cgPatch_target) == "number" and cgPatch_target >= 0 and floor(cgPatch_target) == cgPatch_target, "cgCodegen: jump target must be a whole number")
     cgPatch_instruction = cgPatch_ctx.code[cgPatch_index]
     cgPatch_op = cgPatch_instruction.op
-    assert(cgPatch_op == "Jump" or cgPatch_op == "JumpIfFalse" or cgPatch_op == "JumpIfFalsePeek" or cgPatch_op == "JumpIfTruePeek" or cgPatch_op == "JumpIfNullPeek" or cgPatch_op == "RepeatNext" or cgPatch_op == "IterNext", "cgCodegen: cannot patch non-jump op '" + cgPatch_op + "'")
+    assert(cgPatch_op == "Jump" or cgPatch_op == "JumpIfFalse" or cgPatch_op == "JumpIfFalsePeek" or cgPatch_op == "JumpIfTruePeek" or cgPatch_op == "JumpIfNullPeek" or cgPatch_op == "RepeatNext" or cgPatch_op == "IterNext" or cgPatch_op == "TryStart", "cgCodegen: cannot patch non-jump op '" + cgPatch_op + "'")
 $- IterNext stores (nameIndex, target); every other jump stores the target in a. -$
     if cgPatch_op == "IterNext"
         cgPatch_instruction.b = cgPatch_target
@@ -112,12 +112,21 @@ function cgOpenLoop(cgOpenLoop_ctx, cgOpenLoop_head, cgOpenLoop_pops, cgOpenLoop
     cgOpenLoop_ctx.heads.add(cgOpenLoop_head)
     cgOpenLoop_ctx.pops.add(cgOpenLoop_pops)
     cgOpenLoop_ctx.breaks.add([cgOpenLoop_exitIndex])
+    cgOpenLoop_ctx.tryDepths.add(cgOpenLoop_ctx.tryDepth)
+end
+function cgLeaveTries(cgLeaveTries_ctx, cgLeaveTries_targetDepth, cgLeaveTries_span)
+    cgLeaveTries_i = cgLeaveTries_targetDepth
+    while cgLeaveTries_i < cgLeaveTries_ctx.tryDepth
+    cgEmit(cgLeaveTries_ctx, "TryEnd", 0, 0, cgLeaveTries_span)
+    cgLeaveTries_i += 1
+end
 end
 function cgCloseLoop(cgCloseLoop_ctx, cgCloseLoop_span)
     assert(len(cgCloseLoop_ctx.heads) > 0, "cgCodegen: unmatched loop")
     cgCloseLoop_head = cgCloseLoop_ctx.heads.pop()
     cgCloseLoop_unused = cgCloseLoop_ctx.pops.pop()
     cgCloseLoop_pending = cgCloseLoop_ctx.breaks.pop()
+    cgCloseLoop_unusedDepth = cgCloseLoop_ctx.tryDepths.pop()
     cgEmit(cgCloseLoop_ctx, "Jump", cgCloseLoop_head, 0, cgCloseLoop_span)
     cgCloseLoop_endAddress = cgHere(cgCloseLoop_ctx)
     cgCloseLoop_i = 0
@@ -609,6 +618,7 @@ if cgStmt_kind == "ForIn"
 end
 if cgStmt_kind == "Break"
     assert(len(cgStmt_ctx.heads) > 0, "cgCodegen: 'break' can only be used inside a loop")
+    cgLeaveTries(cgStmt_ctx, cgStmt_ctx.tryDepths[len(cgStmt_ctx.tryDepths) - 1], cgStmt_span)
     cgStmt_pops = cgStmt_ctx.pops[len(cgStmt_ctx.pops) - 1]
     cgStmt_i = 0
     while cgStmt_i < cgStmt_pops
@@ -622,6 +632,7 @@ return null
 end
 if cgStmt_kind == "Continue"
     assert(len(cgStmt_ctx.heads) > 0, "cgCodegen: 'continue' can only be used inside a loop")
+    cgLeaveTries(cgStmt_ctx, cgStmt_ctx.tryDepths[len(cgStmt_ctx.tryDepths) - 1], cgStmt_span)
     cgEmit(cgStmt_ctx, "Jump", cgStmt_ctx.heads[len(cgStmt_ctx.heads) - 1], 0, cgStmt_span)
     return null
 end
@@ -633,6 +644,27 @@ end
 $- `test` blocks are compiled only by the test runner. Normal programs skip
    them, so adding tests to a source file never changes its runtime output. -$
 if cgStmt_kind == "Test"
+    return null
+end
+if cgStmt_kind == "Raise"
+    cgExpr(cgStmt_ctx, cgNeed(cgStmt_stmt, "expr", "Raise"), cgStmt_span)
+    cgEmit(cgStmt_ctx, "Raise", 0, 0, cgStmt_span)
+    return null
+end
+if cgStmt_kind == "Try"
+    cgStmt_body = cgExpectArray(cgNeed(cgStmt_stmt, "body", "Try"), "Try body")
+    cgStmt_name = cgExpectString(cgNeed(cgStmt_stmt, "name", "Try"), "catch name")
+    cgStmt_handler = cgExpectArray(cgNeed(cgStmt_stmt, "handler", "Try"), "Try handler")
+    cgStmt_start = cgEmit(cgStmt_ctx, "TryStart", 0, 0, cgStmt_span)
+    cgStmt_ctx.tryDepth += 1
+    cgBlock(cgStmt_ctx, cgStmt_body, cgStmt_span)
+    cgStmt_ctx.tryDepth -= 1
+    cgEmit(cgStmt_ctx, "TryEnd", 0, 0, cgStmt_span)
+    cgStmt_endJump = cgEmit(cgStmt_ctx, "Jump", 0, 0, cgStmt_span)
+    cgPatch(cgStmt_ctx, cgStmt_start, cgHere(cgStmt_ctx))
+    cgEmit(cgStmt_ctx, "DefineVar", cgName(cgStmt_ctx, cgStmt_name), 0, cgStmt_span)
+    cgBlock(cgStmt_ctx, cgStmt_handler, cgStmt_span)
+    cgPatch(cgStmt_ctx, cgStmt_endJump, cgHere(cgStmt_ctx))
     return null
 end
 assert(false, "cgCodegen: unsupported statement kind '" + toString(cgStmt_kind) + "'")
