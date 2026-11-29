@@ -14,6 +14,7 @@ use crate::packages;
 use crate::parser::parse;
 use crate::repl;
 use crate::updater;
+use crate::value::Snapshot;
 use crate::vm::Vm;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -93,6 +94,7 @@ pub fn run() -> ExitCode {
             }
         }
         "build" => cmd_build(&args[1..]),
+        "test" => cmd_test(&args[1..]),
         "check" => cmd_check(&args[1..]),
         "fmt" => cmd_fmt(&args[1..]),
         "eval" => cmd_eval(&args[1..]),
@@ -136,6 +138,7 @@ Usage:
     em run <file>             Same as the two above
     em run-fixed <file.emb>   Run bytecode without consulting a source file
     em build [file.enm]       Compile to bytecode (defaults to the project main)
+    em test [path]            Run test blocks discovered in .enm files
     em check <file.enm>       Check syntax and compilation; write nothing
     em fmt <file.enm>         Format source (--check verifies without writing)
     em eval "<source>"        Compile and run a one-line program
@@ -175,6 +178,10 @@ Uninstall options:
 Update options:
     --check                   Check only; never downloads or installs
     --notifications on|off    Enable or disable automatic update notices
+
+Test options:
+    --filter <text>           Run only tests whose name contains <text>
+    --help                    Show test-specific help
 
 Check options:
     --help                    Show check-specific help
@@ -701,6 +708,228 @@ fn cmd_build(args: &[String]) -> ExitCode {
     }
 
     ExitCode::SUCCESS
+}
+
+// ---------------------------------------------------------------------------
+// em test
+// ---------------------------------------------------------------------------
+
+fn print_test_help() {
+    println!(
+        r#"Englishmen built-in test runner
+
+    em test [path]                 Run 'test "name" ... end' blocks
+    em test [path] --filter <text> Run only tests whose name contains <text>
+    em test --help                 Show this help
+
+'path' defaults to the current directory. A directory is searched for .enm
+files in that directory only; a single .enm file may also be named directly.
+Normal runs skip test blocks. Results use TAP-like output on stdout:
+'TAP version 13', one 'ok'/'not ok' line per test, '1..<total>', and pass/fail
+counts. The exit code is 0 when every test passes, 1 for failing tests, and 2
+for usage or IO errors.
+"#
+    );
+}
+
+/// The .enm files a test run considers: every .enm directly inside a directory,
+/// or the one explicitly named .enm file.
+fn test_files(path: &Path) -> Result<Vec<PathBuf>, String> {
+    let metadata =
+        std::fs::metadata(path).map_err(|e| format!("Could not read '{}': {e}", path.display()))?;
+    if metadata.is_file() {
+        if path.extension().and_then(|e| e.to_str()) != Some("enm") {
+            return Err(format!("'{}' is not a .enm file", path.display()));
+        }
+        return Ok(vec![path.to_path_buf()]);
+    }
+    if !metadata.is_dir() {
+        return Err(format!("'{}' is not a file or directory", path.display()));
+    }
+    let mut files = Vec::new();
+    let entries =
+        std::fs::read_dir(path).map_err(|e| format!("Could not list '{}': {e}", path.display()))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("Could not read '{}': {e}", path.display()))?;
+        let file = entry.path();
+        if file.is_file() && file.extension().and_then(|e| e.to_str()) == Some("enm") {
+            files.push(file);
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+fn has_test_block(source: &str) -> bool {
+    match tokenize(source) {
+        Ok(tokens) => tokens.iter().any(|t| matches!(t.token, Token::Test)),
+        Err(_) => false,
+    }
+}
+
+/// Keep each TAP result on a single line. For an `assert` failure the runner
+/// reports the message argument (or `assertion failed` when none was given);
+/// other runtime errors report their message as-is.
+fn tap_error(error: &EmError) -> String {
+    let text = match error.message.strip_prefix("Assertion failed: ") {
+        Some(message) => message.to_string(),
+        None => error.message.clone(),
+    };
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.is_empty() {
+        "assertion failed".to_string()
+    } else {
+        text
+    }
+}
+
+/// `em test [path] [--filter <substring>]` — run `test` blocks and print TAP.
+fn cmd_test(args: &[String]) -> ExitCode {
+    if args
+        .iter()
+        .any(|arg| matches!(arg.as_str(), "--help" | "-h"))
+    {
+        print_test_help();
+        return ExitCode::SUCCESS;
+    }
+
+    let mut path: Option<&str> = None;
+    let mut filter: Option<&str> = None;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--filter" => match args.get(i + 1) {
+                Some(value) => {
+                    filter = Some(value.as_str());
+                    i += 2;
+                }
+                None => {
+                    eprintln!("Error: '--filter' needs a substring\n");
+                    print_test_help();
+                    return ExitCode::from(2);
+                }
+            },
+            arg if arg.starts_with("--filter=") => {
+                filter = Some(&arg["--filter=".len()..]);
+                i += 1;
+            }
+            arg if arg.starts_with('-') => {
+                eprintln!("Error: Unknown test option '{arg}'\n");
+                print_test_help();
+                return ExitCode::from(2);
+            }
+            arg => {
+                if path.is_some() {
+                    eprintln!("Error: 'em test' takes at most one path");
+                    return ExitCode::from(2);
+                }
+                path = Some(arg);
+                i += 1;
+            }
+        }
+    }
+
+    let root = Path::new(path.unwrap_or("."));
+    let is_dir = root.is_dir();
+    let files = match test_files(root) {
+        Ok(files) => files,
+        Err(error) => {
+            eprintln!("Error: {error}");
+            return ExitCode::from(2);
+        }
+    };
+
+    println!("TAP version 13");
+    let mut number = 0usize;
+    let mut passed = 0usize;
+    let mut failed = 0usize;
+
+    for file in files {
+        let (source, filename) = match read_source(&file) {
+            Some(pair) => pair,
+            None => return ExitCode::from(2),
+        };
+        // In a directory scan, only files with a `test` keyword take part;
+        // ordinary programs in the same folder are left alone. An explicitly
+        // named file always takes part.
+        if is_dir && !has_test_block(&source) {
+            continue;
+        }
+        let program = match front_end(&source, &filename) {
+            Ok(program) => program,
+            Err(()) => {
+                number += 1;
+                failed += 1;
+                println!("not ok {number} - {filename} # could not parse test file");
+                continue;
+            }
+        };
+
+        // Top-level statements (imports, helpers, shared values) are the test
+        // fixture. They run once; every test body then gets a snapshot of the
+        // resulting globals so tests cannot leak state into each other.
+        let mut setup = Vec::new();
+        let mut tests = Vec::new();
+        for stmt in program {
+            match stmt {
+                Stmt::Test(name, body, _) => tests.push((name, body)),
+                other => setup.push(other),
+            }
+        }
+
+        let setup_chunk = match compiler::compile(&setup) {
+            Ok(chunk) => chunk,
+            Err(e) => {
+                number += 1;
+                failed += 1;
+                println!("not ok {number} - {filename} # {}", tap_error(&e));
+                continue;
+            }
+        };
+        let mut fixture = Vm::new();
+        if let Err(e) = fixture.run(setup_chunk) {
+            number += 1;
+            failed += 1;
+            println!("not ok {number} - {filename} # {}", tap_error(&e));
+            continue;
+        }
+
+        for (name, body) in tests {
+            if filter.is_some_and(|text| !name.contains(text)) {
+                continue;
+            }
+            number += 1;
+            let chunk = match compiler::compile(&body) {
+                Ok(chunk) => chunk,
+                Err(e) => {
+                    failed += 1;
+                    println!("not ok {number} - {name} # {}", tap_error(&e));
+                    continue;
+                }
+            };
+            let mut snapshot = Snapshot::new();
+            let mut vm = Vm::with_globals(fixture.globals.snapshot(&mut snapshot));
+            match vm.run(chunk) {
+                Ok(()) => {
+                    passed += 1;
+                    println!("ok {number} - {name}");
+                }
+                Err(e) => {
+                    failed += 1;
+                    println!("not ok {number} - {name} # {}", tap_error(&e));
+                }
+            }
+        }
+    }
+
+    println!("1..{number}");
+    println!("# pass {passed}");
+    println!("# fail {failed}");
+    if failed == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
 }
 
 /// Instructions in a chunk and in every function nested inside it.
@@ -1494,6 +1723,7 @@ fn token_text(token: &Token) -> String {
         Token::For => "for".to_string(),
         Token::In => "in".to_string(),
         Token::Import => "import".to_string(),
+        Token::Test => "test".to_string(),
         Token::And => "and".to_string(),
         Token::Or => "or".to_string(),
         Token::Not => "not".to_string(),
@@ -1582,6 +1812,7 @@ fn prefix_position(previous: Option<&Token>) -> bool {
             | Token::While
             | Token::For
             | Token::In
+            | Token::Test
             | Token::Break
             | Token::Continue
             | Token::Div
@@ -1683,6 +1914,7 @@ fn needs_space(tokens: &[Token], i: usize) -> bool {
                     | Token::For
                     | Token::In
                     | Token::Import
+                    | Token::Test
                     | Token::And
                     | Token::Or
                     | Token::Not

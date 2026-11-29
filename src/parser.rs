@@ -21,6 +21,7 @@ fn keyword_name(token: &Token) -> Option<&'static str> {
         Token::For => Some("for"),
         Token::In => Some("in"),
         Token::Import => Some("import"),
+        Token::Test => Some("test"),
         Token::And => Some("and"),
         Token::Or => Some("or"),
         Token::Not => Some("not"),
@@ -170,6 +171,7 @@ impl Parser {
                 self.end_of_statement()?;
                 Ok(Stmt::Import(name, span))
             }
+            Token::Test => self.parse_test(),
             _ => self.parse_assign_or_expr(),
         }
     }
@@ -323,6 +325,37 @@ impl Parser {
         self.expect(Token::End, "to close function")?;
         self.end_of_statement()?;
         Ok(Stmt::FunctionDef(name, params, body, span))
+    }
+
+    /// `test "name" ... end` groups assertions for `em test`. The body uses
+    /// the same indentation-and-`end` blocks as functions and loops; loops in
+    /// an enclosing scope do not apply inside a test body.
+    fn parse_test(&mut self) -> Result<Stmt, EmError> {
+        let span = self.peek_span();
+        self.advance(); // test
+        let name = match self.peek().clone() {
+            Token::String(name) => {
+                self.advance();
+                name
+            }
+            other => {
+                let span = self.peek_span();
+                return Err(EmError::syntax(format!(
+                    "Expected a string test name after 'test', found {}",
+                    other.describe()
+                ))
+                .with_span(span)
+                .with_hint("Write the name in quotes, for example: test \"adds numbers\""));
+            }
+        };
+        self.end_of_statement()?;
+        let outer_depth = self.loop_depth;
+        self.loop_depth = 0;
+        let body = self.parse_block_until(&[Token::End])?;
+        self.loop_depth = outer_depth;
+        self.expect(Token::End, "to close 'test'")?;
+        self.end_of_statement()?;
+        Ok(Stmt::Test(name, body, span))
     }
 
     fn parse_repeat(&mut self) -> Result<Stmt, EmError> {
@@ -1077,5 +1110,28 @@ mod tests {
         assert_eq!(fields.len(), 2);
         assert_eq!(fields[0].0, "end");
         assert_eq!(fields[1].0, "repeat");
+    }
+
+    #[test]
+    fn test_blocks_parse_as_named_statements() {
+        let stmts = parse_src(
+            "function twice(n)\n    return n * 2\nend\n\ntest \"doubles numbers\"\n    assert(twice(2) == 4)\nend\n",
+        );
+        assert!(matches!(stmts.first(), Some(Stmt::FunctionDef(..))));
+        let Stmt::Test(name, body, span) = &stmts[1] else {
+            panic!("expected a test block, found {stmts:#?}");
+        };
+        assert_eq!(name, "doubles numbers");
+        assert_eq!(body.len(), 1);
+        assert_eq!(span.line, 5);
+    }
+
+    #[test]
+    fn test_blocks_need_a_string_name_and_an_end() {
+        let parse = |src| parse(tokenize(src).unwrap());
+        let err = parse("test 123\nend\n").unwrap_err();
+        assert!(err.message.contains("string test name"));
+        let err = parse("test \"oops\"\n    assert(true)\n").unwrap_err();
+        assert!(err.message.contains("to close 'test'"));
     }
 }
