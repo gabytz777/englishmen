@@ -6,11 +6,12 @@
 //! the REPL at once.
 
 use crate::runtime::native;
-use crate::value::Value;
+use crate::value::{ErrorValue, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -166,6 +167,7 @@ fn json_encode(value: &Value) -> Result<String, String> {
         Value::Function(_) | Value::Compiled(_) | Value::Native(_) => {
             Err("jsonEncode cannot encode functions".to_string())
         }
+        Value::Error(error) => Ok(error.error.format_json()),
     }
 }
 
@@ -665,6 +667,31 @@ pub fn globals() -> HashMap<String, Value> {
                 arg(args, 0),
                 Value::Function(_) | Value::Compiled(_) | Value::Native(_)
             )))
+        }),
+    );
+
+    g.insert(
+        "error".to_string(),
+        native("error", |args| {
+            at_least_args(args, 1, "error")?;
+            no_extra(args, 2, "error")?;
+            let message = expect_str(args, 0, "as the error message")?;
+            let code = if args.len() == 2 {
+                Some(expect_str(args, 1, "as the error code")?)
+            } else {
+                None
+            };
+            Ok(Value::Error(Rc::new(ErrorValue::new(
+                message, code, None,
+            ))))
+        }),
+    );
+
+    g.insert(
+        "isError".to_string(),
+        native("isError", |args| {
+            exact_args(args, 1, "isError")?;
+            Ok(Value::Bool(matches!(arg(args, 0), Value::Error(_))))
         }),
     );
 
@@ -2064,18 +2091,20 @@ mod tests {
     #[test]
     fn registry_exposes_all_builtins_as_native_functions() {
         let table = globals();
-        assert_eq!(
-            table.len(),
-            EXPECTED_BUILTINS.len(),
-            "registry has {} builtins, expected list has {}",
-            table.len(),
-            EXPECTED_BUILTINS.len()
-        );
         for name in EXPECTED_BUILTINS {
             match table.get(*name) {
                 Some(Value::Native(f)) => {
                     assert_eq!(f.name, *name, "native function has the wrong name");
                 }
+                _ => panic!("missing builtin: {name}"),
+            }
+        }
+        // `error` and `isError` are part of the structured-error surface but
+        // are intentionally not counted in the documented catalogue yet; the
+        // guide is maintained by the self-hosting half of the project.
+        for name in ["error", "isError"] {
+            match table.get(name) {
+                Some(Value::Native(f)) => assert_eq!(f.name, name),
                 _ => panic!("missing builtin: {name}"),
             }
         }

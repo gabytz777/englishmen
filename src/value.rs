@@ -1,6 +1,7 @@
 use crate::ast::Stmt;
 use crate::bytecode::FunctionProto;
 use crate::environment::Environment;
+use crate::error::{EmError, Span};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -40,6 +41,83 @@ pub enum Value {
     /// A closure produced by the compiler backend and executed by the VM.
     Compiled(Rc<CompiledFunction>),
     Native(Rc<NativeFunction>),
+    /// A structured, catchable error. The wrapped diagnostic keeps the
+    /// message, code, span and hints needed for an uncaught report.
+    Error(Rc<ErrorValue>),
+}
+
+/// The value produced by `error(...)` and by `raise`.
+#[derive(Debug, Clone)]
+pub struct ErrorValue {
+    pub error: EmError,
+}
+
+impl ErrorValue {
+    /// Build an error value from a user-supplied message and optional code.
+    pub fn new(message: impl Into<String>, code: Option<String>, span: Option<Span>) -> Self {
+        let mut error = EmError::user(message);
+        if let Some(code) = code {
+            error = error.with_code(code);
+        }
+        if let Some(span) = span {
+            error = error.with_span(span);
+        }
+        ErrorValue { error }
+    }
+
+    /// Keep the full diagnostic so an uncaught error renders exactly as it
+    /// would have before `try`/`catch` existed.
+    pub fn from_error(error: EmError) -> Self {
+        ErrorValue { error }
+    }
+
+    pub fn message(&self) -> &str {
+        &self.error.message
+    }
+
+    pub fn code(&self) -> String {
+        self.error.resolved_code()
+    }
+
+    pub fn span(&self) -> Span {
+        self.error.span.unwrap_or_default()
+    }
+
+    /// The three fields exposed to Englishmen programs.
+    pub fn property(&self, name: &str) -> Option<Value> {
+        match name {
+            "message" => Some(Value::String(self.message().to_string())),
+            "code" => Some(Value::String(self.code())),
+            "span" => {
+                let span = self.span();
+                let mut fields = BTreeMap::new();
+                fields.insert("line".to_string(), Value::Number(span.line as f64));
+                fields.insert("col".to_string(), Value::Number(span.col as f64));
+                fields.insert(
+                    "end_col".to_string(),
+                    match span.end_col {
+                        Some(col) => Value::Number(col as f64),
+                        None => Value::Null,
+                    },
+                );
+                Some(Value::new_object(fields))
+            }
+            _ => None,
+        }
+    }
+
+    /// Errors compare by their observable fields, not by allocation identity.
+    pub fn same_as(&self, other: &ErrorValue) -> bool {
+        self.message() == other.message()
+            && self.code() == other.code()
+            && self.span() == other.span()
+    }
+}
+
+impl From<EmError> for ErrorValue {
+    fn from(error: EmError) -> Self {
+        ErrorValue::from_error(error)
+    }
 }
 
 pub struct FunctionValue {
@@ -72,6 +150,7 @@ impl Value {
             Value::Function(_) => "function",
             Value::Compiled(_) => "function",
             Value::Native(_) => "function",
+            Value::Error(_) => "error",
         }
     }
 
@@ -143,6 +222,7 @@ impl Value {
                 proto: Rc::clone(&f.proto),
                 closure: f.closure.snapshot(snapshot),
             })),
+            Value::Error(e) => Value::Error(Rc::new((**e).clone())),
         }
     }
 
@@ -167,6 +247,7 @@ impl Value {
             Value::Function(f) => format!("<function {}>", f.name),
             Value::Compiled(f) => format!("<function {}>", f.proto.name),
             Value::Native(f) => format!("<native function {}>", f.name),
+            Value::Error(e) => format!("Error: {} ({})", e.message(), e.code()),
         }
     }
 
@@ -187,6 +268,7 @@ impl Value {
             (Value::Array(a), Value::Array(b)) => Rc::ptr_eq(a, b),
             (Value::Object(a), Value::Object(b)) => Rc::ptr_eq(a, b),
             (Value::Compiled(a), Value::Compiled(b)) => Rc::ptr_eq(a, b),
+            (Value::Error(a), Value::Error(b)) => a.same_as(b),
             _ => false,
         }
     }

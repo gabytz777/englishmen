@@ -27,6 +27,9 @@ fn keyword_name(token: &Token) -> Option<&'static str> {
         Token::Not => Some("not"),
         Token::Break => Some("break"),
         Token::Continue => Some("continue"),
+        Token::Try => Some("try"),
+        Token::Catch => Some("catch"),
+        Token::Raise => Some("raise"),
         Token::Div => Some("div"),
         _ => None,
     }
@@ -172,6 +175,13 @@ impl Parser {
                 Ok(Stmt::Import(name, span))
             }
             Token::Test => self.parse_test(),
+            Token::Try => self.parse_try(),
+            Token::Raise => {
+                self.advance();
+                let expr = self.parse_expression()?;
+                self.end_of_statement()?;
+                Ok(Stmt::Raise(expr, span))
+            }
             _ => self.parse_assign_or_expr(),
         }
     }
@@ -397,6 +407,20 @@ impl Parser {
         self.expect(Token::End, "to close 'for'")?;
         self.end_of_statement()?;
         Ok(Stmt::ForIn(var, iterable, body, span))
+    }
+
+    fn parse_try(&mut self) -> Result<Stmt, EmError> {
+        let span = self.peek_span();
+        self.advance(); // try
+        self.end_of_statement()?;
+        let body = self.parse_block_until(&[Token::Catch, Token::End])?;
+        self.expect(Token::Catch, "after a 'try' block")?;
+        let name = self.expect_identifier("after 'catch'")?;
+        self.end_of_statement()?;
+        let handler = self.parse_block_until(&[Token::End])?;
+        self.expect(Token::End, "to close 'try'")?;
+        self.end_of_statement()?;
+        Ok(Stmt::Try(body, name, handler, span))
     }
 
     fn parse_assign_or_expr(&mut self) -> Result<Stmt, EmError> {
@@ -1214,5 +1238,28 @@ mod tests {
         assert!(err.message.contains("string test name"));
         let err = parse("test \"oops\"\n    assert(true)\n").unwrap_err();
         assert!(err.message.contains("to close 'test'"));
+    }
+
+    #[test]
+    fn try_catch_and_raise_build_the_expected_statements() {
+        let stmts = parse_src(
+            "try\n  raise error(\"boom\")\ncatch err\n  say(err.message)\nend\n",
+        );
+        assert_eq!(stmts.len(), 1);
+        let Stmt::Try(body, name, handler, _) = &stmts[0] else {
+            panic!("expected a try statement");
+        };
+        assert_eq!(name, "err");
+        assert!(matches!(body.as_slice(), [Stmt::Raise(Expr::Call(_, _), _)]));
+        assert!(matches!(
+            handler.as_slice(),
+            [Stmt::ExprStmt(Expr::Call(_, _), _)]
+        ));
+    }
+
+    #[test]
+    fn try_without_catch_is_a_syntax_error() {
+        let err = parse(tokenize("try\n  say(1)\nend\n").unwrap()).unwrap_err();
+        assert!(err.message.contains("after a 'try' block"));
     }
 }

@@ -144,6 +144,14 @@ pub enum Op {
 
     /// Import a standard module and bind it to its name.
     Import(u32),
+
+    /// Enter a `try` block. The operand points at the `catch` handler; the VM
+    /// records the current stack height so a raised error can unwind to it.
+    TryStart(u32),
+    /// Leave the guarded part of a `try` block without an error.
+    TryEnd,
+    /// Pop an error value and unwind to the nearest enclosing handler.
+    Raise,
 }
 
 /// A compiled function prototype: everything static about a function,
@@ -193,6 +201,7 @@ impl Chunk {
             Op::JumpIfNullPeek(_) => Op::JumpIfNullPeek(target),
             Op::RepeatNext(_) => Op::RepeatNext(target),
             Op::IterNext(name, _) => Op::IterNext(name, target),
+            Op::TryStart(_) => Op::TryStart(target),
             other => panic!("patch_jump on non-jump instruction {other:?}"),
         };
     }
@@ -396,7 +405,8 @@ fn validate(chunk: &Chunk) -> Result<(), EmError> {
             | Op::JumpIfTruePeek(a)
             | Op::JumpIfNullPeek(a)
             | Op::RepeatNext(a)
-            | Op::IterNext(_, a) => Some(a),
+            | Op::IterNext(_, a)
+            | Op::TryStart(a) => Some(a),
             _ => None,
         };
         if let Some(a) = target {
@@ -524,6 +534,9 @@ fn encode_op(op: Op) -> (u8, u32, u32) {
         Op::GetPropKeep(a) => (52, a, 0),
         Op::GetIndexKeep => (53, 0, 0),
         Op::JumpIfNullPeek(a) => (54, a, 0),
+        Op::TryStart(a) => (55, a, 0),
+        Op::TryEnd => (56, 0, 0),
+        Op::Raise => (57, 0, 0),
     }
 }
 
@@ -584,6 +597,9 @@ fn decode_op(tag: u8, a: u32, b: u32) -> Result<Op, EmError> {
         52 => Op::GetPropKeep(a),
         53 => Op::GetIndexKeep,
         54 => Op::JumpIfNullPeek(a),
+        55 => Op::TryStart(a),
+        56 => Op::TryEnd,
+        57 => Op::Raise,
         other => {
             return Err(EmError::new(format!(
                 "Corrupt bytecode: unknown instruction {other}"
@@ -681,6 +697,9 @@ fn format_op(chunk: &Chunk, op: Op) -> String {
         Op::GetPropKeep(a) => format!("GET_PROP_KEEP  {a}  '{}'", chunk.name(a)),
         Op::GetIndexKeep => "GET_INDEX_KEEP".to_string(),
         Op::JumpIfNullPeek(a) => format!("JUMP_NULL_PK   -> {a}"),
+        Op::TryStart(a) => format!("TRY_START      -> {a}"),
+        Op::TryEnd => "TRY_END".to_string(),
+        Op::Raise => "RAISE".to_string(),
     }
 }
 
@@ -786,5 +805,21 @@ mod tests {
             !text.contains("Op::"),
             "disassembly should not leak Rust debug output"
         );
+    }
+
+    #[test]
+    fn structured_errors_round_trip_through_the_emb_format() {
+        let source = "try\n  raise error(\"boom\", \"E400\")\ncatch err\n  say(err.message)\nend\n";
+        let chunk = compile(&parse(tokenize(source).unwrap()).unwrap()).unwrap();
+        assert!(chunk.code.iter().any(|op| matches!(op, Op::TryStart(_))));
+        assert!(chunk.code.contains(&Op::TryEnd));
+        assert!(chunk.code.contains(&Op::Raise));
+        let bytes = serialize(&chunk);
+        let restored = deserialize(&bytes).expect("bytecode to load");
+        assert_eq!(chunk, restored);
+        let text = disassemble(&restored, "errors.enm");
+        assert!(text.contains("TRY_START"));
+        assert!(text.contains("TRY_END"));
+        assert!(text.contains("RAISE"));
     }
 }
