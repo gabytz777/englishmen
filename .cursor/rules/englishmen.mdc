@@ -1,0 +1,16 @@
+---
+description: Englishmen (em) project rules
+alwaysApply: true
+---
+
+Read `AGENTS.md` at the repo root first; it is the canonical guide.
+
+Also look at the `/docs` folder (`docs/guides/`, `docs/fullselfhost/STATUS.md`) and `README.md`
+before making changes.
+
+- Rust project, binary `em`. Pipeline: lexer → parser → compiler → VM, with a
+  reference interpreter behind `--interpret`. Both backends must agree.
+- Language changes touch `lexer.rs`, `parser.rs`/`ast.rs`,
+  `compiler.rs`/`bytecode.rs`/`vm.rs`, `interpreter.rs`, the `selfhost/` and `bootstrap-c/` copies, plus tests and
+  docs.
+- Run `cargo test --all-targets -- --test-threads=1` before finishing.
