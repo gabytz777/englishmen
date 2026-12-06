@@ -586,10 +586,22 @@ impl EmError {
             }
             Self::render_excerpt(&mut out, source, span, self.span_label(), color);
             if let Some((secondary_span, label)) = &self.secondary {
-                Self::render_excerpt(&mut out, source, *secondary_span, Some(label.as_str()), color);
+                Self::render_excerpt(
+                    &mut out,
+                    source,
+                    *secondary_span,
+                    Some(label.as_str()),
+                    color,
+                );
             }
             for (secondary_span, label) in &self.secondary_labels {
-                Self::render_excerpt(&mut out, source, *secondary_span, Some(label.as_str()), color);
+                Self::render_excerpt(
+                    &mut out,
+                    source,
+                    *secondary_span,
+                    Some(label.as_str()),
+                    color,
+                );
             }
         }
         if !self.notes.is_empty() {
@@ -956,9 +968,11 @@ pub fn suggest_closest<S: AsRef<str>>(
         };
 
         let score = (rank, metric, index);
-        let is_better = best.as_ref().map_or(true, |(b_rank, b_metric, b_index, _)| {
-            score < (*b_rank, *b_metric, *b_index)
-        });
+        let is_better = best
+            .as_ref()
+            .map_or(true, |(b_rank, b_metric, b_index, _)| {
+                score < (*b_rank, *b_metric, *b_index)
+            });
         if is_better {
             best = Some((rank, metric, index, candidate.to_owned()));
         }
@@ -1120,27 +1134,48 @@ mod tests {
     #[test]
     fn suggest_closest_keeps_edit_distance_suggestions() {
         let names = vec!["age".to_string(), "aged".to_string()];
-        assert_eq!(suggest_closest("agee", names.iter()).as_deref(), Some("age"));
+        assert_eq!(
+            suggest_closest("agee", names.iter()).as_deref(),
+            Some("age")
+        );
         let names = vec!["length".to_string()];
-        assert_eq!(suggest_closest("lenght", names.iter()).as_deref(), Some("length"));
+        assert_eq!(
+            suggest_closest("lenght", names.iter()).as_deref(),
+            Some("length")
+        );
         let names = vec!["coat".to_string(), "catastrophe".to_string()];
-        assert_eq!(suggest_closest("cat", names.iter()).as_deref(), Some("coat"));
+        assert_eq!(
+            suggest_closest("cat", names.iter()).as_deref(),
+            Some("coat")
+        );
     }
 
     #[test]
     fn suggest_closest_uses_case_insensitive_fallbacks() {
         let names = vec!["Print".to_string(), "println".to_string()];
-        assert_eq!(suggest_closest("prinT", names.iter()).as_deref(), Some("Print"));
+        assert_eq!(
+            suggest_closest("prinT", names.iter()).as_deref(),
+            Some("Print")
+        );
         let names = vec!["SAY".to_string()];
-        assert_eq!(suggest_closest("sayy", names.iter()).as_deref(), Some("SAY"));
+        assert_eq!(
+            suggest_closest("sayy", names.iter()).as_deref(),
+            Some("SAY")
+        );
     }
 
     #[test]
     fn suggest_closest_uses_prefix_fallbacks_and_prefers_the_nearest() {
         let names = vec!["catapult".to_string(), "catalog".to_string()];
-        assert_eq!(suggest_closest("cata", names.iter()).as_deref(), Some("catalog"));
+        assert_eq!(
+            suggest_closest("cata", names.iter()).as_deref(),
+            Some("catalog")
+        );
         let names = vec!["uppercase".to_string()];
-        assert_eq!(suggest_closest("UPPER", names.iter()).as_deref(), Some("uppercase"));
+        assert_eq!(
+            suggest_closest("UPPER", names.iter()).as_deref(),
+            Some("uppercase")
+        );
         let names = vec!["unrelated".to_string()];
         assert_eq!(suggest_closest("zzzzzzzz", names.iter()), None);
     }

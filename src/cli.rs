@@ -37,8 +37,15 @@ pub fn run() -> ExitCode {
     let auto_check_due = !args.first().is_some_and(|arg| {
         matches!(
             arg.as_str(),
-            "update" | "install" | "uninstall" | "repair" | "abi" | "--help" | "-h" | "--version"
-            | "-v"
+            "update"
+                | "install"
+                | "uninstall"
+                | "repair"
+                | "abi"
+                | "--help"
+                | "-h"
+                | "--version"
+                | "-v"
         )
     });
     if auto_check_due {

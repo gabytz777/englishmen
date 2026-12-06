@@ -154,7 +154,10 @@ fn install_yes_sets_up_a_working_unix_install() {
 
     let link = link_dir.join("em");
     let link_meta = std::fs::symlink_metadata(&link).expect("launcher symlink missing");
-    assert!(link_meta.file_type().is_symlink(), "{link:?} is not a symlink");
+    assert!(
+        link_meta.file_type().is_symlink(),
+        "{link:?} is not a symlink"
+    );
     assert_eq!(std::fs::read_link(&link).unwrap(), installed_exe);
 
     let profile_text = std::fs::read_to_string(&profile).unwrap();
@@ -346,7 +349,10 @@ fn install_restores_the_profile_block_even_when_bin_dir_is_on_path() {
 
     let text = std::fs::read_to_string(&profile).unwrap();
     assert!(text.contains("# >>> Englishmen PATH >>>"), "{text}");
-    assert!(text.contains(&dir.join("bin").display().to_string()), "{text}");
+    assert!(
+        text.contains(&dir.join("bin").display().to_string()),
+        "{text}"
+    );
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -387,14 +393,20 @@ fn uninstall_removes_runtime_launcher_and_path_block() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("uninstalled"), "{stdout}");
 
-    assert!(!dir.join("runtime").exists(), "install directory was left behind");
+    assert!(
+        !dir.join("runtime").exists(),
+        "install directory was left behind"
+    );
     assert!(
         std::fs::symlink_metadata(&link).is_err(),
         "launcher was left behind"
     );
     let profile_text = std::fs::read_to_string(&profile).unwrap();
     assert!(!profile_text.contains("Englishmen PATH"), "{profile_text}");
-    assert!(profile_text.contains("export USER_SETTING=1"), "{profile_text}");
+    assert!(
+        profile_text.contains("export USER_SETTING=1"),
+        "{profile_text}"
+    );
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -987,14 +999,23 @@ fn update_check_reports_the_latest_version_when_up_to_date() {
         String::from_utf8_lossy(&output.stderr)
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("Checking for Englishmen updates..."), "{stdout}");
-    assert!(stdout.contains("You are running the latest version!"), "{stdout}");
+    assert!(
+        stdout.contains("Checking for Englishmen updates..."),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("You are running the latest version!"),
+        "{stdout}"
+    );
     assert!(!stdout.contains("Update available"), "{stdout}");
 
     let state = std::fs::read_to_string(state_path(&home)).unwrap();
     assert!(state.contains("last_check = \"1"), "{state}");
     assert!(
-        state.contains(&format!("latest_version = \"v{}\"", env!("CARGO_PKG_VERSION"))),
+        state.contains(&format!(
+            "latest_version = \"v{}\"",
+            env!("CARGO_PKG_VERSION")
+        )),
         "{state}"
     );
 
@@ -1158,10 +1179,7 @@ fn automatic_check_notifies_once_the_cooldown_has_expired() {
         .expect("failed to run em");
     let stdout = String::from_utf8_lossy(&notified.stdout);
     assert!(stdout.contains("hi"), "{stdout}");
-    assert!(
-        stdout.contains("Update available: v99.0.0"),
-        "{stdout}"
-    );
+    assert!(stdout.contains("Update available: v99.0.0"), "{stdout}");
     let state = std::fs::read_to_string(state_path(&home)).unwrap();
     assert!(state.contains("latest_version = \"v99.0.0\""), "{state}");
 
@@ -1241,7 +1259,10 @@ fn check_reports_ok_for_a_valid_file() {
     assert!(stdout.contains("Checked ok.enm: OK"), "{stdout}");
     assert!(stdout.contains("statements"), "{stdout}");
     assert!(stdout.contains("instructions"), "{stdout}");
-    assert!(!dir.join("ok.emb").exists(), "check must not write bytecode");
+    assert!(
+        !dir.join("ok.emb").exists(),
+        "check must not write bytecode"
+    );
 
     let _ = std::fs::remove_dir_all(&dir);
 }

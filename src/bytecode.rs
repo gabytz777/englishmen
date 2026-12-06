@@ -312,7 +312,9 @@ fn write_chunk(out: &mut Vec<u8>, chunk: &Chunk) {
 
 fn read_chunk(r: &mut Reader, depth: usize) -> Result<Chunk, EmError> {
     if depth > MAX_CHUNK_DEPTH {
-        return Err(EmError::new("Corrupt bytecode: functions are nested too deeply"));
+        return Err(EmError::new(
+            "Corrupt bytecode: functions are nested too deeply",
+        ));
     }
     let mut chunk = Chunk::new();
 

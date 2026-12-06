@@ -1,8 +1,8 @@
+#[cfg(test)]
+use crate::modules::support::call_native;
 use crate::runtime::{expect_number, native};
 use crate::value::Value;
 use std::collections::BTreeMap;
-#[cfg(test)]
-use crate::modules::support::call_native;
 
 pub fn module() -> Value {
     let mut fields = BTreeMap::new();
@@ -86,16 +86,16 @@ pub fn module() -> Value {
     fields.insert(
         "log".to_string(),
         native("math.log", |args| {
-            let value = expect_number(
-                args.get(0).unwrap_or(&Value::Null),
-                "for math.log",
-            )?;
+            let value = expect_number(args.get(0).unwrap_or(&Value::Null), "for math.log")?;
             let base = expect_number(
                 args.get(1).unwrap_or(&Value::Null),
                 "as the base for math.log",
             )?;
             if value <= 0.0 || base <= 0.0 || base == 1.0 {
-                return Err("math.log requires a positive value and a positive base other than 1".to_string());
+                return Err(
+                    "math.log requires a positive value and a positive base other than 1"
+                        .to_string(),
+                );
             }
             Ok(Value::Number(value.log(base)))
         }),
@@ -120,14 +120,15 @@ pub fn module() -> Value {
         }),
     );
 
-    for (method, name) in [("sin", "math.sin"), ("cos", "math.cos"), ("tan", "math.tan")] {
+    for (method, name) in [
+        ("sin", "math.sin"),
+        ("cos", "math.cos"),
+        ("tan", "math.tan"),
+    ] {
         fields.insert(
             method.to_string(),
             native(name, move |args| {
-                let n = expect_number(
-                    args.get(0).unwrap_or(&Value::Null),
-                    "for trigonometry",
-                )?;
+                let n = expect_number(args.get(0).unwrap_or(&Value::Null), "for trigonometry")?;
                 Ok(Value::Number(match method {
                     "sin" => n.sin(),
                     "cos" => n.cos(),
@@ -140,14 +141,8 @@ pub fn module() -> Value {
     fields.insert(
         "hypot".to_string(),
         native("math.hypot", |args| {
-            let a = expect_number(
-                args.get(0).unwrap_or(&Value::Null),
-                "for math.hypot",
-            )?;
-            let b = expect_number(
-                args.get(1).unwrap_or(&Value::Null),
-                "for math.hypot",
-            )?;
+            let a = expect_number(args.get(0).unwrap_or(&Value::Null), "for math.hypot")?;
+            let b = expect_number(args.get(1).unwrap_or(&Value::Null), "for math.hypot")?;
             Ok(Value::Number(a.hypot(b)))
         }),
     );
@@ -159,23 +154,23 @@ pub fn module() -> Value {
             if n.is_nan() {
                 return Err("math.sign cannot be applied to NaN".to_string());
             }
-            Ok(Value::Number(if n > 0.0 { 1.0 } else if n < 0.0 { -1.0 } else { 0.0 }))
+            Ok(Value::Number(if n > 0.0 {
+                1.0
+            } else if n < 0.0 {
+                -1.0
+            } else {
+                0.0
+            }))
         }),
     );
 
     fields.insert(
         "gcd".to_string(),
         native("math.gcd", |args| {
-            let a = whole_number(
-                args.get(0).unwrap_or(&Value::Null),
-                "for math.gcd",
-            )?
-            .unsigned_abs();
-            let b = whole_number(
-                args.get(1).unwrap_or(&Value::Null),
-                "for math.gcd",
-            )?
-            .unsigned_abs();
+            let a =
+                whole_number(args.get(0).unwrap_or(&Value::Null), "for math.gcd")?.unsigned_abs();
+            let b =
+                whole_number(args.get(1).unwrap_or(&Value::Null), "for math.gcd")?.unsigned_abs();
             let mut x = a as u128;
             let mut y = b as u128;
             while y != 0 {
@@ -188,16 +183,10 @@ pub fn module() -> Value {
     fields.insert(
         "lcm".to_string(),
         native("math.lcm", |args| {
-            let a = whole_number(
-                args.get(0).unwrap_or(&Value::Null),
-                "for math.lcm",
-            )?
-            .unsigned_abs() as u128;
-            let b = whole_number(
-                args.get(1).unwrap_or(&Value::Null),
-                "for math.lcm",
-            )?
-            .unsigned_abs() as u128;
+            let a = whole_number(args.get(0).unwrap_or(&Value::Null), "for math.lcm")?
+                .unsigned_abs() as u128;
+            let b = whole_number(args.get(1).unwrap_or(&Value::Null), "for math.lcm")?
+                .unsigned_abs() as u128;
             if a == 0 || b == 0 {
                 return Ok(Value::Number(0.0));
             }
@@ -214,10 +203,7 @@ pub fn module() -> Value {
     fields.insert(
         "clamp".to_string(),
         native("math.clamp", |args| {
-            let value = expect_number(
-                args.get(0).unwrap_or(&Value::Null),
-                "for math.clamp",
-            )?;
+            let value = expect_number(args.get(0).unwrap_or(&Value::Null), "for math.clamp")?;
             let min = expect_number(
                 args.get(1).unwrap_or(&Value::Null),
                 "as the lower bound for math.clamp",
@@ -236,10 +222,7 @@ pub fn module() -> Value {
     fields.insert(
         "degrees".to_string(),
         native("math.degrees", |args| {
-            let radians = expect_number(
-                args.get(0).unwrap_or(&Value::Null),
-                "for math.degrees",
-            )?;
+            let radians = expect_number(args.get(0).unwrap_or(&Value::Null), "for math.degrees")?;
             Ok(Value::Number(radians.to_degrees()))
         }),
     );
@@ -247,10 +230,7 @@ pub fn module() -> Value {
     fields.insert(
         "radians".to_string(),
         native("math.radians", |args| {
-            let degrees = expect_number(
-                args.get(0).unwrap_or(&Value::Null),
-                "for math.radians",
-            )?;
+            let degrees = expect_number(args.get(0).unwrap_or(&Value::Null), "for math.radians")?;
             Ok(Value::Number(degrees.to_radians()))
         }),
     );
@@ -258,10 +238,7 @@ pub fn module() -> Value {
     fields.insert(
         "isPrime".to_string(),
         native("math.isPrime", |args| {
-            let n = whole_number(
-                args.get(0).unwrap_or(&Value::Null),
-                "for math.isPrime",
-            )?;
+            let n = whole_number(args.get(0).unwrap_or(&Value::Null), "for math.isPrime")?;
             if n < 2 {
                 return Ok(Value::Bool(false));
             }
@@ -298,10 +275,7 @@ pub fn module() -> Value {
     fields.insert(
         "roundTo".to_string(),
         native("math.roundTo", |args| {
-            let value = expect_number(
-                args.get(0).unwrap_or(&Value::Null),
-                "for math.roundTo",
-            )?;
+            let value = expect_number(args.get(0).unwrap_or(&Value::Null), "for math.roundTo")?;
             let places = whole_number(
                 args.get(1).unwrap_or(&Value::Null),
                 "as the number of decimal places for math.roundTo",
@@ -317,10 +291,7 @@ pub fn module() -> Value {
     fields.insert(
         "factorial".to_string(),
         native("math.factorial", |args| {
-            let n = whole_number(
-                args.get(0).unwrap_or(&Value::Null),
-                "for math.factorial",
-            )?;
+            let n = whole_number(args.get(0).unwrap_or(&Value::Null), "for math.factorial")?;
             if n < 0 || n > 170 {
                 return Err("math.factorial expects a whole number between 0 and 170".to_string());
             }
@@ -343,10 +314,7 @@ pub fn module() -> Value {
     fields.insert(
         "toBinary".to_string(),
         native("math.toBinary", |args| {
-            let n = whole_number(
-                args.get(0).unwrap_or(&Value::Null),
-                "for math.toBinary",
-            )?;
+            let n = whole_number(args.get(0).unwrap_or(&Value::Null), "for math.toBinary")?;
             Ok(Value::String(format!("{n:b}")))
         }),
     );
@@ -421,8 +389,12 @@ mod tests {
 
     #[test]
     fn logarithms_and_exponentials() {
-        assert!(matches!(call("log", &[Value::Number(8.0), Value::Number(2.0)]), Value::Number(n) if close(n, 3.0)));
-        assert!(matches!(call("ln", &[Value::Number(std::f64::consts::E)]), Value::Number(n) if close(n, 1.0)));
+        assert!(
+            matches!(call("log", &[Value::Number(8.0), Value::Number(2.0)]), Value::Number(n) if close(n, 3.0))
+        );
+        assert!(
+            matches!(call("ln", &[Value::Number(std::f64::consts::E)]), Value::Number(n) if close(n, 1.0))
+        );
         assert!(matches!(call("exp", &[Value::Number(0.0)]), Value::Number(n) if close(n, 1.0)));
         assert!(try_call("log", &[Value::Number(-1.0), Value::Number(2.0)]).is_err());
         assert!(try_call("ln", &[Value::Number(0.0)]).is_err());
@@ -433,22 +405,36 @@ mod tests {
         assert!(matches!(call("sin", &[Value::Number(0.0)]), Value::Number(n) if close(n, 0.0)));
         assert!(matches!(call("cos", &[Value::Number(0.0)]), Value::Number(n) if close(n, 1.0)));
         assert!(matches!(call("tan", &[Value::Number(0.0)]), Value::Number(n) if close(n, 0.0)));
-        assert!(matches!(call("hypot", &[Value::Number(3.0), Value::Number(4.0)]), Value::Number(n) if close(n, 5.0)));
-        assert!(matches!(call("degrees", &[Value::Number(std::f64::consts::PI)]), Value::Number(n) if close(n, 180.0)));
-        assert!(matches!(call("radians", &[Value::Number(180.0)]), Value::Number(n) if close(n, std::f64::consts::PI)));
+        assert!(
+            matches!(call("hypot", &[Value::Number(3.0), Value::Number(4.0)]), Value::Number(n) if close(n, 5.0))
+        );
+        assert!(
+            matches!(call("degrees", &[Value::Number(std::f64::consts::PI)]), Value::Number(n) if close(n, 180.0))
+        );
+        assert!(
+            matches!(call("radians", &[Value::Number(180.0)]), Value::Number(n) if close(n, std::f64::consts::PI))
+        );
     }
 
     #[test]
     fn integer_helpers_and_clamp() {
         assert!(matches!(call("sign", &[Value::Number(-3.0)]), Value::Number(n) if n == -1.0));
         assert!(matches!(call("sign", &[Value::Number(0.0)]), Value::Number(n) if n == 0.0));
-        assert!(matches!(call("gcd", &[Value::Number(12.0), Value::Number(18.0)]), Value::Number(n) if n == 6.0));
-        assert!(matches!(call("lcm", &[Value::Number(4.0), Value::Number(6.0)]), Value::Number(n) if n == 12.0));
+        assert!(
+            matches!(call("gcd", &[Value::Number(12.0), Value::Number(18.0)]), Value::Number(n) if n == 6.0)
+        );
+        assert!(
+            matches!(call("lcm", &[Value::Number(4.0), Value::Number(6.0)]), Value::Number(n) if n == 12.0)
+        );
         assert!(matches!(
             call("clamp", &[Value::Number(15.0), Value::Number(0.0), Value::Number(10.0)]),
             Value::Number(n) if n == 10.0
         ));
-        assert!(try_call("clamp", &[Value::Number(1.0), Value::Number(3.0), Value::Number(2.0)]).is_err());
+        assert!(try_call(
+            "clamp",
+            &[Value::Number(1.0), Value::Number(3.0), Value::Number(2.0)]
+        )
+        .is_err());
         assert!(try_call("gcd", &[Value::Number(1.5), Value::Number(2.0)]).is_err());
     }
 
@@ -476,10 +462,16 @@ mod tests {
     #[test]
     fn primality() {
         for prime in [2.0, 3.0, 7.0, 97.0] {
-            assert!(matches!(call("isPrime", &[Value::Number(prime)]), Value::Bool(true)));
+            assert!(matches!(
+                call("isPrime", &[Value::Number(prime)]),
+                Value::Bool(true)
+            ));
         }
         for composite in [-3.0, 0.0, 1.0, 4.0, 9.0, 100.0] {
-            assert!(matches!(call("isPrime", &[Value::Number(composite)]), Value::Bool(false)));
+            assert!(matches!(
+                call("isPrime", &[Value::Number(composite)]),
+                Value::Bool(false)
+            ));
         }
         assert!(try_call("isPrime", &[Value::Number(2.5)]).is_err());
     }

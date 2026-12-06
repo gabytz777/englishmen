@@ -20,8 +20,7 @@ use std::process::{Command, Output, Stdio};
 
 /// The exact output required by bootstrap-c/ABI.md. Do not relax this to a
 /// JSON-shape or substring comparison: byte-for-byte equality is the proof.
-const EXPECTED: &str =
-    r#"{"astStatements":1,"encodedBytes":104,"irInstructions":4,"output":[]}"#;
+const EXPECTED: &str = r#"{"astStatements":1,"encodedBytes":104,"irInstructions":4,"output":[]}"#;
 
 const NATIVE_MODULES: &[&str] = &[
     "fs", "json", "os", "emb", "bytes", "project", "math", "cowsay", "string",
@@ -43,7 +42,9 @@ fn scratch() -> PathBuf {
     let base = std::env::var("CARGO_TARGET_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|_| root().join("target"));
-    let dir = base.join("em_no_rust_bootstrap").join(std::process::id().to_string());
+    let dir = base
+        .join("em_no_rust_bootstrap")
+        .join(std::process::id().to_string());
     fs::create_dir_all(&dir).expect("could not create scratch directory");
     dir
 }

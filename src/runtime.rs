@@ -71,28 +71,91 @@ pub fn say(args: &[Value]) {
 // Keep the "available methods" hints in one place per receiver kind. Both the
 // dispatch functions and the unknown-method errors use these lists.
 const ARRAY_METHODS: &[&str] = &[
-    "add", "push", "remove", "removeAt", "length", "contains", "pop", "shift", "unshift",
-    "insert", "clear", "reverse", "sort", "slice", "join", "indexOf", "lastIndexOf", "count",
-    "first", "last", "concat", "copy", "isEmpty", "swap", "unique", "flatten", "rotate",
-    "indexesOf", "interleave",
+    "add",
+    "push",
+    "remove",
+    "removeAt",
+    "length",
+    "contains",
+    "pop",
+    "shift",
+    "unshift",
+    "insert",
+    "clear",
+    "reverse",
+    "sort",
+    "slice",
+    "join",
+    "indexOf",
+    "lastIndexOf",
+    "count",
+    "first",
+    "last",
+    "concat",
+    "copy",
+    "isEmpty",
+    "swap",
+    "unique",
+    "flatten",
+    "rotate",
+    "indexesOf",
+    "interleave",
 ];
 const OBJECT_METHODS: &[&str] = &[
     "keys", "values", "has", "get", "set", "delete", "length", "merge", "copy", "isEmpty", "pick",
     "omit", "entries",
 ];
 const STRING_METHODS: &[&str] = &[
-    "length", "upper", "lower", "trim", "split", "contains", "startsWith", "endsWith", "replace",
-    "replaceAll", "slice", "substring", "indexOf", "lastIndexOf", "charAt", "toNumber",
-    "capitalize", "titleCase", "reverse", "repeat", "padLeft", "padRight", "isDigit", "isAlpha",
-    "lines", "chars", "swapCase", "isBlank", "truncate",
+    "length",
+    "upper",
+    "lower",
+    "trim",
+    "split",
+    "contains",
+    "startsWith",
+    "endsWith",
+    "replace",
+    "replaceAll",
+    "slice",
+    "substring",
+    "indexOf",
+    "lastIndexOf",
+    "charAt",
+    "toNumber",
+    "capitalize",
+    "titleCase",
+    "reverse",
+    "repeat",
+    "padLeft",
+    "padRight",
+    "isDigit",
+    "isAlpha",
+    "lines",
+    "chars",
+    "swapCase",
+    "isBlank",
+    "truncate",
 ];
 const NUMBER_METHODS: &[&str] = &[
-    "isEven", "isOdd", "isInteger", "isFinite", "toFixed", "clamp", "toHex", "toBinary", "sign",
-    "abs", "floor", "ceil", "round", "sqrt", "toOctal", "toDegrees", "reciprocal",
+    "isEven",
+    "isOdd",
+    "isInteger",
+    "isFinite",
+    "toFixed",
+    "clamp",
+    "toHex",
+    "toBinary",
+    "sign",
+    "abs",
+    "floor",
+    "ceil",
+    "round",
+    "sqrt",
+    "toOctal",
+    "toDegrees",
+    "reciprocal",
 ];
-const BOOL_METHODS: &[&str] = &[
-    "toggle", "toString", "and", "or", "xor", "implies", "nand",
-];
+const BOOL_METHODS: &[&str] = &["toggle", "toString", "and", "or", "xor", "implies", "nand"];
 
 /// Turn a type mismatch from [`expect_number`] into a spanned error.
 fn number_arg(
@@ -103,8 +166,9 @@ fn number_arg(
     span: Span,
 ) -> Result<f64, EmError> {
     match args.get(index) {
-        Some(value) => expect_number(value, context)
-            .map_err(|message| EmError::type_error(format!("{method}(): {message}")).with_span(span)),
+        Some(value) => expect_number(value, context).map_err(|message| {
+            EmError::type_error(format!("{method}(): {message}")).with_span(span)
+        }),
         None => Err(EmError::arity(format!(
             "{method}() expects argument {} ({context})",
             index + 1
@@ -136,8 +200,9 @@ fn string_arg(
     span: Span,
 ) -> Result<String, EmError> {
     match args.get(index) {
-        Some(value) => expect_string(value, context)
-            .map_err(|message| EmError::type_error(format!("{method}(): {message}")).with_span(span)),
+        Some(value) => expect_string(value, context).map_err(|message| {
+            EmError::type_error(format!("{method}(): {message}")).with_span(span)
+        }),
         None => Err(EmError::arity(format!(
             "{method}() expects argument {} ({context})",
             index + 1
@@ -205,14 +270,22 @@ fn exact_index(len: usize, n: f64) -> Option<usize> {
         len.checked_sub((-n) as usize)
     } else {
         let idx = n as usize;
-        if idx < len { Some(idx) } else { None }
+        if idx < len {
+            Some(idx)
+        } else {
+            None
+        }
     }
 }
 
 fn slice_range(len: usize, start: f64, end: f64) -> (usize, usize) {
     let from = clamp_index(len, start);
     let to = clamp_index(len, end);
-    if to < from { (from, from) } else { (from, to) }
+    if to < from {
+        (from, from)
+    } else {
+        (from, to)
+    }
 }
 
 fn array_items(array: &Rc<RefCell<Vec<Value>>>) -> Vec<Value> {
@@ -309,9 +382,10 @@ pub fn call_array_method(
         }
         "insert" => {
             let index = number_arg(args, 0, "insert", "as an index", span)?;
-            let value = args.get(1).cloned().ok_or_else(|| {
-                EmError::new("insert() needs a value to insert").with_span(span)
-            })?;
+            let value = args
+                .get(1)
+                .cloned()
+                .ok_or_else(|| EmError::new("insert() needs a value to insert").with_span(span))?;
             let mut arr = array.borrow_mut();
             let pos = clamp_index(arr.len(), index);
             arr.insert(pos, value);
@@ -342,9 +416,7 @@ pub fn call_array_method(
             let start = opt_number_arg(args, 0, "slice", "as a start index", 0.0, span)?;
             let end = opt_number_arg(args, 1, "slice", "as an end index", len as f64, span)?;
             let (from, to) = slice_range(len, start, end);
-            Ok(Value::new_array(
-                array.borrow()[from..to].to_vec(),
-            ))
+            Ok(Value::new_array(array.borrow()[from..to].to_vec()))
         }
         "join" => {
             let separator = opt_string_arg(args, 0, "join", "as a separator", ",", span)?;
@@ -377,11 +449,7 @@ pub fn call_array_method(
                 Some(value) => value.clone(),
                 None => Value::Null,
             };
-            let count = array
-                .borrow()
-                .iter()
-                .filter(|v| v.equals(&target))
-                .count();
+            let count = array.borrow().iter().filter(|v| v.equals(&target)).count();
             Ok(Value::Number(count as f64))
         }
         "first" => Ok(match array.borrow().first() {
@@ -444,10 +512,10 @@ pub fn call_array_method(
             // move them towards the head. The receiver is left untouched.
             let amount = number_arg(args, 0, "rotate", "as a number of positions", span)?;
             if !amount.is_finite() || amount.fract() != 0.0 {
-                return Err(EmError::type_error(
-                    "rotate() expects a whole number of positions",
-                )
-                .with_span(span));
+                return Err(
+                    EmError::type_error("rotate() expects a whole number of positions")
+                        .with_span(span),
+                );
             }
             let items = array_items(array);
             if items.is_empty() {
@@ -566,7 +634,9 @@ pub fn call_object_method(
                     .with_span(span));
                 }
                 None => {
-                    return Err(EmError::arity("merge() expects an object to merge").with_span(span));
+                    return Err(
+                        EmError::arity("merge() expects an object to merge").with_span(span)
+                    );
                 }
             };
             // Copy first: merging an object into itself must not hold an
@@ -675,7 +745,9 @@ pub fn call_string_method(
             let start = opt_number_arg(args, 0, "slice", "as a start index", 0.0, span)?;
             let end = opt_number_arg(args, 1, "slice", "as an end index", len as f64, span)?;
             let (from, to) = slice_range(len, start, end);
-            Ok(Value::String(s.chars().skip(from).take(to - from).collect()))
+            Ok(Value::String(
+                s.chars().skip(from).take(to - from).collect(),
+            ))
         }
         "substring" => {
             let len = s.chars().count();
@@ -686,7 +758,9 @@ pub fn call_string_method(
             if to < from {
                 std::mem::swap(&mut from, &mut to);
             }
-            Ok(Value::String(s.chars().skip(from).take(to - from).collect()))
+            Ok(Value::String(
+                s.chars().skip(from).take(to - from).collect(),
+            ))
         }
         "indexOf" | "lastIndexOf" => {
             let needle = string_arg(args, 0, method, "to search for", span)?;
@@ -752,10 +826,10 @@ pub fn call_string_method(
                 return Ok(Value::String(String::new()));
             }
             if !count.is_finite() || count.fract() != 0.0 {
-                return Err(EmError::type_error(
-                    "repeat() expects a whole number of repetitions",
-                )
-                .with_span(span));
+                return Err(
+                    EmError::type_error("repeat() expects a whole number of repetitions")
+                        .with_span(span),
+                );
             }
             let times = count as usize;
             let chars = s.chars().count().saturating_mul(times);
@@ -794,7 +868,9 @@ pub fn call_string_method(
             !s.is_empty() && s.chars().all(|c| c.is_alphabetic()),
         )),
         "lines" => Ok(Value::new_array(
-            s.lines().map(|line| Value::String(line.to_string())).collect(),
+            s.lines()
+                .map(|line| Value::String(line.to_string()))
+                .collect(),
         )),
         "chars" => Ok(Value::new_array(
             s.chars().map(|c| Value::String(c.to_string())).collect(),
@@ -816,10 +892,10 @@ pub fn call_string_method(
         "truncate" => {
             let width = number_arg(args, 0, "truncate", "as a maximum width", span)?;
             if !width.is_finite() || width.fract() != 0.0 || width < 0.0 {
-                return Err(EmError::type_error(
-                    "truncate() expects a non-negative whole width",
-                )
-                .with_span(span));
+                return Err(
+                    EmError::type_error("truncate() expects a non-negative whole width")
+                        .with_span(span),
+                );
             }
             let width = (width as usize).min(100_000);
             let suffix = opt_string_arg(args, 1, "truncate", "as a suffix", "...", span)?;
@@ -938,9 +1014,15 @@ pub fn call_bool_method(
     match method {
         "toggle" => Ok(Value::Bool(!b)),
         "toString" => Ok(Value::String(b.to_string())),
-        "and" => Ok(Value::Bool(b && bool_arg(args, 0, "and", "an operand", span)?)),
-        "or" => Ok(Value::Bool(b || bool_arg(args, 0, "or", "an operand", span)?)),
-        "xor" => Ok(Value::Bool(b ^ bool_arg(args, 0, "xor", "an operand", span)?)),
+        "and" => Ok(Value::Bool(
+            b && bool_arg(args, 0, "and", "an operand", span)?,
+        )),
+        "or" => Ok(Value::Bool(
+            b || bool_arg(args, 0, "or", "an operand", span)?,
+        )),
+        "xor" => Ok(Value::Bool(
+            b ^ bool_arg(args, 0, "xor", "an operand", span)?,
+        )),
         // Validate the operand even when the receiver alone decides the
         // result, so a bad argument never slips through a short circuit.
         "implies" => {
@@ -1032,12 +1114,17 @@ mod tests {
         assert_eq!(popped.display(), "3");
         let shifted = call_array_method(&a, "shift", &[], Span::default()).unwrap();
         assert_eq!(shifted.display(), "1");
-        let len = call_array_method(&a, "unshift", &[num(9.0), num(8.0)], Span::default())
-            .unwrap();
+        let len = call_array_method(&a, "unshift", &[num(9.0), num(8.0)], Span::default()).unwrap();
         assert_eq!(len.display(), "3");
-        assert_eq!(a.borrow().iter().map(Value::display).collect::<Vec<_>>(), ["9", "8", "2"]);
+        assert_eq!(
+            a.borrow().iter().map(Value::display).collect::<Vec<_>>(),
+            ["9", "8", "2"]
+        );
         call_array_method(&a, "insert", &[num(1.0), text("x")], Span::default()).unwrap();
-        assert_eq!(a.borrow().iter().map(Value::display).collect::<Vec<_>>(), ["9", "x", "8", "2"]);
+        assert_eq!(
+            a.borrow().iter().map(Value::display).collect::<Vec<_>>(),
+            ["9", "x", "8", "2"]
+        );
         call_array_method(&a, "clear", &[], Span::default()).unwrap();
         assert!(a.borrow().is_empty());
         assert_eq!(
@@ -1057,8 +1144,7 @@ mod tests {
     #[test]
     fn array_lookup_and_slice_operations() {
         let a = arr(vec![text("a"), text("b"), text("c"), text("b")]);
-        let slice = call_array_method(&a, "slice", &[num(1.0), num(3.0)], Span::default())
-            .unwrap();
+        let slice = call_array_method(&a, "slice", &[num(1.0), num(3.0)], Span::default()).unwrap();
         assert_eq!(slice.display(), "[\"b\", \"c\"]");
         let negative = call_array_method(&a, "slice", &[num(-2.0)], Span::default()).unwrap();
         assert_eq!(negative.display(), "[\"c\", \"b\"]");
@@ -1083,11 +1169,15 @@ mod tests {
             "2"
         );
         assert_eq!(
-            call_array_method(&a, "first", &[], Span::default()).unwrap().display(),
+            call_array_method(&a, "first", &[], Span::default())
+                .unwrap()
+                .display(),
             "a"
         );
         assert_eq!(
-            call_array_method(&a, "last", &[], Span::default()).unwrap().display(),
+            call_array_method(&a, "last", &[], Span::default())
+                .unwrap()
+                .display(),
             "b"
         );
         assert_eq!(
@@ -1145,7 +1235,9 @@ mod tests {
         let err = call_array_method(&a, "swap", &[num(0.0)], Span::default()).unwrap_err();
         assert_eq!(err.kind, ErrorKind::Arity);
         let err = call_array_method(&a, "insert", &[num(0.0)], Span::default()).unwrap_err();
-        assert!(err.message.contains("insert needs a value") || err.message.contains("needs a value"));
+        assert!(
+            err.message.contains("insert needs a value") || err.message.contains("needs a value")
+        );
     }
 
     #[test]
@@ -1164,15 +1256,25 @@ mod tests {
             "true"
         );
         assert_eq!(
-            call_string_method("cat dog cat", "replace", &[text("cat"), text("fox")], Span::default())
-                .unwrap()
-                .display(),
+            call_string_method(
+                "cat dog cat",
+                "replace",
+                &[text("cat"), text("fox")],
+                Span::default()
+            )
+            .unwrap()
+            .display(),
             "fox dog cat"
         );
         assert_eq!(
-            call_string_method("cat dog cat", "replaceAll", &[text("cat"), text("fox")], Span::default())
-                .unwrap()
-                .display(),
+            call_string_method(
+                "cat dog cat",
+                "replaceAll",
+                &[text("cat"), text("fox")],
+                Span::default()
+            )
+            .unwrap()
+            .display(),
             "fox dog fox"
         );
         assert_eq!(
@@ -1343,8 +1445,8 @@ mod tests {
         );
         let err = call_string_method("ab", "repeat", &[num(1.5)], Span::default()).unwrap_err();
         assert_eq!(err.kind, ErrorKind::Type);
-        let err = call_string_method("a", "padLeft", &[num(2.0), num(1.0)], Span::default())
-            .unwrap_err();
+        let err =
+            call_string_method("a", "padLeft", &[num(2.0), num(1.0)], Span::default()).unwrap_err();
         assert_eq!(err.kind, ErrorKind::Type);
         let err = call_string_method("a", "startsWith", &[], Span::default()).unwrap_err();
         assert_eq!(err.kind, ErrorKind::Arity);
@@ -1364,9 +1466,14 @@ mod tests {
             "true"
         );
         assert_eq!(
-            call_object_method(&o, "get", &[text("missing"), text("fallback")], Span::default())
-                .unwrap()
-                .display(),
+            call_object_method(
+                &o,
+                "get",
+                &[text("missing"), text("fallback")],
+                Span::default()
+            )
+            .unwrap()
+            .display(),
             "fallback"
         );
         assert_eq!(
@@ -1422,7 +1529,13 @@ mod tests {
             "10"
         );
         // Merging an object into itself must not panic on a double borrow.
-        call_object_method(&o, "merge", &[Value::Object(Rc::clone(&o))], Span::default()).unwrap();
+        call_object_method(
+            &o,
+            "merge",
+            &[Value::Object(Rc::clone(&o))],
+            Span::default(),
+        )
+        .unwrap();
         let copy = call_object_method(&o, "copy", &[], Span::default()).unwrap();
         assert!(matches!(copy, Value::Object(ref map) if !Rc::ptr_eq(map, &o)));
         assert_eq!(copy.display(), Value::Object(Rc::clone(&o)).display());
@@ -1547,8 +1660,8 @@ mod tests {
         assert!(err.message.contains("sqrt"));
         let err = call_number_method(1.0, "clamp", &[num(1.0)], Span::default()).unwrap_err();
         assert_eq!(err.kind, ErrorKind::Arity);
-        let err = call_number_method(1.0, "clamp", &[text("0"), num(1.0)], Span::default())
-            .unwrap_err();
+        let err =
+            call_number_method(1.0, "clamp", &[text("0"), num(1.0)], Span::default()).unwrap_err();
         assert_eq!(err.kind, ErrorKind::Type);
 
         for method in ["toHex", "toBinary"] {
@@ -1560,13 +1673,8 @@ mod tests {
                 );
             }
         }
-        let err = call_number_method(
-            f64::NAN,
-            "clamp",
-            &[num(0.0), num(10.0)],
-            Span::default(),
-        )
-        .unwrap_err();
+        let err = call_number_method(f64::NAN, "clamp", &[num(0.0), num(10.0)], Span::default())
+            .unwrap_err();
         assert!(err.message.contains("finite"));
     }
 
@@ -1785,9 +1893,8 @@ mod tests {
         assert_eq!(err.kind, ErrorKind::Type);
         let err = call_string_method("hello", "truncate", &[], Span::default()).unwrap_err();
         assert_eq!(err.kind, ErrorKind::Arity);
-        let err =
-            call_string_method("hello", "truncate", &[num(3.0), num(1.0)], Span::default())
-                .unwrap_err();
+        let err = call_string_method("hello", "truncate", &[num(3.0), num(1.0)], Span::default())
+            .unwrap_err();
         assert_eq!(err.kind, ErrorKind::Type);
     }
 
@@ -1812,8 +1919,8 @@ mod tests {
                 "toOctal({value}) must be rejected"
             );
         }
-        let degrees = call_number_method(std::f64::consts::PI, "toDegrees", &[], Span::default())
-            .unwrap();
+        let degrees =
+            call_number_method(std::f64::consts::PI, "toDegrees", &[], Span::default()).unwrap();
         assert!(matches!(degrees, Value::Number(n) if (n - 180.0).abs() < 1e-9));
         assert_eq!(
             call_number_method(4.0, "reciprocal", &[], Span::default())
@@ -1886,17 +1993,47 @@ mod tests {
                     .hint
                     .unwrap(),
                 vec![
-                    "add", "push", "remove", "removeAt", "length", "contains", "pop", "shift",
-                    "unshift", "insert", "clear", "reverse", "sort", "slice", "join", "indexOf",
-                    "lastIndexOf", "count", "first", "last", "concat", "copy", "isEmpty", "swap",
-                    "unique", "flatten", "rotate", "indexesOf", "interleave",
+                    "add",
+                    "push",
+                    "remove",
+                    "removeAt",
+                    "length",
+                    "contains",
+                    "pop",
+                    "shift",
+                    "unshift",
+                    "insert",
+                    "clear",
+                    "reverse",
+                    "sort",
+                    "slice",
+                    "join",
+                    "indexOf",
+                    "lastIndexOf",
+                    "count",
+                    "first",
+                    "last",
+                    "concat",
+                    "copy",
+                    "isEmpty",
+                    "swap",
+                    "unique",
+                    "flatten",
+                    "rotate",
+                    "indexesOf",
+                    "interleave",
                 ],
             ),
             (
-                call_object_method(&Rc::new(RefCell::new(BTreeMap::new())), "zzzz", &[], Span::default())
-                    .unwrap_err()
-                    .hint
-                    .unwrap(),
+                call_object_method(
+                    &Rc::new(RefCell::new(BTreeMap::new())),
+                    "zzzz",
+                    &[],
+                    Span::default(),
+                )
+                .unwrap_err()
+                .hint
+                .unwrap(),
                 vec![
                     "keys", "values", "has", "get", "set", "delete", "length", "merge", "copy",
                     "isEmpty", "pick", "omit", "entries",
@@ -1908,11 +2045,35 @@ mod tests {
                     .hint
                     .unwrap(),
                 vec![
-                    "length", "upper", "lower", "trim", "split", "contains", "startsWith",
-                    "endsWith", "replace", "replaceAll", "slice", "substring", "indexOf",
-                    "lastIndexOf", "charAt", "toNumber", "capitalize", "titleCase", "reverse",
-                    "repeat", "padLeft", "padRight", "isDigit", "isAlpha", "lines", "chars",
-                    "swapCase", "isBlank", "truncate",
+                    "length",
+                    "upper",
+                    "lower",
+                    "trim",
+                    "split",
+                    "contains",
+                    "startsWith",
+                    "endsWith",
+                    "replace",
+                    "replaceAll",
+                    "slice",
+                    "substring",
+                    "indexOf",
+                    "lastIndexOf",
+                    "charAt",
+                    "toNumber",
+                    "capitalize",
+                    "titleCase",
+                    "reverse",
+                    "repeat",
+                    "padLeft",
+                    "padRight",
+                    "isDigit",
+                    "isAlpha",
+                    "lines",
+                    "chars",
+                    "swapCase",
+                    "isBlank",
+                    "truncate",
                 ],
             ),
             (
@@ -1921,9 +2082,23 @@ mod tests {
                     .hint
                     .unwrap(),
                 vec![
-                    "isEven", "isOdd", "isInteger", "isFinite", "toFixed", "clamp", "toHex",
-                    "toBinary", "sign", "abs", "floor", "ceil", "round", "sqrt", "toOctal",
-                    "toDegrees", "reciprocal",
+                    "isEven",
+                    "isOdd",
+                    "isInteger",
+                    "isFinite",
+                    "toFixed",
+                    "clamp",
+                    "toHex",
+                    "toBinary",
+                    "sign",
+                    "abs",
+                    "floor",
+                    "ceil",
+                    "round",
+                    "sqrt",
+                    "toOctal",
+                    "toDegrees",
+                    "reciprocal",
                 ],
             ),
             (
@@ -1931,9 +2106,7 @@ mod tests {
                     .unwrap_err()
                     .hint
                     .unwrap(),
-                vec![
-                    "toggle", "toString", "and", "or", "xor", "implies", "nand",
-                ],
+                vec!["toggle", "toString", "and", "or", "xor", "implies", "nand"],
             ),
         ];
         for (hint, methods) in cases {

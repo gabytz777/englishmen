@@ -85,8 +85,7 @@ fn fixture_texts() -> Vec<String> {
     vec![
         String::new(),
         "name = \"Demo\"\nversion = \"1.0.0\"\nmain = \"main.enm\"\n".to_string(),
-        "# leading comment\n\n   name = \"  spaced  \"   \nversion=2.1\nmain = bare\n"
-            .to_string(),
+        "# leading comment\n\n   name = \"  spaced  \"   \nversion=2.1\nmain = bare\n".to_string(),
         "name = \"Demo\"\r\n\tversion = \"2.1\"\r\n# comment\r\n[notes]\r\nbody = \"hello\"\r\n"
             .to_string(),
         "\u{a0}name = \"Wide\"\u{a0}\n\u{a0}[  section  ]\u{a0}\n\u{a0}key = \"value\"\u{a0}\n"
@@ -203,7 +202,10 @@ fn expect_same_error(pure_source: &str, native_source: &str, dir: &Path, tag: &s
 
     let pure = run(&pure_path, dir, false);
     let native = run(&native_path, dir, false);
-    assert!(!pure.status.success(), "{tag}: pure call unexpectedly succeeded");
+    assert!(
+        !pure.status.success(),
+        "{tag}: pure call unexpectedly succeeded"
+    );
     assert!(
         !native.status.success(),
         "{tag}: native call unexpectedly succeeded"
@@ -278,13 +280,17 @@ fn validation_errors_match_native() {
         "cfg.root = 1",
     ];
     for (index, setup) in cases.iter().enumerate() {
-        let pure_source = format!(
-            "{library}\ncfg = {{root: {{}}, sections: {{}}}}\n{setup}\npjWrite(cfg)\n"
-        );
+        let pure_source =
+            format!("{library}\ncfg = {{root: {{}}, sections: {{}}}}\n{setup}\npjWrite(cfg)\n");
         let native_source = format!(
             "import project\ncfg = {{root: {{}}, sections: {{}}}}\n{setup}\nproject.write({path_text}, cfg)\n"
         );
-        expect_same_error(&pure_source, &native_source, &dir, &format!("write_{index}"));
+        expect_same_error(
+            &pure_source,
+            &native_source,
+            &dir,
+            &format!("write_{index}"),
+        );
     }
 
     expect_same_error(
@@ -305,5 +311,8 @@ fn inline_selftest_guard_prints_ok_and_is_quiet_by_default() {
         "library printed output without EM_SELFTEST"
     );
     let selftest_output = run(&script, &root(), true);
-    assert_eq!(success(&selftest_output, "inline selftest").trim_end(), "ok");
+    assert_eq!(
+        success(&selftest_output, "inline selftest").trim_end(),
+        "ok"
+    );
 }

@@ -75,11 +75,7 @@ pub fn supported_versions() -> &'static [u32] {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AbiError {
     /// The requested ABI version is outside `[MIN, MAX]`.
-    UnsupportedVersion {
-        requested: u32,
-        min: u32,
-        max: u32,
-    },
+    UnsupportedVersion { requested: u32, min: u32, max: u32 },
     /// The requested native module is not part of the stable ABI.
     UnknownModule(String),
     /// The module is known but the requested module version is unsupported.
@@ -164,8 +160,8 @@ pub fn negotiate(requested: u32) -> Result<Negotiation, AbiError> {
 /// declares both the ABI version and its own version, and the host confirms the
 /// pair before handing out the module object.
 pub fn negotiate_module(name: &str, version: u32) -> Result<Negotiation, AbiError> {
-    let supported = module_version(name)
-        .ok_or_else(|| AbiError::UnknownModule(name.to_string()))?;
+    let supported =
+        module_version(name).ok_or_else(|| AbiError::UnknownModule(name.to_string()))?;
     if version != supported {
         return Err(AbiError::UnsupportedModuleVersion {
             module: name.to_string(),
@@ -242,7 +238,11 @@ pub fn conformance_report(module: &Value) -> ConformanceReport {
         .collect();
     let non_functions = EM_HOST_FUNCTIONS
         .iter()
-        .filter(|key| fields.get(**key).is_some_and(|v| !matches!(v, Value::Native(_))))
+        .filter(|key| {
+            fields
+                .get(**key)
+                .is_some_and(|v| !matches!(v, Value::Native(_)))
+        })
         .map(|s| s.to_string())
         .collect();
     ConformanceReport {
@@ -254,10 +254,7 @@ pub fn conformance_report(module: &Value) -> ConformanceReport {
 
 /// A compact description of the ABI, printed by `em abi`.
 pub fn description() -> String {
-    let versions: Vec<String> = supported_versions()
-        .iter()
-        .map(|v| v.to_string())
-        .collect();
+    let versions: Vec<String> = supported_versions().iter().map(|v| v.to_string()).collect();
     format!(
         "C ABI v{current} (min v{min}, supported: {versions}); \
          module '{name}' v{module} with {count} functions: {names}",
@@ -341,7 +338,10 @@ mod tests {
     fn conformance_reports_missing_extra_and_wrong_types() {
         let mut fields = BTreeMap::new();
         fields.insert("args".to_string(), Value::Bool(true));
-        fields.insert("stranger".to_string(), crate::runtime::native("stranger", |_| Ok(Value::Null)));
+        fields.insert(
+            "stranger".to_string(),
+            crate::runtime::native("stranger", |_| Ok(Value::Null)),
+        );
         let report = conformance_report(&Value::new_object(fields));
         assert!(!report.is_conforming());
         assert!(report.missing.contains(&"pid".to_string()));

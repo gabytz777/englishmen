@@ -1,8 +1,6 @@
-use crate::modules::support::{
-    array_items, as_usize, compare_values, expect_array, values_equal,
-};
 #[cfg(test)]
 use crate::modules::support::call_native;
+use crate::modules::support::{array_items, as_usize, compare_values, expect_array, values_equal};
 use crate::runtime::native;
 use crate::value::Value;
 use std::collections::BTreeMap;
@@ -80,14 +78,7 @@ pub fn module() -> Value {
                 .collect::<Result<_, _>>()?;
             let len = arrays.iter().map(Vec::len).min().unwrap_or(0);
             let rows: Vec<Value> = (0..len)
-                .map(|i| {
-                    Value::new_array(
-                        arrays
-                            .iter()
-                            .map(|array| array[i].clone())
-                            .collect(),
-                    )
-                })
+                .map(|i| Value::new_array(arrays.iter().map(|array| array[i].clone()).collect()))
                 .collect();
             Ok(Value::new_array(rows))
         }),
@@ -103,9 +94,7 @@ pub fn module() -> Value {
             let pairs = items
                 .into_iter()
                 .enumerate()
-                .map(|(i, item)| {
-                    Value::new_array(vec![Value::Number(i as f64), item])
-                })
+                .map(|(i, item)| Value::new_array(vec![Value::Number(i as f64), item]))
                 .collect();
             Ok(Value::new_array(pairs))
         }),
@@ -114,10 +103,7 @@ pub fn module() -> Value {
     fields.insert(
         "chunk".to_string(),
         native("collections.chunk", |args| {
-            let items = expect_array(
-                args.get(0).unwrap_or(&Value::Null),
-                "for collections.chunk",
-            )?;
+            let items = expect_array(args.get(0).unwrap_or(&Value::Null), "for collections.chunk")?;
             let size = as_usize(
                 args.get(1).unwrap_or(&Value::Null),
                 "as the chunk size for collections.chunk",
@@ -141,10 +127,8 @@ pub fn module() -> Value {
                 return Err("collections.range expects one, two or three arguments".to_string());
             }
             let number = |index: usize, label: &str| -> Result<f64, String> {
-                let value = crate::runtime::expect_number(
-                    args.get(index).unwrap_or(&Value::Null),
-                    label,
-                )?;
+                let value =
+                    crate::runtime::expect_number(args.get(index).unwrap_or(&Value::Null), label)?;
                 if !value.is_finite() {
                     return Err("collections.range expects finite numbers".to_string());
                 }
@@ -182,10 +166,7 @@ pub fn module() -> Value {
     fields.insert(
         "sum".to_string(),
         native("collections.sum", |args| {
-            let items = array_items(
-                args.get(0).unwrap_or(&Value::Null),
-                "for collections.sum",
-            )?;
+            let items = array_items(args.get(0).unwrap_or(&Value::Null), "for collections.sum")?;
             let mut total = 0.0;
             for item in items {
                 total += crate::runtime::expect_number(&item, "in the array for collections.sum")?;
@@ -197,10 +178,7 @@ pub fn module() -> Value {
     fields.insert(
         "first".to_string(),
         native("collections.first", |args| {
-            let items = array_items(
-                args.get(0).unwrap_or(&Value::Null),
-                "for collections.first",
-            )?;
+            let items = array_items(args.get(0).unwrap_or(&Value::Null), "for collections.first")?;
             items
                 .into_iter()
                 .next()
@@ -211,10 +189,7 @@ pub fn module() -> Value {
     fields.insert(
         "last".to_string(),
         native("collections.last", |args| {
-            let items = array_items(
-                args.get(0).unwrap_or(&Value::Null),
-                "for collections.last",
-            )?;
+            let items = array_items(args.get(0).unwrap_or(&Value::Null), "for collections.last")?;
             items
                 .into_iter()
                 .last()
@@ -225,10 +200,7 @@ pub fn module() -> Value {
     fields.insert(
         "min".to_string(),
         native("collections.min", |args| {
-            let items = array_items(
-                args.get(0).unwrap_or(&Value::Null),
-                "for collections.min",
-            )?;
+            let items = array_items(args.get(0).unwrap_or(&Value::Null), "for collections.min")?;
             items
                 .into_iter()
                 .min_by(compare_values)
@@ -239,10 +211,7 @@ pub fn module() -> Value {
     fields.insert(
         "max".to_string(),
         native("collections.max", |args| {
-            let items = array_items(
-                args.get(0).unwrap_or(&Value::Null),
-                "for collections.max",
-            )?;
+            let items = array_items(args.get(0).unwrap_or(&Value::Null), "for collections.max")?;
             items
                 .into_iter()
                 .max_by(compare_values)
@@ -259,7 +228,8 @@ pub fn module() -> Value {
             )?;
             let mut total = 1.0;
             for item in items {
-                total *= crate::runtime::expect_number(&item, "in the array for collections.product")?;
+                total *=
+                    crate::runtime::expect_number(&item, "in the array for collections.product")?;
             }
             Ok(Value::Number(total))
         }),
@@ -348,7 +318,9 @@ pub fn module() -> Value {
             let Value::Object(fields) = args.get(0).unwrap_or(&Value::Null) else {
                 return Err("collections.values expects an object".to_string());
             };
-            Ok(Value::new_array(fields.borrow().values().cloned().collect()))
+            Ok(Value::new_array(
+                fields.borrow().values().cloned().collect(),
+            ))
         }),
     );
 
@@ -387,7 +359,8 @@ pub fn module() -> Value {
             }
             let mut total = 0.0;
             for item in &items {
-                total += crate::runtime::expect_number(item, "in the array for collections.average")?;
+                total +=
+                    crate::runtime::expect_number(item, "in the array for collections.average")?;
             }
             Ok(Value::Number(total / items.len() as f64))
         }),
@@ -399,13 +372,7 @@ pub fn module() -> Value {
 /// Deep-copy arrays and objects so `merge` and `copy` do not alias the input.
 fn copy_value(value: &Value) -> Value {
     match value {
-        Value::Array(items) => Value::new_array(
-            items
-                .borrow()
-                .iter()
-                .map(copy_value)
-                .collect(),
-        ),
+        Value::Array(items) => Value::new_array(items.borrow().iter().map(copy_value).collect()),
         Value::Object(fields) => Value::new_object(
             fields
                 .borrow()
@@ -477,17 +444,11 @@ mod tests {
             Value::Number(1.0),
             Value::new_array(vec![Value::Number(2.0), Value::Number(3.0)]),
         ]);
+        assert_eq!(call("flatten", &[nested]).unwrap().display(), "[1, 2, 3]");
         assert_eq!(
-            call("flatten", &[nested]).unwrap().display(),
-            "[1, 2, 3]"
-        );
-        assert_eq!(
-            call(
-                "zip",
-                &[numbers(&[1.0, 2.0]), numbers(&[3.0, 4.0, 5.0])]
-            )
-            .unwrap()
-            .display(),
+            call("zip", &[numbers(&[1.0, 2.0]), numbers(&[3.0, 4.0, 5.0])])
+                .unwrap()
+                .display(),
             "[[1, 3], [2, 4]]"
         );
         assert_eq!(
@@ -510,24 +471,21 @@ mod tests {
 
     #[test]
     fn range_sum_and_average() {
-        assert_eq!(call("range", &[Value::Number(4.0)]).unwrap().display(), "[0, 1, 2, 3]");
+        assert_eq!(
+            call("range", &[Value::Number(4.0)]).unwrap().display(),
+            "[0, 1, 2, 3]"
+        );
         assert_eq!(
             call(
                 "range",
-                &[
-                    Value::Number(5.0),
-                    Value::Number(0.0),
-                    Value::Number(-2.0)
-                ]
+                &[Value::Number(5.0), Value::Number(0.0), Value::Number(-2.0)]
             )
             .unwrap()
             .display(),
             "[5, 3, 1]"
         );
         assert_eq!(
-            call("sum", &[numbers(&[1.0, 2.0, 3.0])])
-                .unwrap()
-                .display(),
+            call("sum", &[numbers(&[1.0, 2.0, 3.0])]).unwrap().display(),
             "6"
         );
         assert_eq!(
@@ -537,8 +495,16 @@ mod tests {
             "3"
         );
         assert!(call("average", &[Value::new_array(vec![])]).is_err());
-        assert!(call("range", &[Value::Number(1.0), Value::Number(2.0), Value::Number(0.0)]).is_err());
-        assert!(call("sum", &[Value::new_array(vec![Value::String("x".to_string())])]).is_err());
+        assert!(call(
+            "range",
+            &[Value::Number(1.0), Value::Number(2.0), Value::Number(0.0)]
+        )
+        .is_err());
+        assert!(call(
+            "sum",
+            &[Value::new_array(vec![Value::String("x".to_string())])]
+        )
+        .is_err());
     }
 
     #[test]
@@ -548,7 +514,9 @@ mod tests {
         assert!(matches!(call("last", &[items.clone()]).unwrap(), Value::Number(n) if n == 4.0));
         assert!(matches!(call("min", &[items.clone()]).unwrap(), Value::Number(n) if n == 1.0));
         assert!(matches!(call("max", &[items.clone()]).unwrap(), Value::Number(n) if n == 4.0));
-        assert!(matches!(call("product", &[items.clone()]).unwrap(), Value::Number(n) if n == 12.0));
+        assert!(
+            matches!(call("product", &[items.clone()]).unwrap(), Value::Number(n) if n == 12.0)
+        );
         assert!(call("first", &[Value::new_array(vec![])]).is_err());
         assert!(call("min", &[Value::new_array(vec![])]).is_err());
     }
@@ -588,8 +556,14 @@ mod tests {
             ],
         )
         .unwrap();
-        assert_eq!(call("keys", &[object.clone()]).unwrap().display(), "[\"a\", \"b\", \"c\"]");
-        assert_eq!(call("values", &[object.clone()]).unwrap().display(), "[1, 2, 3]");
+        assert_eq!(
+            call("keys", &[object.clone()]).unwrap().display(),
+            "[\"a\", \"b\", \"c\"]"
+        );
+        assert_eq!(
+            call("values", &[object.clone()]).unwrap().display(),
+            "[1, 2, 3]"
+        );
         assert!(matches!(
             call("delete", &[object.clone(), Value::String("a".to_string())]).unwrap(),
             Value::Bool(true)
@@ -617,7 +591,9 @@ mod tests {
     #[test]
     fn flatten_rejects_cyclic_arrays() {
         let cycle = Value::new_array(vec![]);
-        let Value::Array(items) = &cycle else { unreachable!() };
+        let Value::Array(items) = &cycle else {
+            unreachable!()
+        };
         items.borrow_mut().push(cycle.clone());
 
         let result = call("flatten", &[cycle]);

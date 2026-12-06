@@ -133,7 +133,10 @@ mod tests {
         ));
         assert!(matches!(
             expr_to_assignable(
-                Expr::Index(Box::new(Expr::Variable("a".into())), Box::new(Expr::Number(0.0))),
+                Expr::Index(
+                    Box::new(Expr::Variable("a".into())),
+                    Box::new(Expr::Number(0.0))
+                ),
                 Span::default()
             ),
             Ok(Assignable::Index(..))

@@ -31,7 +31,7 @@ pub fn module() -> Value {
             // durations that overflow), so reject them before converting.
             if !secs.is_finite() || secs < 0.0 {
                 return Err(
-                    "time.sleep expects a finite, non-negative number of seconds".to_string()
+                    "time.sleep expects a finite, non-negative number of seconds".to_string(),
                 );
             }
             let duration = Duration::try_from_secs_f64(secs).map_err(|_| {
@@ -261,19 +261,14 @@ mod tests {
         assert!(matches!(since_start, Value::Number(n) if n >= 0.0));
         let formatted = call(
             "format",
-            &[
-                Value::String("%Y-%m-%d".to_string()),
-                Value::Number(0.0),
-            ],
+            &[Value::String("%Y-%m-%d".to_string()), Value::Number(0.0)],
         )
         .unwrap();
         assert_eq!(formatted.display().len(), 10);
         assert!(call("format", &[Value::Number(1.0)]).is_err());
-        assert!(
-            call("format", &[Value::String("%Q".to_string())])
-                .unwrap_err()
-                .contains("invalid format")
-        );
+        assert!(call("format", &[Value::String("%Q".to_string())])
+            .unwrap_err()
+            .contains("invalid format"));
         assert!(call("elapsed", &[Value::String("now".to_string())]).is_err());
     }
 }

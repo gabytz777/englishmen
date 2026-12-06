@@ -188,11 +188,11 @@ impl Parser {
 
     fn require_in_loop(&self, keyword: &str, span: Span) -> Result<(), EmError> {
         if self.loop_depth == 0 {
-            return Err(EmError::syntax(format!(
-                "'{keyword}' can only be used inside a loop"
-            ))
-            .with_span(span)
-            .with_hint("Place it inside a 'while', 'repeat', or 'for ... in' loop."));
+            return Err(
+                EmError::syntax(format!("'{keyword}' can only be used inside a loop"))
+                    .with_span(span)
+                    .with_hint("Place it inside a 'while', 'repeat', or 'for ... in' loop."),
+            );
         }
         Ok(())
     }
@@ -472,7 +472,12 @@ impl Parser {
             self.advance();
             // `??` is right-associative: `a ?? b ?? c` is `a ?? (b ?? c)`.
             let right = self.parse_coalesce()?;
-            return Ok(Expr::Binary(Box::new(left), BinOp::Coalesce, Box::new(right), span));
+            return Ok(Expr::Binary(
+                Box::new(left),
+                BinOp::Coalesce,
+                Box::new(right),
+                span,
+            ));
         }
         Ok(left)
     }
@@ -621,7 +626,10 @@ impl Parser {
     }
 
     fn parse_unary(&mut self) -> Result<Expr, EmError> {
-        if matches!(self.peek(), Token::Minus | Token::Not | Token::Bang | Token::BitNot) {
+        if matches!(
+            self.peek(),
+            Token::Minus | Token::Not | Token::Bang | Token::BitNot
+        ) {
             let span = self.peek_span();
             let op = match self.peek() {
                 Token::Minus => UnOp::Neg,
@@ -771,9 +779,9 @@ impl Parser {
                 self.advance();
                 Ok(Expr::Variable(name))
             }
-            other => {
-                Err(EmError::syntax(format!("Unexpected token {}", other.describe())).with_span(span))
-            }
+            other => Err(
+                EmError::syntax(format!("Unexpected token {}", other.describe())).with_span(span),
+            ),
         }
     }
 
@@ -785,9 +793,7 @@ impl Parser {
         parts: Vec<InterpPart>,
         outer_span: Span,
     ) -> Result<Expr, EmError> {
-        let has_expression = parts
-            .iter()
-            .any(|part| matches!(part, InterpPart::Expr(_)));
+        let has_expression = parts.iter().any(|part| matches!(part, InterpPart::Expr(_)));
         let mut acc = if has_expression {
             Some(Expr::String(String::new()))
         } else {
@@ -956,9 +962,8 @@ mod tests {
 
     #[test]
     fn optional_chain_ast_shapes() {
-        let stmts = parse_src(
-            "p = a?.b\nq = a?[i]\nr = f?.(1)\ns = a?.m(2, 3)\nt = a?.repeat(2)\n",
-        );
+        let stmts =
+            parse_src("p = a?.b\nq = a?[i]\nr = f?.(1)\ns = a?.m(2, 3)\nt = a?.repeat(2)\n");
         assert!(matches!(
             &stmts[0],
             Stmt::Assign(
@@ -1086,9 +1091,13 @@ mod tests {
             panic!("expected while loop");
         };
         assert_eq!(body.len(), 3);
-        let Stmt::If(branches, _, _) = &body[0] else { panic!("expected if") };
+        let Stmt::If(branches, _, _) = &body[0] else {
+            panic!("expected if")
+        };
         assert!(matches!(branches[0].1[0], Stmt::Continue(_)));
-        let Stmt::If(branches, _, _) = &body[1] else { panic!("expected if") };
+        let Stmt::If(branches, _, _) = &body[1] else {
+            panic!("expected if")
+        };
         assert!(matches!(branches[0].1[0], Stmt::Break(_)));
     }
 
@@ -1099,7 +1108,8 @@ mod tests {
             assert!(err.message.contains("only be used inside a loop"));
         }
         // A function body does not inherit the loop depth of its definition.
-        let err = parse(tokenize("repeat 1\nfunction f()\n  break\nend\nend\n").unwrap()).unwrap_err();
+        let err =
+            parse(tokenize("repeat 1\nfunction f()\n  break\nend\nend\n").unwrap()).unwrap_err();
         assert!(err.message.contains("only be used inside a loop"));
     }
 
@@ -1119,17 +1129,35 @@ mod tests {
             &stmts[2],
             Stmt::CompoundAssign(Assignable::Index(..), BinOp::Mul, _, _)
         ));
-        assert!(matches!(&stmts[3], Stmt::CompoundAssign(_, BinOp::Pow, _, _)));
-        assert!(matches!(&stmts[4], Stmt::CompoundAssign(_, BinOp::FloorDiv, _, _)));
-        assert!(matches!(&stmts[5], Stmt::CompoundAssign(_, BinOp::BitAnd, _, _)));
+        assert!(matches!(
+            &stmts[3],
+            Stmt::CompoundAssign(_, BinOp::Pow, _, _)
+        ));
+        assert!(matches!(
+            &stmts[4],
+            Stmt::CompoundAssign(_, BinOp::FloorDiv, _, _)
+        ));
+        assert!(matches!(
+            &stmts[5],
+            Stmt::CompoundAssign(_, BinOp::BitAnd, _, _)
+        ));
     }
 
     #[test]
     fn postfix_operators_are_expressions() {
         let stmts = parse_src("x++\no.a--\na[0]++\n");
-        assert!(matches!(&stmts[0], Stmt::ExprStmt(Expr::Postfix(_, true, _), _)));
-        assert!(matches!(&stmts[1], Stmt::ExprStmt(Expr::Postfix(_, false, _), _)));
-        assert!(matches!(&stmts[2], Stmt::ExprStmt(Expr::Postfix(_, true, _), _)));
+        assert!(matches!(
+            &stmts[0],
+            Stmt::ExprStmt(Expr::Postfix(_, true, _), _)
+        ));
+        assert!(matches!(
+            &stmts[1],
+            Stmt::ExprStmt(Expr::Postfix(_, false, _), _)
+        ));
+        assert!(matches!(
+            &stmts[2],
+            Stmt::ExprStmt(Expr::Postfix(_, true, _), _)
+        ));
         let err = parse(tokenize("(1 + 2)++\n").unwrap()).unwrap_err();
         assert!(err.message.contains("Invalid assignment target"));
     }
@@ -1182,7 +1210,10 @@ mod tests {
         while let Some(index) = rest.find("Span {") {
             out.push_str(&rest[..index]);
             rest = &rest[index..];
-            let end = rest.find('}').expect("a closing brace for Span").saturating_add(1);
+            let end = rest
+                .find('}')
+                .expect("a closing brace for Span")
+                .saturating_add(1);
             rest = &rest[end..];
         }
         out.push_str(rest);
@@ -1199,7 +1230,10 @@ mod tests {
     #[test]
     fn repeat_call_and_loop_are_distinguished() {
         let call = parse_src("repeat(\"ab\", 2)\n");
-        assert!(matches!(call.as_slice(), [Stmt::ExprStmt(Expr::Call(_, _), _)]));
+        assert!(matches!(
+            call.as_slice(),
+            [Stmt::ExprStmt(Expr::Call(_, _), _)]
+        ));
         let loop_stmt = parse_src("repeat(3)\n    say(\"hi\")\nend\n");
         assert!(matches!(loop_stmt.as_slice(), [Stmt::Repeat(_, _, _)]));
         let space_loop = parse_src("repeat (3)\n    say(\"hi\")\nend\n");
@@ -1242,15 +1276,16 @@ mod tests {
 
     #[test]
     fn try_catch_and_raise_build_the_expected_statements() {
-        let stmts = parse_src(
-            "try\n  raise error(\"boom\")\ncatch err\n  say(err.message)\nend\n",
-        );
+        let stmts = parse_src("try\n  raise error(\"boom\")\ncatch err\n  say(err.message)\nend\n");
         assert_eq!(stmts.len(), 1);
         let Stmt::Try(body, name, handler, _) = &stmts[0] else {
             panic!("expected a try statement");
         };
         assert_eq!(name, "err");
-        assert!(matches!(body.as_slice(), [Stmt::Raise(Expr::Call(_, _), _)]));
+        assert!(matches!(
+            body.as_slice(),
+            [Stmt::Raise(Expr::Call(_, _), _)]
+        ));
         assert!(matches!(
             handler.as_slice(),
             [Stmt::ExprStmt(Expr::Call(_, _), _)]

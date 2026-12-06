@@ -9,8 +9,8 @@
 //! build, puts the result in `usr/bin/`, adds a desktop entry and an icon, and
 //! leaves a single portable `hello-x86_64.AppImage` behind.
 
-use crate::bytecode::Chunk;
 use crate::bundle;
+use crate::bytecode::Chunk;
 use crate::error::EmError;
 use image::{Rgba, RgbaImage};
 use std::path::{Path, PathBuf};
@@ -117,10 +117,7 @@ fn workspace() -> Result<Workspace, EmError> {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let dir = std::env::temp_dir().join(format!(
-        "em-appimage-{}-{unique}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir().join(format!("em-appimage-{}-{unique}", std::process::id()));
     std::fs::create_dir_all(&dir).map_err(|e| {
         EmError::new(format!(
             "Could not create a temporary AppDir at '{}': {e}",
@@ -212,11 +209,10 @@ pub fn create(chunk: &Chunk, stem: &str, out: &Path) -> Result<u64, EmError> {
             .rev()
             .collect::<Vec<_>>()
             .join("\n");
-        return Err(EmError::new(format!(
-            "appimagetool failed to build '{}'",
-            out.display()
-        ))
-        .with_hint(detail));
+        return Err(
+            EmError::new(format!("appimagetool failed to build '{}'", out.display()))
+                .with_hint(detail),
+        );
     }
 
     make_executable(out);

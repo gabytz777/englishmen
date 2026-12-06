@@ -21,7 +21,10 @@ fn isolated_env() -> [(&'static str, String); 3] {
     let dir = std::env::temp_dir().join(format!("em_c_abi_isolated_{}", std::process::id()));
     [
         ("EM_HOME", dir.join("home").display().to_string()),
-        ("EM_PROJECTS_DIR", dir.join("projects_unused").display().to_string()),
+        (
+            "EM_PROJECTS_DIR",
+            dir.join("projects_unused").display().to_string(),
+        ),
         ("EM_NO_UPDATE_CHECK", "1".to_string()),
     ]
 }
@@ -65,8 +68,18 @@ fn abi_command_reports_the_stable_contract() {
     assert!(stdout.contains("module 'host' v1"), "stdout: {stdout}");
     assert!(stdout.contains("conforms to C ABI v1"), "stdout: {stdout}");
     for key in [
-        "args", "env", "readFile", "writeFile", "readBytes", "writeBytes", "stdout", "stderr",
-        "exit", "cwd", "tempDir", "pid",
+        "args",
+        "env",
+        "readFile",
+        "writeFile",
+        "readBytes",
+        "writeBytes",
+        "stdout",
+        "stderr",
+        "exit",
+        "cwd",
+        "tempDir",
+        "pid",
     ] {
         assert!(stdout.contains(key), "missing host key {key} in {stdout}");
     }
@@ -109,7 +122,10 @@ host.stdout("pid:" + toString(type(pid_value)) + "\n")
         args.extend_from_slice(extra);
         let output = run(&args);
         assert!(output.status.success(), "{}", stderr_text(&output));
-        assert_eq!(stdout_text(&output), "host source ok\nfallback\ncwd:string\npid:number\n");
+        assert_eq!(
+            stdout_text(&output),
+            "host source ok\nfallback\ncwd:string\npid:number\n"
+        );
     }
 
     std::fs::remove_dir_all(&dir).unwrap();

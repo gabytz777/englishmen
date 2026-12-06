@@ -24,10 +24,7 @@ pub fn module() -> Value {
     fields.insert(
         "decode".to_string(),
         native("json.decode", |args| {
-            let text = expect_string(
-                args.get(0).unwrap_or(&Value::Null),
-                "for json.decode",
-            )?;
+            let text = expect_string(args.get(0).unwrap_or(&Value::Null), "for json.decode")?;
             decode(&text)
         }),
     );
@@ -45,10 +42,8 @@ pub fn module() -> Value {
     fields.insert(
         "isValid".to_string(),
         native("json.isValid", |args| {
-            let Ok(text) = expect_string(
-                args.get(0).unwrap_or(&Value::Null),
-                "for json.isValid",
-            ) else {
+            let Ok(text) = expect_string(args.get(0).unwrap_or(&Value::Null), "for json.isValid")
+            else {
                 return Ok(Value::Bool(false));
             };
             Ok(Value::Bool(decode(&text).is_ok()))
@@ -128,12 +123,7 @@ fn write_json(value: &Value, out: &mut String, depth: usize) -> Result<(), Strin
             }
             out.push('}');
         }
-        other => {
-            return Err(format!(
-                "Cannot encode a {} as JSON",
-                other.type_name()
-            ))
-        }
+        other => return Err(format!("Cannot encode a {} as JSON", other.type_name())),
     }
     Ok(())
 }
@@ -304,7 +294,9 @@ impl Parser {
                                 if self.peek() != Some('\\')
                                     || self.chars.get(self.pos + 1) != Some(&'u')
                                 {
-                                    return Err("Expected a low surrogate in JSON string".to_string());
+                                    return Err(
+                                        "Expected a low surrogate in JSON string".to_string()
+                                    );
                                 }
                                 self.pos += 2;
                                 let low = self.parse_hex4()?;
@@ -313,16 +305,15 @@ impl Parser {
                                 }
                                 code = 0x10000 + ((code - 0xd800) << 10) + (low - 0xdc00);
                             }
-                            let decoded = char::from_u32(code)
-                                .ok_or_else(|| "Invalid Unicode escape in JSON string".to_string())?;
+                            let decoded = char::from_u32(code).ok_or_else(|| {
+                                "Invalid Unicode escape in JSON string".to_string()
+                            })?;
                             out.push(decoded);
                         }
                         _ => return Err("Invalid JSON escape sequence".to_string()),
                     }
                 }
-                c if c < '\u{20}' => {
-                    return Err("Control character in JSON string".to_string())
-                }
+                c if c < '\u{20}' => return Err("Control character in JSON string".to_string()),
                 c => out.push(c),
             }
         }
@@ -336,9 +327,9 @@ impl Parser {
         for _ in 0..4 {
             let c = self.chars[self.pos];
             self.pos += 1;
-            let digit = c.to_digit(16).ok_or_else(|| {
-                "Invalid Unicode escape in JSON string".to_string()
-            })?;
+            let digit = c
+                .to_digit(16)
+                .ok_or_else(|| "Invalid Unicode escape in JSON string".to_string())?;
             value = value * 16 + digit;
         }
         Ok(value)
@@ -524,19 +515,22 @@ fn set_at(container: &Value, segments: &[&str], value: Value) -> Result<(), Stri
                 other => {
                     return Err(format!(
                         "Cannot descend into a {} at '{}' for json.set",
-                        other.type_name(), segment
+                        other.type_name(),
+                        segment
                     ))
                 }
             };
             // Re-link the child before recursing: a newly created object must
             // be reachable from the original root.
-            fields.borrow_mut().insert(segment.to_string(), child.clone());
+            fields
+                .borrow_mut()
+                .insert(segment.to_string(), child.clone());
             set_at(&child, &segments[1..], value)
         }
         Value::Array(items) => {
-            let index = segment.parse::<usize>().map_err(|_| {
-                format!("Expected an array index in path, found '{segment}'")
-            })?;
+            let index = segment
+                .parse::<usize>()
+                .map_err(|_| format!("Expected an array index in path, found '{segment}'"))?;
             if last {
                 let mut items = items.borrow_mut();
                 if index < items.len() {
@@ -548,9 +542,10 @@ fn set_at(container: &Value, segments: &[&str], value: Value) -> Result<(), Stri
                 }
                 return Ok(());
             }
-            let child = items.borrow().get(index).cloned().ok_or_else(|| {
-                "json.set array index is past the end of the array".to_string()
-            })?;
+            let child =
+                items.borrow().get(index).cloned().ok_or_else(|| {
+                    "json.set array index is past the end of the array".to_string()
+                })?;
             if !matches!(child, Value::Object(_) | Value::Array(_)) {
                 return Err("Cannot descend into a non-container for json.set".to_string());
             }
@@ -558,7 +553,8 @@ fn set_at(container: &Value, segments: &[&str], value: Value) -> Result<(), Stri
         }
         other => Err(format!(
             "json.set cannot descend into a {} at '{}'",
-            other.type_name(), segment
+            other.type_name(),
+            segment
         )),
     }
 }
@@ -578,10 +574,7 @@ mod tests {
         fields.insert("a".to_string(), Value::Null);
         let source = Value::new_object(fields);
         let text = call("encode", &[source.clone()]).unwrap();
-        assert_eq!(
-            text.display(),
-            "{\"a\":null,\"z\":true}"
-        );
+        assert_eq!(text.display(), "{\"a\":null,\"z\":true}");
         assert_eq!(
             call("decode", &[text]).unwrap().display(),
             "{a: null, z: true}"
@@ -592,11 +585,7 @@ mod tests {
 
     #[test]
     fn pretty_prints_indented_json() {
-        let source = call(
-            "decode",
-            &[Value::String("{\"a\":[1,2]}".to_string())],
-        )
-        .unwrap();
+        let source = call("decode", &[Value::String("{\"a\":[1,2]}".to_string())]).unwrap();
         assert_eq!(
             call("pretty", &[source]).unwrap().display(),
             "{\n  \"a\": [\n    1,\n    2\n  ]\n}"
@@ -608,7 +597,8 @@ mod tests {
         let text = call("encode", &[Value::String("a\"\n\u{08}☃".to_string())]).unwrap();
         assert_eq!(text.display(), "\"a\\\"\\n\\b☃\"");
         let json = "\"\\u2603 \\uD83D\\uDE00\"";
-        let Value::String(decoded) = call("decode", &[Value::String(json.to_string())]).unwrap() else {
+        let Value::String(decoded) = call("decode", &[Value::String(json.to_string())]).unwrap()
+        else {
             panic!("decoded value is not a string");
         };
         assert_eq!(decoded, "☃ 😀");
@@ -616,15 +606,31 @@ mod tests {
 
     #[test]
     fn decode_rejects_invalid_json() {
-        for bad in ["", "{", "[1,]", "{\"a\" 1}", "01", "tru", "[1] extra", "'x'"] {
-            assert!(call("decode", &[Value::String(bad.to_string())]).is_err(), "{bad}");
+        for bad in [
+            "",
+            "{",
+            "[1,]",
+            "{\"a\" 1}",
+            "01",
+            "tru",
+            "[1] extra",
+            "'x'",
+        ] {
+            assert!(
+                call("decode", &[Value::String(bad.to_string())]).is_err(),
+                "{bad}"
+            );
             assert!(matches!(
                 call("isValid", &[Value::String(bad.to_string())]).unwrap(),
                 Value::Bool(false)
             ));
         }
         assert!(matches!(
-            call("isValid", &[Value::String("{\"a\": [1, 2.5, true]}".to_string())]).unwrap(),
+            call(
+                "isValid",
+                &[Value::String("{\"a\": [1, 2.5, true]}".to_string())]
+            )
+            .unwrap(),
             Value::Bool(true)
         ));
     }
@@ -633,12 +639,37 @@ mod tests {
     fn get_and_set_dotted_paths() {
         let parsed = call(
             "decode",
-            &[Value::String("{\"user\":{\"name\":\"Ada\"},\"items\":[1,2]}".to_string())],
+            &[Value::String(
+                "{\"user\":{\"name\":\"Ada\"},\"items\":[1,2]}".to_string(),
+            )],
         )
         .unwrap();
-        assert_eq!(call("get", &[parsed.clone(), Value::String("user.name".to_string())]).unwrap().display(), "Ada");
-        assert_eq!(call("get", &[parsed.clone(), Value::String("items.1".to_string())]).unwrap().display(), "2");
-        assert!(matches!(call("get", &[parsed.clone(), Value::String("missing.path".to_string())]).unwrap(), Value::Null));
+        assert_eq!(
+            call(
+                "get",
+                &[parsed.clone(), Value::String("user.name".to_string())]
+            )
+            .unwrap()
+            .display(),
+            "Ada"
+        );
+        assert_eq!(
+            call(
+                "get",
+                &[parsed.clone(), Value::String("items.1".to_string())]
+            )
+            .unwrap()
+            .display(),
+            "2"
+        );
+        assert!(matches!(
+            call(
+                "get",
+                &[parsed.clone(), Value::String("missing.path".to_string())]
+            )
+            .unwrap(),
+            Value::Null
+        ));
         let updated = call(
             "set",
             &[
@@ -648,15 +679,41 @@ mod tests {
             ],
         )
         .unwrap();
-        assert_eq!(call("get", &[updated.clone(), Value::String("user.age".to_string())]).unwrap().display(), "36");
-        assert_eq!(call("get", &[updated.clone(), Value::String("user.name".to_string())]).unwrap().display(), "Ada");
-        assert!(call("set", &[Value::Null, Value::String("a.b".to_string()), Value::Bool(true)]).is_ok());
+        assert_eq!(
+            call(
+                "get",
+                &[updated.clone(), Value::String("user.age".to_string())]
+            )
+            .unwrap()
+            .display(),
+            "36"
+        );
+        assert_eq!(
+            call(
+                "get",
+                &[updated.clone(), Value::String("user.name".to_string())]
+            )
+            .unwrap()
+            .display(),
+            "Ada"
+        );
+        assert!(call(
+            "set",
+            &[
+                Value::Null,
+                Value::String("a.b".to_string()),
+                Value::Bool(true)
+            ]
+        )
+        .is_ok());
     }
 
     #[test]
     fn cyclic_values_return_errors_instead_of_overflowing() {
         let cycle = Value::new_array(vec![]);
-        let Value::Array(items) = &cycle else { unreachable!() };
+        let Value::Array(items) = &cycle else {
+            unreachable!()
+        };
         items.borrow_mut().push(cycle.clone());
 
         let encoded = call("encode", &[cycle.clone()]);

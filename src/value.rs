@@ -189,7 +189,11 @@ impl Value {
                 }
                 let copy = Value::new_array(Vec::new());
                 snapshot.values.insert(key, copy.clone());
-                let items: Vec<Value> = original.borrow().iter().map(|v| v.snapshot(snapshot)).collect();
+                let items: Vec<Value> = original
+                    .borrow()
+                    .iter()
+                    .map(|v| v.snapshot(snapshot))
+                    .collect();
                 if let Value::Array(target) = &copy {
                     *target.borrow_mut() = items;
                 }

@@ -28,7 +28,9 @@ pub fn array_items(value: &Value, context: &str) -> Result<Vec<Value>, String> {
 pub fn as_usize(value: &Value, context: &str) -> Result<usize, String> {
     let n = expect_number(value, context)?;
     if !n.is_finite() || n < 0.0 || n.fract() != 0.0 || n > usize::MAX as f64 {
-        return Err(format!("Expected a non-negative whole number {context}, found {n}"));
+        return Err(format!(
+            "Expected a non-negative whole number {context}, found {n}"
+        ));
     }
     Ok(n as usize)
 }
@@ -47,10 +49,8 @@ pub fn values_equal(a: &Value, b: &Value) -> bool {
             let a = a.borrow();
             let b = b.borrow();
             a.len() == b.len()
-                && a.iter().all(|(key, value)| {
-                    b.get(key)
-                        .is_some_and(|other| values_equal(value, other))
-                })
+                && a.iter()
+                    .all(|(key, value)| b.get(key).is_some_and(|other| values_equal(value, other)))
         }
         _ => a.equals(b),
     }
@@ -120,9 +120,7 @@ pub fn compare_values(a: &Value, b: &Value) -> Ordering {
 
 /// Read a path-like string argument (used by the `fs` module).
 pub fn expect_path(value: &Value, context: &str) -> Result<std::path::PathBuf, String> {
-    Ok(std::path::PathBuf::from(expect_string(
-        value, context,
-    )?))
+    Ok(std::path::PathBuf::from(expect_string(value, context)?))
 }
 
 #[cfg(test)]

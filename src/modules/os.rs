@@ -26,10 +26,7 @@ pub fn module() -> Value {
         native("os.args", |_args| {
             // `args_os` never panics on non-UTF-8 command-line arguments;
             // lossy conversion keeps this builtin total on every platform.
-            let args: Vec<Value> = std::env::args_os()
-                .skip(1)
-                .map(arg_value)
-                .collect();
+            let args: Vec<Value> = std::env::args_os().skip(1).map(arg_value).collect();
             Ok(Value::new_array(args))
         }),
     );
@@ -60,9 +57,7 @@ pub fn module() -> Value {
     fields.insert(
         "tempDir".to_string(),
         native("os.tempDir", |_args| {
-            Ok(Value::String(
-                std::env::temp_dir().display().to_string(),
-            ))
+            Ok(Value::String(std::env::temp_dir().display().to_string()))
         }),
     );
 
@@ -163,7 +158,9 @@ mod tests {
         use std::os::unix::ffi::OsStringExt;
 
         let raw = OsString::from_vec(vec![b'a', 0xff, b'b']);
-        let Value::String(text) = arg_value(raw) else { unreachable!() };
+        let Value::String(text) = arg_value(raw) else {
+            unreachable!()
+        };
         assert_eq!(text, "a\u{fffd}b");
     }
 

@@ -221,8 +221,9 @@ impl Compiler {
                 ctx.try_depth,
             ),
             None => {
-                return Err(EmError::syntax("'break' can only be used inside a loop")
-                    .with_span(self.span))
+                return Err(
+                    EmError::syntax("'break' can only be used inside a loop").with_span(self.span)
+                )
             }
         };
         self.leave_tries(depth);
@@ -230,7 +231,11 @@ impl Compiler {
             self.emit(Op::Pop);
         }
         let jump = self.emit(Op::Jump(0));
-        self.loops.last_mut().expect("loop checked above").breaks.push(jump);
+        self.loops
+            .last_mut()
+            .expect("loop checked above")
+            .breaks
+            .push(jump);
         Ok(())
     }
 
@@ -953,7 +958,10 @@ mod tests {
                 | Op::JumpIfNullPeek(t) => t as usize,
                 _ => continue,
             };
-            assert!(target <= chunk.code.len(), "jump target {target} out of range");
+            assert!(
+                target <= chunk.code.len(),
+                "jump target {target} out of range"
+            );
         }
     }
 

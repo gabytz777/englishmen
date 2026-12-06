@@ -172,7 +172,13 @@ impl VersionPart {
     }
 
     fn is_prerelease(&self) -> bool {
-        matches!(self, VersionPart::Number { prerelease: true, .. })
+        matches!(
+            self,
+            VersionPart::Number {
+                prerelease: true,
+                ..
+            }
+        )
     }
 }
 
@@ -220,8 +226,7 @@ fn is_newer(latest: &str, current: &str) -> bool {
         }
     }
     // Equal release cores: the final release beats any pre-release of it.
-    !latest.iter().any(VersionPart::is_prerelease)
-        && current.iter().any(VersionPart::is_prerelease)
+    !latest.iter().any(VersionPart::is_prerelease) && current.iter().any(VersionPart::is_prerelease)
 }
 
 /// Display a version with the leading `v` the release tags use.
@@ -331,7 +336,9 @@ pub fn run_install() -> ExitCode {
     let url = asset_download_url(asset);
     match verify_checksum(&url, &downloaded) {
         Ok(true) => println!("[OK] SHA-256 checksum verified."),
-        Ok(false) => eprintln!("Warning: this release publishes no checksum; skipping verification."),
+        Ok(false) => {
+            eprintln!("Warning: this release publishes no checksum; skipping verification.")
+        }
         Err(e) => {
             eprintln!("Error: Refusing to install the update: {e}");
             let _ = fs::remove_file(&downloaded);
@@ -373,9 +380,7 @@ fn asset_download_url(asset: &str) -> String {
             return url;
         }
     }
-    format!(
-        "https://github.com/gabytz777/englishmen/releases/latest/download/{asset}"
-    )
+    format!("https://github.com/gabytz777/englishmen/releases/latest/download/{asset}")
 }
 
 /// Lowercase hex encoding of a SHA-256 digest.
@@ -400,7 +405,8 @@ fn verify_checksum(asset_url: &str, file: &Path) -> Result<bool, String> {
     if installer::download(&format!("{asset_url}.sha256"), &sum_path).is_err() {
         return Ok(false);
     }
-    let text = fs::read_to_string(&sum_path).map_err(|e| format!("could not read the checksum: {e}"));
+    let text =
+        fs::read_to_string(&sum_path).map_err(|e| format!("could not read the checksum: {e}"));
     let _ = fs::remove_file(&sum_path);
     let expected = parse_checksum(&text?).ok_or("the published checksum is malformed")?;
     let bytes = fs::read(file).map_err(|e| format!("could not read the download: {e}"))?;
@@ -426,7 +432,11 @@ fn smoke_test(binary: &Path) -> Result<(), String> {
     if output.status.success() && stdout.trim_start().starts_with("Englishmen") {
         Ok(())
     } else {
-        Err(format!("'--version' exited with {} and printed {:?}", output.status, stdout.trim()))
+        Err(format!(
+            "'--version' exited with {} and printed {:?}",
+            output.status,
+            stdout.trim()
+        ))
     }
 }
 
@@ -455,7 +465,10 @@ fn replace_installed_binary(new_binary: &Path, target: &Path) -> io::Result<()> 
             // leaves the machine without `em`.
             let old = target.with_file_name(format!(
                 "{}.old",
-                target.file_name().and_then(|name| name.to_str()).unwrap_or("em")
+                target
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or("em")
             ));
             if old.exists() && !target.exists() {
                 let _ = fs::rename(&old, target);
@@ -496,9 +509,7 @@ pub fn auto_check() {
     if std::env::var("EM_NO_UPDATE_CHECK").as_deref() == Ok("1") {
         return;
     }
-    if std::env::var("EM_UPDATE_CHECK_FORCE").as_deref() != Ok("1")
-        && !io::stdout().is_terminal()
-    {
+    if std::env::var("EM_UPDATE_CHECK_FORCE").as_deref() != Ok("1") && !io::stdout().is_terminal() {
         return;
     }
     if !installer::is_installed() {
@@ -537,7 +548,10 @@ mod tests {
     fn parse_checksum_accepts_bare_and_sha256sum_formats() {
         let hex = "ab".repeat(32);
         assert_eq!(parse_checksum(&hex), Some(hex.clone()));
-        assert_eq!(parse_checksum(&format!("{}  em-linux-x86_64\n", hex.to_uppercase())), Some(hex));
+        assert_eq!(
+            parse_checksum(&format!("{}  em-linux-x86_64\n", hex.to_uppercase())),
+            Some(hex)
+        );
         assert_eq!(parse_checksum("not a checksum"), None);
         assert_eq!(parse_checksum(&"ab".repeat(31)), None);
         assert_eq!(parse_checksum(""), None);

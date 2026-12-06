@@ -62,11 +62,7 @@ fn stderr(output: &Output) -> String {
 }
 
 fn success(output: &Output, what: &str) -> String {
-    assert!(
-        output.status.success(),
-        "{what} failed: {}",
-        stderr(output)
-    );
+    assert!(output.status.success(), "{what} failed: {}", stderr(output));
     stdout(output)
 }
 
@@ -89,16 +85,14 @@ fn locked_checksum(dir: &Path, name: &str) -> String {
         .lines()
         .find(|line| line.starts_with(&format!("{name} = ")))
         .unwrap_or_else(|| panic!("no lock entry for {name}: {text}"));
-    let value = line
-        .split_once(" = \"")
-        .unwrap()
-        .1
-        .trim_end_matches('"');
+    let value = line.split_once(" = \"").unwrap().1.trim_end_matches('"');
     let (version, checksum) = value.split_once('|').unwrap();
     assert!(!version.is_empty(), "empty locked version: {line}");
     assert_eq!(checksum.len(), 64, "checksum is not SHA-256 hex: {line}");
     assert!(
-        checksum.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()),
+        checksum
+            .chars()
+            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()),
         "checksum is not lowercase hex: {line}"
     );
     checksum.to_string()
@@ -128,7 +122,10 @@ fn add_and_remove_update_the_manifest() {
     let output = run(&["remove", "alpha"], &dir);
     assert_eq!(success(&output, "em remove alpha"), "Removed alpha\n");
     let manifest = fs::read_to_string(dir.join("englishmen.emc")).unwrap();
-    assert!(!manifest.contains("alpha"), "dependency was not removed: {manifest}");
+    assert!(
+        !manifest.contains("alpha"),
+        "dependency was not removed: {manifest}"
+    );
 }
 
 #[test]
@@ -158,11 +155,20 @@ fn install_writes_the_exact_lockfile_and_refreshes_on_change() {
 
     fs::write(dir.join("packages/alpha/main.enm"), "say(\"changed\")\n").unwrap();
     let output = run(&["install"], &dir);
-    assert_eq!(success(&output, "install after change"), "Installed alpha\n");
+    assert_eq!(
+        success(&output, "install after change"),
+        "Installed alpha\n"
+    );
     let refreshed = fs::read_to_string(dir.join("englishmen.lock")).unwrap();
-    assert_ne!(refreshed, first, "changed package must refresh the lockfile");
+    assert_ne!(
+        refreshed, first,
+        "changed package must refresh the lockfile"
+    );
     assert!(
-        refreshed.contains(&format!("alpha = \"1.2.3|{}\"\n", locked_checksum(&dir, "alpha"))),
+        refreshed.contains(&format!(
+            "alpha = \"1.2.3|{}\"\n",
+            locked_checksum(&dir, "alpha")
+        )),
         "refreshed lock entry is wrong: {refreshed}"
     );
 }
@@ -189,7 +195,10 @@ fn git_urls_are_keyed_by_their_basename_and_install_offline() {
     // The checkout must already be present: install never fetches.
     add_package(&dir, "beta", "0.4.0");
     let output = run(&["install"], &dir);
-    assert_eq!(success(&output, "em install git package"), "Installed beta\n");
+    assert_eq!(
+        success(&output, "em install git package"),
+        "Installed beta\n"
+    );
     locked_checksum(&dir, "beta");
 
     let output = run(&["remove", "beta"], &dir);

@@ -148,7 +148,10 @@ mod tests {
                 );
             }
             assert!(
-                fields.borrow().values().any(|value| matches!(value, Value::Native(_))),
+                fields
+                    .borrow()
+                    .values()
+                    .any(|value| matches!(value, Value::Native(_))),
                 "module '{name}' exports no native functions"
             );
         }
@@ -208,8 +211,16 @@ net_type = type(net.httpGet)
         ] {
             let left = interpreted.globals.get(name).unwrap();
             let right = compiled.globals.get(name).unwrap();
-            assert_eq!(left.type_name(), right.type_name(), "{name} has a different type");
-            assert_eq!(left.display(), right.display(), "{name} has a different value");
+            assert_eq!(
+                left.type_name(),
+                right.type_name(),
+                "{name} has a different type"
+            );
+            assert_eq!(
+                left.display(),
+                right.display(),
+                "{name} has a different value"
+            );
         }
     }
 }

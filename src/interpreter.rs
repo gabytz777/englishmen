@@ -32,10 +32,7 @@ impl Interpreter {
     pub fn run(&mut self, program: &[Stmt]) -> Result<(), EmError> {
         let env = Rc::clone(&self.globals);
         match self.exec_block(program, &env)? {
-            Signal::Normal
-            | Signal::Return(_)
-            | Signal::Break
-            | Signal::Continue => Ok(()),
+            Signal::Normal | Signal::Return(_) | Signal::Break | Signal::Continue => Ok(()),
         }
     }
 
@@ -165,7 +162,8 @@ impl Interpreter {
                     let module_names: Vec<String> =
                         modules::STD_MODULES.iter().map(|s| s.to_string()).collect();
                     let hint = suggest_closest(name, module_names.iter());
-                    let mut err = EmError::import(format!("Unknown module '{name}'")).with_span(*span);
+                    let mut err =
+                        EmError::import(format!("Unknown module '{name}'")).with_span(*span);
                     if let Some(h) = hint {
                         err = err.with_hint(format!("Did you mean '{h}'?"));
                     } else {
@@ -592,10 +590,8 @@ fn property_value(base: &Value, name: &str) -> Result<Value, EmError> {
             Err(err)
         }
         Value::Error(error) => error.property(name).ok_or_else(|| {
-            EmError::name(format!("Unknown property '{name}'")).with_hint(format!(
-                "An error value has: {}.",
-                "message, code, span"
-            ))
+            EmError::name(format!("Unknown property '{name}'"))
+                .with_hint(format!("An error value has: {}.", "message, code, span"))
         }),
         other => Err(EmError::new(format!(
             "Cannot access property '{name}' on a {}",
@@ -604,12 +600,7 @@ fn property_value(base: &Value, name: &str) -> Result<Value, EmError> {
     }
 }
 
-fn set_property_value(
-    base: &Value,
-    name: &str,
-    value: Value,
-    span: Span,
-) -> Result<(), EmError> {
+fn set_property_value(base: &Value, name: &str, value: Value, span: Span) -> Result<(), EmError> {
     match base {
         Value::Object(obj) => {
             obj.borrow_mut().insert(name.to_string(), value);
@@ -653,17 +644,13 @@ fn index_value(base: &Value, index: &Value, span: Span) -> Result<Value, EmError
             }
             Ok(Value::String(chars[idx as usize].to_string()))
         }
-        other => Err(EmError::new(format!("Cannot index into a {}", other.type_name()))
-            .with_span(span)),
+        other => {
+            Err(EmError::new(format!("Cannot index into a {}", other.type_name())).with_span(span))
+        }
     }
 }
 
-fn set_index_value(
-    base: &Value,
-    index: &Value,
-    value: Value,
-    span: Span,
-) -> Result<(), EmError> {
+fn set_index_value(base: &Value, index: &Value, value: Value, span: Span) -> Result<(), EmError> {
     match base {
         Value::Array(arr) => {
             let i = runtime::expect_number(index, "as an array index")
@@ -680,8 +667,9 @@ fn set_index_value(
             arr[idx as usize] = value;
             Ok(())
         }
-        other => Err(EmError::new(format!("Cannot index into a {}", other.type_name()))
-            .with_span(span)),
+        other => {
+            Err(EmError::new(format!("Cannot index into a {}", other.type_name())).with_span(span))
+        }
     }
 }
 
@@ -721,12 +709,15 @@ fn binary_values(op: BinOp, left: Value, right: Value, span: Span) -> Result<Val
             "on the left of the comparison",
             "on the right of the comparison",
         ),
-        _ => ("on the left of the operator", "on the right of the operator"),
+        _ => (
+            "on the left of the operator",
+            "on the right of the operator",
+        ),
     };
-    let a = runtime::expect_number(&left, context.0)
-        .map_err(|m| EmError::new(m).with_span(span))?;
-    let b = runtime::expect_number(&right, context.1)
-        .map_err(|m| EmError::new(m).with_span(span))?;
+    let a =
+        runtime::expect_number(&left, context.0).map_err(|m| EmError::new(m).with_span(span))?;
+    let b =
+        runtime::expect_number(&right, context.1).map_err(|m| EmError::new(m).with_span(span))?;
 
     Ok(match op {
         BinOp::Sub => Value::Number(a - b),
@@ -760,10 +751,9 @@ fn binary_values(op: BinOp, left: Value, right: Value, span: Span) -> Result<Val
         BinOp::GtEq => Value::Bool(a >= b),
         BinOp::LtEq => Value::Bool(a <= b),
         other => {
-            return Err(EmError::syntax(format!(
-                "Operator {other:?} cannot be used here"
-            ))
-            .with_span(span))
+            return Err(
+                EmError::syntax(format!("Operator {other:?} cannot be used here")).with_span(span),
+            )
         }
     })
 }

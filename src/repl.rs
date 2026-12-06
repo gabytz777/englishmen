@@ -40,7 +40,10 @@ enum Command {
     Again,
     Eval(String),
     Type(String),
-    Repeat { count: usize, source: String },
+    Repeat {
+        count: usize,
+        source: String,
+    },
     /// A malformed command, with the message to show to the user.
     Invalid(String),
 }
@@ -265,10 +268,7 @@ fn with_argument(
         argument
     };
     if value.is_empty() {
-        Command::Invalid(format!(
-            "':{}' needs {what}",
-            name.to_ascii_lowercase()
-        ))
+        Command::Invalid(format!("':{}' needs {what}", name.to_ascii_lowercase()))
     } else {
         build(value.to_string())
     }
@@ -282,9 +282,9 @@ fn repeat_command(argument: &str) -> Command {
     }
     match count_text.parse::<usize>() {
         Ok(0) => Command::Invalid("':repeat' count must be at least 1".to_string()),
-        Ok(count) if count > MAX_REPEAT => Command::Invalid(format!(
-            "':repeat' count must not exceed {MAX_REPEAT}"
-        )),
+        Ok(count) if count > MAX_REPEAT => {
+            Command::Invalid(format!("':repeat' count must not exceed {MAX_REPEAT}"))
+        }
         Ok(count) => Command::Repeat {
             count,
             source: source.to_string(),
@@ -604,7 +604,10 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        std::env::temp_dir().join(format!("em-repl-{tag}-{}-{nanos}.{extension}", std::process::id()))
+        std::env::temp_dir().join(format!(
+            "em-repl-{tag}-{}-{nanos}.{extension}",
+            std::process::id()
+        ))
     }
 
     #[test]
@@ -618,10 +621,19 @@ mod tests {
         assert_eq!(command(":about"), Command::About);
         assert_eq!(command("quit"), Command::Quit);
         assert_eq!(command("exit"), Command::Quit);
-        assert_eq!(command(":load main.enm"), Command::Load("main.enm".to_string()));
-        assert_eq!(command(":save out.enm"), Command::Save("out.enm".to_string()));
+        assert_eq!(
+            command(":load main.enm"),
+            Command::Load("main.enm".to_string())
+        );
+        assert_eq!(
+            command(":save out.enm"),
+            Command::Save("out.enm".to_string())
+        );
         assert_eq!(command(":time 2 + 2"), Command::Time("2 + 2".to_string()));
-        assert_eq!(command(":echo hello there"), Command::Echo("hello there".to_string()));
+        assert_eq!(
+            command(":echo hello there"),
+            Command::Echo("hello there".to_string())
+        );
         assert_eq!(command(":source"), Command::Source);
         assert_eq!(command(":reset"), Command::Reset);
         assert_eq!(command(":again"), Command::Again);
@@ -629,7 +641,10 @@ mod tests {
         assert_eq!(command(":type \"hi\""), Command::Type("\"hi\"".to_string()));
         assert_eq!(
             command(":repeat 3 say(1)"),
-            Command::Repeat { count: 3, source: "say(1)".to_string() }
+            Command::Repeat {
+                count: 3,
+                source: "say(1)".to_string()
+            }
         );
     }
 
@@ -638,10 +653,22 @@ mod tests {
         assert_eq!(command("  :HELP   "), Command::Help);
         assert_eq!(command(":  help  "), Command::Help);
         assert_eq!(command(":\tvars"), Command::Vars);
-        assert_eq!(command(":Load   \"my program.enm\"  "), Command::Load("my program.enm".to_string()));
-        assert_eq!(command(":time   'x * 2'"), Command::Time("'x * 2'".to_string()));
-        assert_eq!(command(":time \"hello\""), Command::Time("\"hello\"".to_string()));
-        assert_eq!(command(":ECHO   hello  "), Command::Echo("hello".to_string()));
+        assert_eq!(
+            command(":Load   \"my program.enm\"  "),
+            Command::Load("my program.enm".to_string())
+        );
+        assert_eq!(
+            command(":time   'x * 2'"),
+            Command::Time("'x * 2'".to_string())
+        );
+        assert_eq!(
+            command(":time \"hello\""),
+            Command::Time("\"hello\"".to_string())
+        );
+        assert_eq!(
+            command(":ECHO   hello  "),
+            Command::Echo("hello".to_string())
+        );
         assert_eq!(
             command(":RePeAt 2 x = x + 1"),
             Command::Repeat {
@@ -649,42 +676,92 @@ mod tests {
                 source: "x = x + 1".to_string()
             }
         );
-        assert_eq!(command(":eval \"a + b\""), Command::Eval("\"a + b\"".to_string()));
+        assert_eq!(
+            command(":eval \"a + b\""),
+            Command::Eval("\"a + b\"".to_string())
+        );
     }
 
     #[test]
     fn unknown_commands_and_bad_arguments_are_reported() {
-        assert!(matches!(command(":nope"), Command::Invalid(message) if message.contains("Unknown command")));
-        assert!(matches!(command(":load"), Command::Invalid(message) if message.contains("needs a file name")));
-        assert!(matches!(command(":save"), Command::Invalid(message) if message.contains("needs a file name")));
-        assert!(matches!(command(":time"), Command::Invalid(message) if message.contains("needs an expression")));
-        assert!(matches!(command(":vars extra"), Command::Invalid(message) if message.contains("takes no arguments")));
-        assert!(matches!(command(":echo"), Command::Invalid(message) if message.contains("needs some text")));
-        assert!(matches!(command(":eval"), Command::Invalid(message) if message.contains("needs an expression")));
-        assert!(matches!(command(":type"), Command::Invalid(message) if message.contains("needs an expression")));
-        assert!(matches!(command(":source x"), Command::Invalid(message) if message.contains("takes no arguments")));
-        assert!(matches!(command(":reset x"), Command::Invalid(message) if message.contains("takes no arguments")));
-        assert!(matches!(command(":again x"), Command::Invalid(message) if message.contains("takes no arguments")));
-        assert!(matches!(command(":repeat"), Command::Invalid(message) if message.contains("needs a count and source")));
-        assert!(matches!(command(":repeat 3"), Command::Invalid(message) if message.contains("needs a count and source")));
-        assert!(matches!(command(":repeat lots say(1)"), Command::Invalid(message) if message.contains("whole number")));
-        assert!(matches!(command(":repeat 0 say(1)"), Command::Invalid(message) if message.contains("at least 1")));
-        assert!(matches!(command(":repeat 1001 say(1)"), Command::Invalid(message) if message.contains("must not exceed")));
+        assert!(
+            matches!(command(":nope"), Command::Invalid(message) if message.contains("Unknown command"))
+        );
+        assert!(
+            matches!(command(":load"), Command::Invalid(message) if message.contains("needs a file name"))
+        );
+        assert!(
+            matches!(command(":save"), Command::Invalid(message) if message.contains("needs a file name"))
+        );
+        assert!(
+            matches!(command(":time"), Command::Invalid(message) if message.contains("needs an expression"))
+        );
+        assert!(
+            matches!(command(":vars extra"), Command::Invalid(message) if message.contains("takes no arguments"))
+        );
+        assert!(
+            matches!(command(":echo"), Command::Invalid(message) if message.contains("needs some text"))
+        );
+        assert!(
+            matches!(command(":eval"), Command::Invalid(message) if message.contains("needs an expression"))
+        );
+        assert!(
+            matches!(command(":type"), Command::Invalid(message) if message.contains("needs an expression"))
+        );
+        assert!(
+            matches!(command(":source x"), Command::Invalid(message) if message.contains("takes no arguments"))
+        );
+        assert!(
+            matches!(command(":reset x"), Command::Invalid(message) if message.contains("takes no arguments"))
+        );
+        assert!(
+            matches!(command(":again x"), Command::Invalid(message) if message.contains("takes no arguments"))
+        );
+        assert!(
+            matches!(command(":repeat"), Command::Invalid(message) if message.contains("needs a count and source"))
+        );
+        assert!(
+            matches!(command(":repeat 3"), Command::Invalid(message) if message.contains("needs a count and source"))
+        );
+        assert!(
+            matches!(command(":repeat lots say(1)"), Command::Invalid(message) if message.contains("whole number"))
+        );
+        assert!(
+            matches!(command(":repeat 0 say(1)"), Command::Invalid(message) if message.contains("at least 1"))
+        );
+        assert!(
+            matches!(command(":repeat 1001 say(1)"), Command::Invalid(message) if message.contains("must not exceed"))
+        );
     }
 
     #[test]
     fn source_and_blank_lines_are_classified() {
-        assert_eq!(classify_input("x = 1", false), Input::Source("x = 1".to_string()));
+        assert_eq!(
+            classify_input("x = 1", false),
+            Input::Source("x = 1".to_string())
+        );
         assert_eq!(classify_input("   ", false), Input::Blank);
         assert_eq!(classify_input("", false), Input::Blank);
     }
 
     #[test]
     fn reset_is_recognized_while_a_block_is_open() {
-        assert_eq!(classify_input(":reset", true), Input::Command(Command::Reset));
-        assert_eq!(classify_input("  :RESET  ", true), Input::Command(Command::Reset));
-        assert_eq!(classify_input(":reset now", true), Input::Source(":reset now".to_string()));
-        assert_eq!(classify_input("say(1)", true), Input::Source("say(1)".to_string()));
+        assert_eq!(
+            classify_input(":reset", true),
+            Input::Command(Command::Reset)
+        );
+        assert_eq!(
+            classify_input("  :RESET  ", true),
+            Input::Command(Command::Reset)
+        );
+        assert_eq!(
+            classify_input(":reset now", true),
+            Input::Source(":reset now".to_string())
+        );
+        assert_eq!(
+            classify_input("say(1)", true),
+            Input::Source("say(1)".to_string())
+        );
     }
 
     #[test]
@@ -695,7 +772,11 @@ mod tests {
         let Some(Value::Array(items)) = vm.globals.get("a") else {
             panic!("session array disappeared");
         };
-        assert_eq!(items.borrow().len(), 1, ":type must not mutate session state");
+        assert_eq!(
+            items.borrow().len(),
+            1,
+            ":type must not mutate session state"
+        );
     }
 
     #[test]
@@ -741,9 +822,18 @@ mod tests {
         environment.define("flag", Value::Bool(true));
         let lines = var_lines(&environment);
         assert_eq!(lines.first().map(String::as_str), Some("Globals:"));
-        let a = lines.iter().position(|line| line == "  a = hello (string)").unwrap();
-        let b = lines.iter().position(|line| line == "  b = 2 (number)").unwrap();
-        let flag = lines.iter().position(|line| line == "  flag = true (boolean)").unwrap();
+        let a = lines
+            .iter()
+            .position(|line| line == "  a = hello (string)")
+            .unwrap();
+        let b = lines
+            .iter()
+            .position(|line| line == "  b = 2 (number)")
+            .unwrap();
+        let flag = lines
+            .iter()
+            .position(|line| line == "  flag = true (boolean)")
+            .unwrap();
         assert!(a < b && b < flag);
     }
 
@@ -765,7 +855,10 @@ mod tests {
         assert_eq!(lines.len(), 2);
         assert!(lines[0].ends_with("1  x = 1"));
         assert!(lines[1].ends_with("2  :vars"));
-        assert_eq!(history_lines(&[]), vec!["No commands entered yet.".to_string()]);
+        assert_eq!(
+            history_lines(&[]),
+            vec!["No commands entered yet.".to_string()]
+        );
     }
 
     #[test]
@@ -880,7 +973,10 @@ mod tests {
 
     #[test]
     fn source_listing_is_numbered_and_reports_empty_state() {
-        assert_eq!(source_lines("  \n"), vec!["Nothing entered yet.".to_string()]);
+        assert_eq!(
+            source_lines("  \n"),
+            vec!["Nothing entered yet.".to_string()]
+        );
         let lines = source_lines("x = 1\nsay(x)\n");
         assert_eq!(lines.first().map(String::as_str), Some("Session source:"));
         assert!(lines[1].ends_with("1  x = 1"));

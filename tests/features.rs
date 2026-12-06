@@ -538,7 +538,11 @@ say(pick[0])
     assert!(image.exists(), "build did not write {image_path}");
     let fixed = run(&["run-fixed", image_path], Some(&dir));
     assert!(fixed.status.success(), "{}", status_text(&fixed));
-    assert_eq!(output_text(&fixed), out, "run-fixed disagrees with source runs");
+    assert_eq!(
+        output_text(&fixed),
+        out,
+        "run-fixed disagrees with source runs"
+    );
 
     let _ = fs::remove_dir_all(&dir);
 }

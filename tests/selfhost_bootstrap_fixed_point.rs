@@ -8,8 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-const EXPECTED: &str =
-    r#"{"astStatements":1,"encodedBytes":104,"irInstructions":4,"output":[]}"#;
+const EXPECTED: &str = r#"{"astStatements":1,"encodedBytes":104,"irInstructions":4,"output":[]}"#;
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -40,7 +39,10 @@ fn bootstrap_script_never_invokes_rust() {
         "the Rust-free bootstrap script must not invoke the Rust CLI"
     );
 
-    let seed = root().join("bootstrap-c").join("images").join("em-stage0.emb");
+    let seed = root()
+        .join("bootstrap-c")
+        .join("images")
+        .join("em-stage0.emb");
     let bytes = fs::read(seed).expect("checked-in seed image is missing");
     assert!(bytes.starts_with(b"EMBC"), "seed image has no EMBC magic");
 }

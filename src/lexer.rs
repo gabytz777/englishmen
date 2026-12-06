@@ -334,7 +334,10 @@ impl Lexer {
                 s.push(c);
                 self.advance();
                 last_was_digit = true;
-            } else if c == '_' && last_was_digit && self.peek_at(1).map(|c| c.is_ascii_digit()).unwrap_or(false) {
+            } else if c == '_'
+                && last_was_digit
+                && self.peek_at(1).map(|c| c.is_ascii_digit()).unwrap_or(false)
+            {
                 // Digit separators are purely visual.
                 self.advance();
                 last_was_digit = false;
@@ -351,7 +354,10 @@ impl Lexer {
                     s.push(c);
                     self.advance();
                 } else if c == '_'
-                    && s.chars().last().map(|d| d.is_ascii_digit()).unwrap_or(false)
+                    && s.chars()
+                        .last()
+                        .map(|d| d.is_ascii_digit())
+                        .unwrap_or(false)
                     && self.peek_at(1).map(|c| c.is_ascii_digit()).unwrap_or(false)
                 {
                     self.advance();
@@ -453,7 +459,8 @@ impl Lexer {
                     }
                     let expr_start = self.span();
                     let tokens = self.read_interpolation(start, expr_start)?;
-                    if tokens.is_empty() || matches!(tokens.first().map(|t| &t.token), Some(Token::Eof))
+                    if tokens.is_empty()
+                        || matches!(tokens.first().map(|t| &t.token), Some(Token::Eof))
                     {
                         return Err(EmError::syntax("Empty interpolation")
                             .with_span(expr_start)
@@ -530,9 +537,7 @@ impl Lexer {
                             None => {
                                 return Err(EmError::syntax("Unterminated string literal")
                                     .with_span(string_start)
-                                    .with_hint(
-                                        "Strings must be closed with a matching '\"'.",
-                                    ))
+                                    .with_hint("Strings must be closed with a matching '\"'."))
                             }
                         }
                     }
@@ -793,7 +798,9 @@ impl Lexer {
                 _ => Token::Lt,
             },
             other => {
-                return Err(EmError::syntax(format!("Unexpected character '{other}'")).with_span(span))
+                return Err(
+                    EmError::syntax(format!("Unexpected character '{other}'")).with_span(span)
+                )
             }
         };
         Ok(token)
@@ -856,7 +863,9 @@ mod tests {
         };
         assert_eq!(parts.len(), 3);
         assert!(matches!(&parts[0], InterpPart::Literal(s) if s == "Hi "));
-        assert!(matches!(&parts[1], InterpPart::Expr(tokens) if matches!(tokens[0].token, Token::Identifier(_))));
+        assert!(
+            matches!(&parts[1], InterpPart::Expr(tokens) if matches!(tokens[0].token, Token::Identifier(_)))
+        );
         assert!(matches!(&parts[2], InterpPart::Literal(s) if s == "!"));
     }
 
@@ -864,7 +873,11 @@ mod tests {
     fn escaped_braces_stay_literal() {
         assert_eq!(
             toks("\"{{name}} and \\{x\\}\"\n"),
-            vec![Token::String("{name} and {x}".to_string()), Token::Newline, Token::Eof]
+            vec![
+                Token::String("{name} and {x}".to_string()),
+                Token::Newline,
+                Token::Eof
+            ]
         );
     }
 
@@ -1016,7 +1029,12 @@ mod tests {
     fn hash_and_slash_comments_are_skipped() {
         assert_eq!(
             toks("# a note\n// another note\nage"),
-            vec![Token::Newline, Token::Newline, Token::Identifier("age".into()), Token::Eof]
+            vec![
+                Token::Newline,
+                Token::Newline,
+                Token::Identifier("age".into()),
+                Token::Eof
+            ]
         );
         assert_eq!(
             toks("x = 1 # trailing note\ny = 2"),
@@ -1053,7 +1071,9 @@ mod tests {
     #[test]
     fn new_operators_are_recognised() {
         assert_eq!(
-            toks("** & | ^ ~ << >> && || ! ? ?? ?. ?[ ++ -- += -= *= /= %= **= //= &= |= ^= <<= >>="),
+            toks(
+                "** & | ^ ~ << >> && || ! ? ?? ?. ?[ ++ -- += -= *= /= %= **= //= &= |= ^= <<= >>="
+            ),
             vec![
                 Token::Pow,
                 Token::BitAnd,

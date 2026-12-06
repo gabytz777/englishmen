@@ -364,7 +364,10 @@ fn stmt_json(stmt: &Stmt) -> Result<String, String> {
         }
         Stmt::Try(body, name, handler, span) => {
             let body = body.iter().map(stmt_json).collect::<Result<Vec<_>, _>>()?;
-            let handler = handler.iter().map(stmt_json).collect::<Result<Vec<_>, _>>()?;
+            let handler = handler
+                .iter()
+                .map(stmt_json)
+                .collect::<Result<Vec<_>, _>>()?;
             object(vec![
                 ("kind", string("Try")?),
                 ("span", span_json(*span)?),

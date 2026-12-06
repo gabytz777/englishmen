@@ -1,6 +1,6 @@
-use crate::modules::support::expect_path;
 #[cfg(test)]
 use crate::modules::support::call_native;
+use crate::modules::support::expect_path;
 use crate::runtime::{expect_string, native};
 use crate::value::Value;
 use std::collections::BTreeMap;
@@ -266,10 +266,26 @@ mod tests {
             call("exists", &[Value::String(name.clone())]).unwrap(),
             Value::Bool(false)
         ));
-        call("write", &[Value::String(name.clone()), Value::String("one".to_string())]).unwrap();
-        call("append", &[Value::String(name.clone()), Value::String("two".to_string())]).unwrap();
+        call(
+            "write",
+            &[
+                Value::String(name.clone()),
+                Value::String("one".to_string()),
+            ],
+        )
+        .unwrap();
+        call(
+            "append",
+            &[
+                Value::String(name.clone()),
+                Value::String("two".to_string()),
+            ],
+        )
+        .unwrap();
         assert_eq!(
-            call("read", &[Value::String(name.clone())]).unwrap().display(),
+            call("read", &[Value::String(name.clone())])
+                .unwrap()
+                .display(),
             "onetwo"
         );
         assert!(matches!(
@@ -325,7 +341,10 @@ mod tests {
             info.borrow().get("size"),
             Some(Value::Number(n)) if *n == 5.0
         ));
-        assert!(matches!(call("remove", &[Value::String(dir.display().to_string())]).is_err(), true));
+        assert!(matches!(
+            call("remove", &[Value::String(dir.display().to_string())]).is_err(),
+            true
+        ));
         let _ = std::fs::remove_file(&copied);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -342,7 +361,11 @@ mod tests {
     #[test]
     fn invalid_paths_report_errors() {
         assert!(call("read", &[Value::Number(1.0)]).is_err());
-        assert!(call("read", &[Value::String(temp_path("missing").display().to_string())]).is_err());
+        assert!(call(
+            "read",
+            &[Value::String(temp_path("missing").display().to_string())]
+        )
+        .is_err());
     }
 
     #[test]

@@ -22,7 +22,11 @@ fn initial_seed() -> u64 {
         .map(|d| d.as_nanos() as u64)
         .unwrap_or(DEFAULT_SEED);
     let seed = nanos ^ ((std::process::id() as u64) << 32);
-    if seed == 0 { DEFAULT_SEED } else { seed }
+    if seed == 0 {
+        DEFAULT_SEED
+    } else {
+        seed
+    }
 }
 
 fn next_u64() -> u64 {
@@ -66,8 +70,14 @@ pub fn module() -> Value {
         native("random.int", |args| {
             let (min, max) = if args.len() >= 2 {
                 (
-                    whole_number(args.get(0).unwrap_or(&Value::Null), "as the minimum for random.int")?,
-                    whole_number(args.get(1).unwrap_or(&Value::Null), "as the maximum for random.int")?,
+                    whole_number(
+                        args.get(0).unwrap_or(&Value::Null),
+                        "as the minimum for random.int",
+                    )?,
+                    whole_number(
+                        args.get(1).unwrap_or(&Value::Null),
+                        "as the maximum for random.int",
+                    )?,
                 )
             } else {
                 (
@@ -79,7 +89,9 @@ pub fn module() -> Value {
                 )
             };
             if min > max {
-                return Err("random.int expects the minimum to be no greater than the maximum".to_string());
+                return Err(
+                    "random.int expects the minimum to be no greater than the maximum".to_string(),
+                );
             }
             Ok(Value::Number(next_int(min, max) as f64))
         }),
@@ -88,10 +100,7 @@ pub fn module() -> Value {
     fields.insert(
         "choice".to_string(),
         native("random.choice", |args| {
-            let items = array_items(
-                args.get(0).unwrap_or(&Value::Null),
-                "for random.choice",
-            )?;
+            let items = array_items(args.get(0).unwrap_or(&Value::Null), "for random.choice")?;
             if items.is_empty() {
                 return Err("random.choice cannot choose from an empty array".to_string());
             }
@@ -102,10 +111,7 @@ pub fn module() -> Value {
     fields.insert(
         "shuffle".to_string(),
         native("random.shuffle", |args| {
-            let mut items = array_items(
-                args.get(0).unwrap_or(&Value::Null),
-                "for random.shuffle",
-            )?;
+            let mut items = array_items(args.get(0).unwrap_or(&Value::Null), "for random.shuffle")?;
             for i in (1..items.len()).rev() {
                 let j = next_int(0, i as i64) as usize;
                 items.swap(i, j);
@@ -140,16 +146,15 @@ pub fn module() -> Value {
     fields.insert(
         "sample".to_string(),
         native("random.sample", |args| {
-            let items = array_items(
-                args.get(0).unwrap_or(&Value::Null),
-                "for random.sample",
-            )?;
+            let items = array_items(args.get(0).unwrap_or(&Value::Null), "for random.sample")?;
             let count = whole_number(
                 args.get(1).unwrap_or(&Value::Null),
                 "as the count for random.sample",
             )?;
             if count < 0 || count as usize > items.len() {
-                return Err("random.sample count must be between 0 and the array length".to_string());
+                return Err(
+                    "random.sample count must be between 0 and the array length".to_string()
+                );
             }
             let mut pool = items;
             for i in 0..count as usize {
@@ -163,10 +168,7 @@ pub fn module() -> Value {
     fields.insert(
         "seed".to_string(),
         native("random.seed", |args| {
-            let value = expect_number(
-                args.get(0).unwrap_or(&Value::Null),
-                "for random.seed",
-            )?;
+            let value = expect_number(args.get(0).unwrap_or(&Value::Null), "for random.seed")?;
             if !value.is_finite() {
                 return Err("random.seed expects a finite number".to_string());
             }
@@ -239,13 +241,9 @@ mod tests {
     #[test]
     fn seeded_values_are_repeatable_and_in_range() {
         call("seed", &[Value::Number(42.0)]).unwrap();
-        let first: Vec<Value> = (0..4)
-            .map(|_| call("float", &[]).unwrap())
-            .collect();
+        let first: Vec<Value> = (0..4).map(|_| call("float", &[]).unwrap()).collect();
         call("seed", &[Value::Number(42.0)]).unwrap();
-        let second: Vec<Value> = (0..4)
-            .map(|_| call("float", &[]).unwrap())
-            .collect();
+        let second: Vec<Value> = (0..4).map(|_| call("float", &[]).unwrap()).collect();
         let displays: Vec<String> = first.iter().map(Value::display).collect();
         let repeats: Vec<String> = second.iter().map(Value::display).collect();
         assert_eq!(displays, repeats);
@@ -267,10 +265,11 @@ mod tests {
             };
             assert!((1.0..=6.0).contains(&n));
         }
-        let items = Value::new_array(
-            (0..5).map(|i| Value::Number(i as f64)).collect(),
-        );
-        assert!(matches!(call("choice", &[items.clone()]).unwrap(), Value::Number(_)));
+        let items = Value::new_array((0..5).map(|i| Value::Number(i as f64)).collect());
+        assert!(matches!(
+            call("choice", &[items.clone()]).unwrap(),
+            Value::Number(_)
+        ));
         let shuffled = call("shuffle", &[items.clone()]).unwrap();
         let Value::Array(original) = items else {
             unreachable!()

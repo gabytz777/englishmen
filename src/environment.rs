@@ -45,7 +45,9 @@ impl Environment {
             .map(|(name, value)| (name.clone(), value.clone()))
             .collect();
         for (name, value) in entries {
-            copy.vars.borrow_mut().insert(name, value.snapshot(snapshot));
+            copy.vars
+                .borrow_mut()
+                .insert(name, value.snapshot(snapshot));
         }
         copy
     }

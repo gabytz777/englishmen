@@ -333,7 +333,9 @@ impl<'a> JsonParser<'a> {
                             if (0xD800..=0xDBFF).contains(&code) {
                                 // surrogate pair
                                 if self.next() != Some('\\') || self.next() != Some('u') {
-                                    return Err("jsonDecode: invalid unicode surrogate pair".to_string());
+                                    return Err(
+                                        "jsonDecode: invalid unicode surrogate pair".to_string()
+                                    );
                                 }
                                 let mut low: u32 = 0;
                                 for _ in 0..4 {
@@ -346,15 +348,19 @@ impl<'a> JsonParser<'a> {
                                         })?;
                                 }
                                 if !(0xDC00..=0xDFFF).contains(&low) {
-                                    return Err("jsonDecode: invalid unicode surrogate pair".to_string());
+                                    return Err(
+                                        "jsonDecode: invalid unicode surrogate pair".to_string()
+                                    );
                                 }
                                 let cp = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
-                                let ch = char::from_u32(cp)
-                                    .ok_or_else(|| "jsonDecode: invalid unicode codepoint".to_string())?;
+                                let ch = char::from_u32(cp).ok_or_else(|| {
+                                    "jsonDecode: invalid unicode codepoint".to_string()
+                                })?;
                                 out.push(ch);
                             } else {
-                                let ch = char::from_u32(code)
-                                    .ok_or_else(|| "jsonDecode: invalid unicode codepoint".to_string())?;
+                                let ch = char::from_u32(code).ok_or_else(|| {
+                                    "jsonDecode: invalid unicode codepoint".to_string()
+                                })?;
                                 out.push(ch);
                             }
                         }
@@ -470,11 +476,7 @@ fn slice_index(raw: f64, len: usize, name: &str) -> Result<usize, String> {
         return Err(format!("{name} expects integer slice indexes"));
     }
     let index = raw as i64;
-    let index = if index < 0 {
-        len as i64 + index
-    } else {
-        index
-    };
+    let index = if index < 0 { len as i64 + index } else { index };
     Ok(index.clamp(0, len as i64) as usize)
 }
 
@@ -681,9 +683,7 @@ pub fn globals() -> HashMap<String, Value> {
             } else {
                 None
             };
-            Ok(Value::Error(Rc::new(ErrorValue::new(
-                message, code, None,
-            ))))
+            Ok(Value::Error(Rc::new(ErrorValue::new(message, code, None))))
         }),
     );
 
@@ -731,7 +731,10 @@ pub fn globals() -> HashMap<String, Value> {
             let mut result = 0i128;
             for c in digits.chars() {
                 let digit = c.to_digit(radix as u32).ok_or_else(|| {
-                    format!("parseInt could not parse \"{src}\" as base {}", radix as u32)
+                    format!(
+                        "parseInt could not parse \"{src}\" as base {}",
+                        radix as u32
+                    )
                 })?;
                 result = result
                     .checked_mul(radix as i128)
@@ -837,10 +840,10 @@ pub fn globals() -> HashMap<String, Value> {
                     Value::Number(n) => total += n,
                     other => {
                         return Err(format!(
-                            "Type mismatch: average expects an array of numbers, found {} at index {}",
-                            other.type_name(),
-                            i
-                        ))
+                        "Type mismatch: average expects an array of numbers, found {} at index {}",
+                        other.type_name(),
+                        i
+                    ))
                     }
                 }
             }
@@ -929,14 +932,26 @@ pub fn globals() -> HashMap<String, Value> {
             let all_strings = items.iter().all(|v| matches!(v, Value::String(_)));
             if all_numbers {
                 items.sort_by(|a, b| {
-                    let an = match a { Value::Number(n) => *n, _ => 0.0 };
-                    let bn = match b { Value::Number(n) => *n, _ => 0.0 };
+                    let an = match a {
+                        Value::Number(n) => *n,
+                        _ => 0.0,
+                    };
+                    let bn = match b {
+                        Value::Number(n) => *n,
+                        _ => 0.0,
+                    };
                     an.partial_cmp(&bn).unwrap_or(std::cmp::Ordering::Equal)
                 });
             } else if all_strings {
                 items.sort_by(|a, b| {
-                    let as_ = match a { Value::String(s) => s.as_str(), _ => "" };
-                    let bs_ = match b { Value::String(s) => s.as_str(), _ => "" };
+                    let as_ = match a {
+                        Value::String(s) => s.as_str(),
+                        _ => "",
+                    };
+                    let bs_ = match b {
+                        Value::String(s) => s.as_str(),
+                        _ => "",
+                    };
                     as_.cmp(bs_)
                 });
             } else {
@@ -1007,7 +1022,10 @@ pub fn globals() -> HashMap<String, Value> {
             exact_args(args, 1, "keys")?;
             match arg(args, 0) {
                 Value::Object(o) => Ok(Value::new_array(
-                    o.borrow().keys().map(|k| Value::String(k.clone())).collect(),
+                    o.borrow()
+                        .keys()
+                        .map(|k| Value::String(k.clone()))
+                        .collect(),
                 )),
                 other => Err(format!(
                     "Type mismatch: keys expects an object, found {}",
@@ -1127,7 +1145,9 @@ pub fn globals() -> HashMap<String, Value> {
         "indexOf".to_string(),
         native("indexOf", |args| {
             exact_args(args, 2, "indexOf")?;
-            Ok(Value::Number(index_of_value(arg(args, 0), arg(args, 1)) as f64))
+            Ok(Value::Number(
+                index_of_value(arg(args, 0), arg(args, 1)) as f64
+            ))
         }),
     );
 
@@ -1164,9 +1184,7 @@ pub fn globals() -> HashMap<String, Value> {
                 return Err("slice expects end >= start".to_string());
             }
             match source {
-                Value::Array(a) => Ok(Value::new_array(
-                    a.borrow()[start..end].to_vec(),
-                )),
+                Value::Array(a) => Ok(Value::new_array(a.borrow()[start..end].to_vec())),
                 Value::String(s) => Ok(Value::String(
                     s.chars().skip(start).take(end - start).collect(),
                 )),
@@ -1227,7 +1245,13 @@ pub fn globals() -> HashMap<String, Value> {
         native("sign", |args| {
             exact_args(args, 1, "sign")?;
             let n = expect_num(args, 0, "for sign")?;
-            let s = if n > 0.0 { 1.0 } else if n < 0.0 { -1.0 } else { 0.0 };
+            let s = if n > 0.0 {
+                1.0
+            } else if n < 0.0 {
+                -1.0
+            } else {
+                0.0
+            };
             Ok(Value::Number(s))
         }),
     );
@@ -1733,9 +1757,8 @@ pub fn globals() -> HashMap<String, Value> {
                 .map_err(|e| format!("listFiles could not read directory '{}': {e}", path))?;
             let mut names = Vec::new();
             for entry in entries {
-                let entry = entry.map_err(|e| {
-                    format!("listFiles could not read entry in '{}': {e}", path)
-                })?;
+                let entry = entry
+                    .map_err(|e| format!("listFiles could not read entry in '{}': {e}", path))?;
                 let name = entry.file_name().to_string_lossy().to_string();
                 names.push(Value::String(name));
             }
@@ -1808,7 +1831,9 @@ pub fn globals() -> HashMap<String, Value> {
             exact_args(args, 1, "sleep")?;
             let ms = expect_num(args, 0, "as milliseconds for sleep")?;
             if !ms.is_finite() || ms < 0.0 {
-                return Err("sleep expects a non-negative finite number of milliseconds".to_string());
+                return Err(
+                    "sleep expects a non-negative finite number of milliseconds".to_string()
+                );
             }
             std::thread::sleep(std::time::Duration::from_millis(ms as u64));
             Ok(Value::Null)
@@ -1905,9 +1930,9 @@ fn format_string(template: &str, args: &[Value]) -> Result<String, String> {
                 auto_idx += 1;
                 v
             } else {
-                let idx: usize = idx_str.parse().map_err(|_| {
-                    format!("format: invalid placeholder '{{{idx_str}}}'")
-                })?;
+                let idx: usize = idx_str
+                    .parse()
+                    .map_err(|_| format!("format: invalid placeholder '{{{idx_str}}}'"))?;
                 args.get(idx).cloned().ok_or_else(|| {
                     format!("format: missing argument for placeholder {{{idx_str}}}")
                 })?
@@ -2072,7 +2097,10 @@ mod tests {
     }
 
     fn strings(values: &[&str]) -> Vec<Value> {
-        values.iter().map(|s| Value::String((*s).to_string())).collect()
+        values
+            .iter()
+            .map(|s| Value::String((*s).to_string()))
+            .collect()
     }
 
     fn numbers(values: &[f64]) -> Vec<Value> {
@@ -2114,7 +2142,10 @@ mod tests {
     fn conversions_and_type_checks() {
         assert_eq!(text(ok("type", &[Value::Null])), "null");
         assert_eq!(text(ok("type", &[Value::new_array(vec![])])), "array");
-        assert_eq!(number(ok("toNumber", &[Value::String(" 3.5 ".into())])), 3.5);
+        assert_eq!(
+            number(ok("toNumber", &[Value::String(" 3.5 ".into())])),
+            3.5
+        );
         assert_eq!(number(ok("toNumber", &[Value::Bool(true)])), 1.0);
         assert_eq!(number(ok("toNumber", &[Value::Null])), 0.0);
         assert!(err("toNumber", &[Value::String("NaN".into())]).contains("could not convert"));
@@ -2122,20 +2153,42 @@ mod tests {
         assert_eq!(text(ok("toString", &[Value::Number(12.0)])), "12");
         assert!(boolean(ok("toBool", &[Value::String("x".into())])));
         assert!(!boolean(ok("toBool", &[Value::Number(0.0)])));
-        assert_eq!(number(ok("parseInt", &[Value::String("ff".into()), Value::Number(16.0)])), 255.0);
-        assert_eq!(number(ok("parseInt", &[Value::String("-101".into()), Value::Number(2.0)])), -5.0);
-        assert_eq!(number(ok("parseFloat", &[Value::String("-2.25e2".into())])), -225.0);
+        assert_eq!(
+            number(ok(
+                "parseInt",
+                &[Value::String("ff".into()), Value::Number(16.0)]
+            )),
+            255.0
+        );
+        assert_eq!(
+            number(ok(
+                "parseInt",
+                &[Value::String("-101".into()), Value::Number(2.0)]
+            )),
+            -5.0
+        );
+        assert_eq!(
+            number(ok("parseFloat", &[Value::String("-2.25e2".into())])),
+            -225.0
+        );
         assert!(boolean(ok("isNumber", &[Value::Number(1.0)])));
         assert!(boolean(ok("isString", &[Value::String("".into())])));
         assert!(boolean(ok("isArray", &[Value::new_array(vec![])])));
         assert!(boolean(ok("isObject", &[object(&[])])));
         assert!(boolean(ok("isBool", &[Value::Bool(false)])));
         assert!(boolean(ok("isNull", &[Value::Null])));
-        assert!(boolean(ok("isFunction", &[Value::Native(Rc::new(crate::value::NativeFunction {
-            name: "x".to_string(),
-            func: Box::new(|_| Ok(Value::Null)),
-        }))])));
-        assert!(err("parseInt", &[Value::String("12".into()), Value::Number(1.0)]).contains("2 and 36"));
+        assert!(boolean(ok(
+            "isFunction",
+            &[Value::Native(Rc::new(crate::value::NativeFunction {
+                name: "x".to_string(),
+                func: Box::new(|_| Ok(Value::Null)),
+            }))]
+        )));
+        assert!(err(
+            "parseInt",
+            &[Value::String("12".into()), Value::Number(1.0)]
+        )
+        .contains("2 and 36"));
     }
 
     #[test]
@@ -2144,82 +2197,258 @@ mod tests {
         assert_eq!(text(ok("upper", &[Value::String("héllo".into())])), "HÉLLO");
         assert_eq!(text(ok("lower", &[Value::String("HÉLLO".into())])), "héllo");
         assert_eq!(text(ok("reversed", &[Value::String("abc".into())])), "cba");
-        let split = items(ok("split", &[Value::String("a,b,c".into()), Value::String(",".into())]));
-        assert_eq!(split.iter().map(|v| text(v.clone())).collect::<Vec<_>>(), ["a", "b", "c"]);
-        assert_eq!(items(ok("split", &[Value::String("ab".into()), Value::String("".into())])).len(), 2);
-        assert_eq!(text(ok("join", &[Value::new_array(strings(&["a", "b"])), Value::String("-".into())])), "a-b");
-        assert_eq!(text(ok("join", &[Value::new_array(strings(&["a", "b"]))])), "ab");
-        assert_eq!(text(ok("replace", &[Value::String("a-b-a".into()), Value::String("a".into()), Value::String("c".into())])), "c-b-c");
-        assert!(boolean(ok("startsWith", &[Value::String("hello".into()), Value::String("he".into())])));
-        assert!(boolean(ok("endsWith", &[Value::String("hello".into()), Value::String("lo".into())])));
-        assert_eq!(text(ok("repeat", &[Value::String("ab".into()), Value::Number(3.0)])), "ababab");
-        assert!(err("repeat", &[Value::String("x".into()), Value::Number(1e9)])
-            .contains("exceed 1000000"));
-        assert_eq!(text(ok("slice", &[Value::String("hello".into()), Value::Number(-3.0)])), "llo");
-        assert_eq!(number(ok("indexOf", &[Value::String("hello".into()), Value::String("ll".into())])), 2.0);
-        assert_eq!(number(ok("indexOf", &[Value::String("héllo".into()), Value::String("llo".into())])), 2.0);
-        assert_eq!(number(ok("indexOf", &[Value::String("héllo".into()), Value::String("é".into())])), 1.0);
-        assert!(boolean(ok("contains", &[Value::String("hello".into()), Value::String("ell".into())])));
+        let split = items(ok(
+            "split",
+            &[Value::String("a,b,c".into()), Value::String(",".into())],
+        ));
+        assert_eq!(
+            split.iter().map(|v| text(v.clone())).collect::<Vec<_>>(),
+            ["a", "b", "c"]
+        );
+        assert_eq!(
+            items(ok(
+                "split",
+                &[Value::String("ab".into()), Value::String("".into())]
+            ))
+            .len(),
+            2
+        );
+        assert_eq!(
+            text(ok(
+                "join",
+                &[
+                    Value::new_array(strings(&["a", "b"])),
+                    Value::String("-".into())
+                ]
+            )),
+            "a-b"
+        );
+        assert_eq!(
+            text(ok("join", &[Value::new_array(strings(&["a", "b"]))])),
+            "ab"
+        );
+        assert_eq!(
+            text(ok(
+                "replace",
+                &[
+                    Value::String("a-b-a".into()),
+                    Value::String("a".into()),
+                    Value::String("c".into())
+                ]
+            )),
+            "c-b-c"
+        );
+        assert!(boolean(ok(
+            "startsWith",
+            &[Value::String("hello".into()), Value::String("he".into())]
+        )));
+        assert!(boolean(ok(
+            "endsWith",
+            &[Value::String("hello".into()), Value::String("lo".into())]
+        )));
+        assert_eq!(
+            text(ok(
+                "repeat",
+                &[Value::String("ab".into()), Value::Number(3.0)]
+            )),
+            "ababab"
+        );
+        assert!(
+            err("repeat", &[Value::String("x".into()), Value::Number(1e9)])
+                .contains("exceed 1000000")
+        );
+        assert_eq!(
+            text(ok(
+                "slice",
+                &[Value::String("hello".into()), Value::Number(-3.0)]
+            )),
+            "llo"
+        );
+        assert_eq!(
+            number(ok(
+                "indexOf",
+                &[Value::String("hello".into()), Value::String("ll".into())]
+            )),
+            2.0
+        );
+        assert_eq!(
+            number(ok(
+                "indexOf",
+                &[Value::String("héllo".into()), Value::String("llo".into())]
+            )),
+            2.0
+        );
+        assert_eq!(
+            number(ok(
+                "indexOf",
+                &[Value::String("héllo".into()), Value::String("é".into())]
+            )),
+            1.0
+        );
+        assert!(boolean(ok(
+            "contains",
+            &[Value::String("hello".into()), Value::String("ell".into())]
+        )));
         assert_eq!(text(ok("first", &[Value::String("abc".into())])), "a");
         assert_eq!(text(ok("last", &[Value::String("abc".into())])), "c");
-        assert_eq!(text(ok("format", &[Value::String("{1}-{0} {{ok}}".into()), Value::String("a".into()), Value::String("b".into())])), "b-a {ok}");
+        assert_eq!(
+            text(ok(
+                "format",
+                &[
+                    Value::String("{1}-{0} {{ok}}".into()),
+                    Value::String("a".into()),
+                    Value::String("b".into())
+                ]
+            )),
+            "b-a {ok}"
+        );
         assert!(err("format", &[Value::String("{".into())]).contains("unmatched"));
     }
 
     #[test]
     fn collection_builtins() {
         let one_to_four = items(ok("range", &[Value::Number(1.0), Value::Number(5.0)]));
-        assert_eq!(one_to_four.iter().map(|v| number(v.clone())).collect::<Vec<_>>(), [1.0, 2.0, 3.0, 4.0]);
-        assert_eq!(items(ok("range", &[Value::Number(0.0), Value::Number(10.0), Value::Number(3.0)])).len(), 4);
-        assert_eq!(number(ok("sum", &[Value::new_array(numbers(&[1.0, 2.0, 3.0]))])), 6.0);
-        assert_eq!(number(ok("average", &[Value::new_array(numbers(&[2.0, 4.0]))])), 3.0);
-        assert_eq!(number(ok("min", &[Value::new_array(numbers(&[3.0, -1.0, 2.0]))])), -1.0);
-        assert_eq!(number(ok("max", &[Value::Number(4.0), Value::Number(9.0), Value::Number(2.0)])), 9.0);
-        assert_eq!(items(ok("sorted", &[Value::new_array(numbers(&[3.0, 1.0, 2.0]))])).len(), 3);
+        assert_eq!(
+            one_to_four
+                .iter()
+                .map(|v| number(v.clone()))
+                .collect::<Vec<_>>(),
+            [1.0, 2.0, 3.0, 4.0]
+        );
+        assert_eq!(
+            items(ok(
+                "range",
+                &[Value::Number(0.0), Value::Number(10.0), Value::Number(3.0)]
+            ))
+            .len(),
+            4
+        );
+        assert_eq!(
+            number(ok("sum", &[Value::new_array(numbers(&[1.0, 2.0, 3.0]))])),
+            6.0
+        );
+        assert_eq!(
+            number(ok("average", &[Value::new_array(numbers(&[2.0, 4.0]))])),
+            3.0
+        );
+        assert_eq!(
+            number(ok("min", &[Value::new_array(numbers(&[3.0, -1.0, 2.0]))])),
+            -1.0
+        );
+        assert_eq!(
+            number(ok(
+                "max",
+                &[Value::Number(4.0), Value::Number(9.0), Value::Number(2.0)]
+            )),
+            9.0
+        );
+        assert_eq!(
+            items(ok("sorted", &[Value::new_array(numbers(&[3.0, 1.0, 2.0]))])).len(),
+            3
+        );
         let sorted_strings = items(ok("sorted", &[Value::new_array(strings(&["b", "a"]))]));
         assert_eq!(
-            sorted_strings.iter().map(|v| text(v.clone())).collect::<Vec<_>>(),
+            sorted_strings
+                .iter()
+                .map(|v| text(v.clone()))
+                .collect::<Vec<_>>(),
             ["a", "b"]
         );
         let reversed = items(ok("reversed", &[Value::new_array(numbers(&[1.0, 2.0]))]));
-        assert_eq!(reversed.iter().map(|v| number(v.clone())).collect::<Vec<_>>(), [2.0, 1.0]);
-        let pairs = items(ok("zip", &[Value::new_array(numbers(&[1.0, 2.0])), Value::new_array(strings(&["a"]))]));
+        assert_eq!(
+            reversed
+                .iter()
+                .map(|v| number(v.clone()))
+                .collect::<Vec<_>>(),
+            [2.0, 1.0]
+        );
+        let pairs = items(ok(
+            "zip",
+            &[
+                Value::new_array(numbers(&[1.0, 2.0])),
+                Value::new_array(strings(&["a"])),
+            ],
+        ));
         assert_eq!(pairs.len(), 1);
         let pair = items(pairs[0].clone());
         assert_eq!(number(pair[0].clone()), 1.0);
         assert_eq!(text(pair[1].clone()), "a");
         let object = object(&[("b", Value::Number(2.0)), ("a", Value::Number(1.0))]);
         let keys = items(ok("keys", &[object.clone()]));
-        assert_eq!(keys.iter().map(|v| text(v.clone())).collect::<Vec<_>>(), ["a", "b"]);
-        assert_eq!(items(ok("values", &[object.clone()])).iter().map(|v| number(v.clone())).collect::<Vec<_>>(), [1.0, 2.0]);
-        assert!(boolean(ok("contains", &[object.clone(), Value::String("a".into())])));
-        assert_eq!(number(ok("indexOf", &[object, Value::String("b".into())])), 1.0);
+        assert_eq!(
+            keys.iter().map(|v| text(v.clone())).collect::<Vec<_>>(),
+            ["a", "b"]
+        );
+        assert_eq!(
+            items(ok("values", &[object.clone()]))
+                .iter()
+                .map(|v| number(v.clone()))
+                .collect::<Vec<_>>(),
+            [1.0, 2.0]
+        );
+        assert!(boolean(ok(
+            "contains",
+            &[object.clone(), Value::String("a".into())]
+        )));
+        assert_eq!(
+            number(ok("indexOf", &[object, Value::String("b".into())])),
+            1.0
+        );
         let array = Value::new_array(numbers(&[1.0, 2.0, 3.0, 4.0]));
         assert_eq!(number(ok("first", &[array.clone()])), 1.0);
         assert_eq!(number(ok("last", &[array.clone()])), 4.0);
-        assert_eq!(items(ok("slice", &[array, Value::Number(1.0), Value::Number(3.0)])).iter().map(|v| number(v.clone())).collect::<Vec<_>>(), [2.0, 3.0]);
-        assert!(err("range", &[Value::Number(1.0), Value::Number(2.0), Value::Number(0.0)]).contains("non-zero"));
+        assert_eq!(
+            items(ok(
+                "slice",
+                &[array, Value::Number(1.0), Value::Number(3.0)]
+            ))
+            .iter()
+            .map(|v| number(v.clone()))
+            .collect::<Vec<_>>(),
+            [2.0, 3.0]
+        );
+        assert!(err(
+            "range",
+            &[Value::Number(1.0), Value::Number(2.0), Value::Number(0.0)]
+        )
+        .contains("non-zero"));
         assert!(err("average", &[Value::new_array(vec![])]).contains("empty"));
     }
 
     #[test]
     fn math_builtins() {
         assert_eq!(number(ok("abs", &[Value::Number(-3.0)])), 3.0);
-        assert_eq!(number(ok("pow", &[Value::Number(2.0), Value::Number(10.0)])), 1024.0);
+        assert_eq!(
+            number(ok("pow", &[Value::Number(2.0), Value::Number(10.0)])),
+            1024.0
+        );
         assert_eq!(number(ok("sqrt", &[Value::Number(9.0)])), 3.0);
         assert_eq!(number(ok("floor", &[Value::Number(1.9)])), 1.0);
         assert_eq!(number(ok("ceil", &[Value::Number(1.1)])), 2.0);
         assert_eq!(number(ok("round", &[Value::Number(1.5)])), 2.0);
         assert_eq!(number(ok("sign", &[Value::Number(-8.0)])), -1.0);
-        assert_eq!(number(ok("clamp", &[Value::Number(12.0), Value::Number(0.0), Value::Number(10.0)])), 10.0);
+        assert_eq!(
+            number(ok(
+                "clamp",
+                &[Value::Number(12.0), Value::Number(0.0), Value::Number(10.0)]
+            )),
+            10.0
+        );
         assert!(err("sqrt", &[Value::Number(-1.0)]).contains("negative"));
-        assert!(err("clamp", &[Value::Number(1.0), Value::Number(5.0), Value::Number(0.0)]).contains("min <= max"));
+        assert!(err(
+            "clamp",
+            &[Value::Number(1.0), Value::Number(5.0), Value::Number(0.0)]
+        )
+        .contains("min <= max"));
     }
 
     #[test]
     fn padding_and_codepoint_builtins() {
         assert_eq!(
-            text(ok("padStart", &[Value::String("7".into()), Value::Number(3.0)])),
+            text(ok(
+                "padStart",
+                &[Value::String("7".into()), Value::Number(3.0)]
+            )),
             "  7"
         );
         assert_eq!(
@@ -2245,7 +2474,10 @@ mod tests {
             "é--"
         );
         assert_eq!(
-            text(ok("padEnd", &[Value::String("abcd".into()), Value::Number(2.0)])),
+            text(ok(
+                "padEnd",
+                &[Value::String("abcd".into()), Value::Number(2.0)]
+            )),
             "abcd"
         );
         assert_eq!(
@@ -2260,11 +2492,16 @@ mod tests {
             " x",
             "an empty fill falls back to a space, matching string methods"
         );
-        assert!(err("padEnd", &[Value::String("x".into()), Value::Number(-1.0)])
-            .contains("non-negative integer"));
+        assert!(
+            err("padEnd", &[Value::String("x".into()), Value::Number(-1.0)])
+                .contains("non-negative integer")
+        );
 
         assert_eq!(number(ok("charCode", &[Value::String("é".into())])), 233.0);
-        assert!(matches!(ok("charCode", &[Value::String("".into())]), Value::Null));
+        assert!(matches!(
+            ok("charCode", &[Value::String("".into())]),
+            Value::Null
+        ));
         assert_eq!(text(ok("fromCharCode", &[Value::Number(233.0)])), "é");
         assert!(err("charCode", &[Value::Number(65.0)]).contains("expects a string"));
         assert!(err("fromCharCode", &[Value::Number(0xD800 as f64)])
@@ -2274,10 +2511,7 @@ mod tests {
 
     #[test]
     fn object_entry_builtins() {
-        let source = object(&[
-            ("b", Value::Number(2.0)),
-            ("a", Value::String("x".into())),
-        ]);
+        let source = object(&[("b", Value::Number(2.0)), ("a", Value::String("x".into()))]);
         let pairs = items(ok("entries", &[source]));
         assert_eq!(pairs.len(), 2);
         let first = items(pairs[0].clone());
@@ -2294,11 +2528,9 @@ mod tests {
         assert_eq!(ok("entries", &[object(&[])]).display(), "[]");
 
         assert!(err("entries", &[Value::new_array(vec![])]).contains("expects an object"));
-        assert!(err(
-            "fromEntries",
-            &[Value::new_array(vec![Value::Number(1.0)])]
-        )
-        .contains("pairs"));
+        assert!(
+            err("fromEntries", &[Value::new_array(vec![Value::Number(1.0)])]).contains("pairs")
+        );
         assert!(err(
             "fromEntries",
             &[Value::new_array(vec![Value::new_array(strings(&["a"]))])]
@@ -2340,14 +2572,23 @@ mod tests {
             [2.0, 3.0]
         );
         assert_eq!(
-            text(ok("take", &[Value::String("héllo".into()), Value::Number(2.0)])),
+            text(ok(
+                "take",
+                &[Value::String("héllo".into()), Value::Number(2.0)]
+            )),
             "hé"
         );
         assert_eq!(
-            text(ok("drop", &[Value::String("héllo".into()), Value::Number(2.0)])),
+            text(ok(
+                "drop",
+                &[Value::String("héllo".into()), Value::Number(2.0)]
+            )),
             "llo"
         );
-        assert_eq!(items(ok("take", &[array.clone(), Value::Number(10.0)])).len(), 3);
+        assert_eq!(
+            items(ok("take", &[array.clone(), Value::Number(10.0)])).len(),
+            3
+        );
         assert!(items(ok("drop", &[array, Value::Number(10.0)])).is_empty());
         assert!(err("take", &[Value::Number(1.0), Value::Number(1.0)])
             .contains("expects an array or string"));
@@ -2358,10 +2599,7 @@ mod tests {
     #[test]
     fn extra_math_and_number_predicate_builtins() {
         assert_eq!(
-            number(ok(
-                "median",
-                &[Value::new_array(numbers(&[3.0, 1.0, 2.0]))]
-            )),
+            number(ok("median", &[Value::new_array(numbers(&[3.0, 1.0, 2.0]))])),
             2.0
         );
         assert_eq!(
@@ -2385,7 +2623,10 @@ mod tests {
         assert!(err("median", &[Value::new_array(vec![])]).contains("non-empty"));
         assert!(err(
             "median",
-            &[Value::new_array(vec![Value::Number(1.0), Value::String("x".into())])]
+            &[Value::new_array(vec![
+                Value::Number(1.0),
+                Value::String("x".into())
+            ])]
         )
         .contains("expected a number"));
         assert!(err("log2", &[Value::Number(0.0)]).contains("positive"));
@@ -2426,7 +2667,10 @@ mod tests {
     fn json_round_trip_and_validation() {
         let nested = object(&[
             ("name", Value::String("Ada\n\"the \"\"great\"\"\"".into())),
-            ("scores", Value::new_array(vec![Value::Number(1.0), Value::Bool(true), Value::Null])),
+            (
+                "scores",
+                Value::new_array(vec![Value::Number(1.0), Value::Bool(true), Value::Null]),
+            ),
         ]);
         let encoded = text(ok("jsonEncode", &[nested]));
         assert_eq!(
@@ -2437,8 +2681,20 @@ mod tests {
         let Value::Object(fields) = decoded else {
             panic!("expected an object");
         };
-        assert_eq!(fields.borrow().get("name").unwrap().display(), "Ada\n\"the \"\"great\"\"\"");
-        assert_eq!(text(ok("jsonEncode", &[ok("jsonDecode", &[Value::String("[1, 2, {\"a\": false}]".into())])])), r#"[1,2,{"a":false}]"#);
+        assert_eq!(
+            fields.borrow().get("name").unwrap().display(),
+            "Ada\n\"the \"\"great\"\"\""
+        );
+        assert_eq!(
+            text(ok(
+                "jsonEncode",
+                &[ok(
+                    "jsonDecode",
+                    &[Value::String("[1, 2, {\"a\": false}]".into())]
+                )]
+            )),
+            r#"[1,2,{"a":false}]"#
+        );
         assert!(err("jsonDecode", &[Value::String("{\"a\":}".into())]).contains("jsonDecode"));
         assert!(err("jsonDecode", &[Value::String("null extra".into())]).contains("trailing"));
         assert!(err("jsonEncode", &[Value::Number(f64::NAN)]).contains("non-finite"));
@@ -2461,9 +2717,24 @@ mod tests {
             ok("fileExists", &[Value::String(file_name.clone())]),
             Value::Bool(false)
         ));
-        ok("writeFile", &[Value::String(file_name.clone()), Value::String("one".into())]);
-        ok("appendFile", &[Value::String(file_name.clone()), Value::String("two".into())]);
-        assert_eq!(text(ok("readFile", &[Value::String(file_name.clone())])), "onetwo");
+        ok(
+            "writeFile",
+            &[
+                Value::String(file_name.clone()),
+                Value::String("one".into()),
+            ],
+        );
+        ok(
+            "appendFile",
+            &[
+                Value::String(file_name.clone()),
+                Value::String("two".into()),
+            ],
+        );
+        assert_eq!(
+            text(ok("readFile", &[Value::String(file_name.clone())])),
+            "onetwo"
+        );
         assert!(matches!(
             ok("fileExists", &[Value::String(file_name.clone())]),
             Value::Bool(true)
@@ -2515,15 +2786,17 @@ mod tests {
         assert!(err("sqrt", &[Value::String("4".into())]).contains("expected a number"));
         assert!(err(
             "sorted",
-            &[Value::new_array(vec![Value::Number(1.0), Value::String("a".into())])]
+            &[Value::new_array(vec![
+                Value::Number(1.0),
+                Value::String("a".into())
+            ])]
         )
         .contains("all numbers or all strings"));
         assert!(err("toNumber", &[Value::String("oops".into())]).contains("could not convert"));
         assert!(err("jsonDecode", &[Value::Number(1.0)]).contains("expected a string"));
         assert!(err("take", &[Value::Number(1.0)]).contains("expects 2 arguments"));
         assert!(
-            err("padStart", &[Value::String("x".into())])
-                .contains("expects at least 2 arguments")
+            err("padStart", &[Value::String("x".into())]).contains("expects at least 2 arguments")
         );
         assert!(err("isNaN", &[]).contains("expects 1 argument"));
     }

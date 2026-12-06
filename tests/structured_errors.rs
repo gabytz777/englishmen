@@ -69,7 +69,11 @@ fn agree(name: &str, source: &str) -> String {
         "interpreter failed for {name}: {}",
         diagnostics(&interpreted)
     );
-    assert_eq!(text(&vm), text(&interpreted), "backends disagree for {name}");
+    assert_eq!(
+        text(&vm),
+        text(&interpreted),
+        "backends disagree for {name}"
+    );
     assert!(
         diagnostics(&vm).is_empty() && diagnostics(&interpreted).is_empty(),
         "unexpected diagnostics for {name}"

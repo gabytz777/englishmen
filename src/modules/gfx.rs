@@ -46,7 +46,11 @@ impl CanvasData {
             return [0, 0, 0];
         }
         let index = ((y as usize * self.width) + x as usize) * 3;
-        [self.pixels[index], self.pixels[index + 1], self.pixels[index + 2]]
+        [
+            self.pixels[index],
+            self.pixels[index + 1],
+            self.pixels[index + 2],
+        ]
     }
 }
 
@@ -114,140 +118,121 @@ fn glyph(c: char) -> Option<&'static [u8; 7]> {
         ('/', [1, 1, 2, 4, 8, 16, 16]),
     ];
     let upper = c.to_ascii_uppercase();
-    FONT.iter().find(|(key, _)| *key == upper).map(|(_, rows)| rows)
+    FONT.iter()
+        .find(|(key, _)| *key == upper)
+        .map(|(_, rows)| rows)
 }
 
 fn canvas_object(data: Rc<RefCell<CanvasData>>) -> Value {
     let mut fields = BTreeMap::new();
 
-    fields.insert(
-        "width".to_string(),
-        {
-            let data = Rc::clone(&data);
-            native("gfx.canvas.width", move |_| {
-                Ok(Value::Number(data.borrow().width as f64))
-            })
-        },
-    );
+    fields.insert("width".to_string(), {
+        let data = Rc::clone(&data);
+        native("gfx.canvas.width", move |_| {
+            Ok(Value::Number(data.borrow().width as f64))
+        })
+    });
 
-    fields.insert(
-        "height".to_string(),
-        {
-            let data = Rc::clone(&data);
-            native("gfx.canvas.height", move |_| {
-                Ok(Value::Number(data.borrow().height as f64))
-            })
-        },
-    );
+    fields.insert("height".to_string(), {
+        let data = Rc::clone(&data);
+        native("gfx.canvas.height", move |_| {
+            Ok(Value::Number(data.borrow().height as f64))
+        })
+    });
 
-    fields.insert(
-        "set".to_string(),
-        {
-            let data = Rc::clone(&data);
-            native("gfx.canvas.set", move |args| {
-                let x = num(args, 0)?.round() as i64;
-                let y = num(args, 1)?.round() as i64;
-                let [r, g, b] = colour(args, 2)?;
-                data.borrow_mut().set(x, y, r, g, b);
-                Ok(Value::Null)
-            })
-        },
-    );
+    fields.insert("set".to_string(), {
+        let data = Rc::clone(&data);
+        native("gfx.canvas.set", move |args| {
+            let x = num(args, 0)?.round() as i64;
+            let y = num(args, 1)?.round() as i64;
+            let [r, g, b] = colour(args, 2)?;
+            data.borrow_mut().set(x, y, r, g, b);
+            Ok(Value::Null)
+        })
+    });
 
-    fields.insert(
-        "get".to_string(),
-        {
-            let data = Rc::clone(&data);
-            native("gfx.canvas.get", move |args| {
-                let x = num(args, 0)?.round() as i64;
-                let y = num(args, 1)?.round() as i64;
-                let [r, g, b] = data.borrow().rgb_at(x, y);
-                Ok(Value::new_array(vec![
-                    Value::Number(r as f64),
-                    Value::Number(g as f64),
-                    Value::Number(b as f64),
-                ]))
-            })
-        },
-    );
+    fields.insert("get".to_string(), {
+        let data = Rc::clone(&data);
+        native("gfx.canvas.get", move |args| {
+            let x = num(args, 0)?.round() as i64;
+            let y = num(args, 1)?.round() as i64;
+            let [r, g, b] = data.borrow().rgb_at(x, y);
+            Ok(Value::new_array(vec![
+                Value::Number(r as f64),
+                Value::Number(g as f64),
+                Value::Number(b as f64),
+            ]))
+        })
+    });
 
-    fields.insert(
-        "clear".to_string(),
-        {
-            let data = Rc::clone(&data);
-            native("gfx.canvas.clear", move |args| {
-                let [r, g, b] = colour(args, 0)?;
-                let mut canvas = data.borrow_mut();
-                for chunk in canvas.pixels.chunks_exact_mut(3) {
-                    chunk[0] = r;
-                    chunk[1] = g;
-                    chunk[2] = b;
-                }
-                Ok(Value::Null)
-            })
-        },
-    );
+    fields.insert("clear".to_string(), {
+        let data = Rc::clone(&data);
+        native("gfx.canvas.clear", move |args| {
+            let [r, g, b] = colour(args, 0)?;
+            let mut canvas = data.borrow_mut();
+            for chunk in canvas.pixels.chunks_exact_mut(3) {
+                chunk[0] = r;
+                chunk[1] = g;
+                chunk[2] = b;
+            }
+            Ok(Value::Null)
+        })
+    });
 
-    fields.insert(
-        "text".to_string(),
-        {
-            let data = Rc::clone(&data);
-            native("gfx.canvas.text", move |args| {
-                let x = num(args, 0)?.round() as i64;
-                let y = num(args, 1)?.round() as i64;
-                let message = expect_string(args.get(2).unwrap_or(&Value::Null), "as text")?;
-                let [r, g, b] = colour(args, 3)?;
-                let scale = num(args, 6)?.round() as i64;
-                let scale = scale.clamp(1, 16);
-                let mut canvas = data.borrow_mut();
-                let mut cursor = x;
-                for c in message.chars() {
-                    if let Some(rows) = glyph(c) {
-                        for (row, bits) in rows.iter().enumerate() {
-                            for col in 0..5 {
-                                if bits & (1 << (4 - col)) != 0 {
-                                    for sy in 0..scale {
-                                        for sx in 0..scale {
-                                            canvas.set(
-                                                cursor + col as i64 * scale + sx,
-                                                y + row as i64 * scale + sy,
-                                                r,
-                                                g,
-                                                b,
-                                            );
-                                        }
+    fields.insert("text".to_string(), {
+        let data = Rc::clone(&data);
+        native("gfx.canvas.text", move |args| {
+            let x = num(args, 0)?.round() as i64;
+            let y = num(args, 1)?.round() as i64;
+            let message = expect_string(args.get(2).unwrap_or(&Value::Null), "as text")?;
+            let [r, g, b] = colour(args, 3)?;
+            let scale = num(args, 6)?.round() as i64;
+            let scale = scale.clamp(1, 16);
+            let mut canvas = data.borrow_mut();
+            let mut cursor = x;
+            for c in message.chars() {
+                if let Some(rows) = glyph(c) {
+                    for (row, bits) in rows.iter().enumerate() {
+                        for col in 0..5 {
+                            if bits & (1 << (4 - col)) != 0 {
+                                for sy in 0..scale {
+                                    for sx in 0..scale {
+                                        canvas.set(
+                                            cursor + col as i64 * scale + sx,
+                                            y + row as i64 * scale + sy,
+                                            r,
+                                            g,
+                                            b,
+                                        );
                                     }
                                 }
                             }
                         }
                     }
-                    cursor += 6 * scale;
                 }
-                Ok(Value::Null)
-            })
-        },
-    );
+                cursor += 6 * scale;
+            }
+            Ok(Value::Null)
+        })
+    });
 
-    fields.insert(
-        "save".to_string(),
-        {
-            let data = Rc::clone(&data);
-            native("gfx.canvas.save", move |args| {
-                let path = expect_string(args.get(0).unwrap_or(&Value::Null), "as the output path")?;
-                let canvas = data.borrow();
-                let image = image::RgbImage::from_raw(
-                    canvas.width as u32,
-                    canvas.height as u32,
-                    canvas.pixels.clone(),
-                )
-                .ok_or_else(|| "Could not build the image from the canvas".to_string())?;
-                image
-                    .save(&path)
-                    .map_err(|e| format!("Could not save image to '{path}': {e}"))?;
-                Ok(Value::Null)
-            })
-        },
-    );
+    fields.insert("save".to_string(), {
+        let data = Rc::clone(&data);
+        native("gfx.canvas.save", move |args| {
+            let path = expect_string(args.get(0).unwrap_or(&Value::Null), "as the output path")?;
+            let canvas = data.borrow();
+            let image = image::RgbImage::from_raw(
+                canvas.width as u32,
+                canvas.height as u32,
+                canvas.pixels.clone(),
+            )
+            .ok_or_else(|| "Could not build the image from the canvas".to_string())?;
+            image
+                .save(&path)
+                .map_err(|e| format!("Could not save image to '{path}': {e}"))?;
+            Ok(Value::Null)
+        })
+    });
 
     Value::new_object(fields)
 }
@@ -263,7 +248,10 @@ pub fn module() -> Value {
             if width <= 0 || height <= 0 {
                 return Err("Canvas dimensions must be greater than zero".to_string());
             }
-            let data = Rc::new(RefCell::new(CanvasData::new(width as usize, height as usize)?));
+            let data = Rc::new(RefCell::new(CanvasData::new(
+                width as usize,
+                height as usize,
+            )?));
             Ok(canvas_object(data))
         }),
     );
@@ -276,7 +264,9 @@ mod tests {
     use super::*;
 
     fn call(obj: &Value, name: &str, args: &[Value]) -> Value {
-        let Value::Object(fields) = obj else { unreachable!() };
+        let Value::Object(fields) = obj else {
+            unreachable!()
+        };
         let Value::Native(func) = fields.borrow().get(name).cloned().unwrap() else {
             unreachable!()
         };
@@ -285,7 +275,11 @@ mod tests {
 
     #[test]
     fn set_get_and_save() {
-        let canvas = call(&module(), "canvas", &[Value::Number(8.0), Value::Number(4.0)]);
+        let canvas = call(
+            &module(),
+            "canvas",
+            &[Value::Number(8.0), Value::Number(4.0)],
+        );
         call(
             &canvas,
             "set",
@@ -297,12 +291,10 @@ mod tests {
                 Value::Number(30.0),
             ],
         );
-        let pixel = call(
-            &canvas,
-            "get",
-            &[Value::Number(2.0), Value::Number(1.0)],
-        );
-        let Value::Array(rgb) = pixel else { unreachable!() };
+        let pixel = call(&canvas, "get", &[Value::Number(2.0), Value::Number(1.0)]);
+        let Value::Array(rgb) = pixel else {
+            unreachable!()
+        };
         assert_eq!(
             rgb.borrow()
                 .iter()
@@ -315,7 +307,11 @@ mod tests {
         );
 
         let path = std::env::temp_dir().join(format!("em_gfx_test_{}.png", std::process::id()));
-        call(&canvas, "save", &[Value::String(path.display().to_string())]);
+        call(
+            &canvas,
+            "save",
+            &[Value::String(path.display().to_string())],
+        );
         assert!(path.exists());
         let _ = std::fs::remove_file(path);
     }

@@ -415,7 +415,10 @@ mod tests {
     #[test]
     fn args_returns_the_explicit_program_arguments() {
         let module = module_with_args(vec!["one".into(), "two".into()]);
-        assert_eq!(as_strings(&call(&module, "args", vec![])), vec!["one", "two"]);
+        assert_eq!(
+            as_strings(&call(&module, "args", vec![])),
+            vec!["one", "two"]
+        );
     }
 
     #[test]
@@ -449,7 +452,10 @@ mod tests {
         let write = call(
             &module,
             "writeFile",
-            vec![Value::String(path_text.clone()), Value::String("hello".into())],
+            vec![
+                Value::String(path_text.clone()),
+                Value::String("hello".into()),
+            ],
         );
         assert!(matches!(write, Value::Bool(true)));
         assert!(matches!(

@@ -136,343 +136,343 @@ impl Vm {
                 // Execute one instruction. Errors are collected here so a
                 // `try` handler can unwind the frame before they escape.
                 let outcome: Result<Step, EmError> = (|| {
-                match op {
-                    Op::LoadConst(idx) => {
-                        let value = const_to_value(chunk.constant(idx));
-                        self.stack.push(value);
-                    }
-                    Op::Pop => {
-                        self.pop()?;
-                    }
-
-                    Op::GetVar(idx) => {
-                        let name = chunk.name(idx);
-                        match env.get(name) {
-                            Some(v) => self.stack.push(v),
-                            None => return Err(at(unknown_variable(name, &env), span)),
+                    match op {
+                        Op::LoadConst(idx) => {
+                            let value = const_to_value(chunk.constant(idx));
+                            self.stack.push(value);
                         }
-                    }
-                    Op::SetVar(idx) => {
-                        let value = self.pop()?;
-                        env.assign(chunk.name(idx), value);
-                    }
-                    Op::DefineVar(idx) => {
-                        let value = self.pop()?;
-                        env.define(chunk.name(idx), value);
-                    }
-
-                    Op::GetProp(idx) => {
-                        let base = self.pop()?;
-                        let name = chunk.name(idx);
-                        let value = get_property(&base, name).map_err(|e| at(e, span))?;
-                        self.stack.push(value);
-                    }
-                    Op::SetProp(idx) => {
-                        let base = self.pop()?;
-                        let value = self.pop()?;
-                        let name = chunk.name(idx);
-                        match base {
-                            Value::Object(obj) => {
-                                obj.borrow_mut().insert(name.to_string(), value);
-                            }
-                            other => {
-                                return Err(at(
-                                    EmError::new(format!(
-                                        "Cannot set property '{name}' on a {}",
-                                        other.type_name()
-                                    )),
-                                    span,
-                                ))
-                            }
-                        }
-                    }
-                    Op::GetVarOrObject(idx) => {
-                        let name = chunk.name(idx);
-                        if !env.has(name) {
-                            env.define(name, Value::new_object(BTreeMap::new()));
-                        }
-                        let value = env.get(name).expect("just defined");
-                        self.stack.push(value);
-                    }
-                    Op::GetPropOrObject(idx) => {
-                        let base = self.pop()?;
-                        let name = chunk.name(idx);
-                        let value = match &base {
-                            Value::Object(obj) => {
-                                let missing = !obj.borrow().contains_key(name);
-                                if missing {
-                                    obj.borrow_mut().insert(
-                                        name.to_string(),
-                                        Value::new_object(BTreeMap::new()),
-                                    );
-                                }
-                                obj.borrow().get(name).cloned().expect("just inserted")
-                            }
-                            other => get_property(other, name).map_err(|e| at(e, span))?,
-                        };
-                        self.stack.push(value);
-                    }
-                    Op::GetPropKeep(idx) => {
-                        let base = self.peek()?.clone();
-                        let name = chunk.name(idx);
-                        let value = get_property(&base, name).map_err(|e| at(e, span))?;
-                        self.stack.push(value);
-                    }
-
-                    Op::GetIndex => {
-                        let index = self.pop()?;
-                        let base = self.pop()?;
-                        let value = get_index(&base, &index).map_err(|e| at(e, span))?;
-                        self.stack.push(value);
-                    }
-                    Op::GetIndexKeep => {
-                        let len = self.stack.len();
-                        let base_pos = len.checked_sub(2).ok_or_else(stack_underflow)?;
-                        let index_pos = len.checked_sub(1).ok_or_else(stack_underflow)?;
-                        let base = self.stack[base_pos].clone();
-                        let index = self.stack[index_pos].clone();
-                        let value = get_index(&base, &index).map_err(|e| at(e, span))?;
-                        self.stack.push(value);
-                    }
-                    Op::SetIndex => {
-                        let index = self.pop()?;
-                        let base = self.pop()?;
-                        let value = self.pop()?;
-                        set_index(&base, &index, value).map_err(|e| at(e, span))?;
-                    }
-
-                    Op::MakeArray(count) => {
-                        let items = self.drain(count as usize)?;
-                        self.stack.push(Value::new_array(items));
-                    }
-                    Op::MakeObject(count) => {
-                        let flat = self.drain((count as usize).saturating_mul(2))?;
-                        let mut map = BTreeMap::new();
-                        let mut it = flat.into_iter();
-                        while let (Some(key), Some(value)) = (it.next(), it.next()) {
-                            map.insert(key.display(), value);
-                        }
-                        self.stack.push(Value::new_object(map));
-                    }
-                    Op::MakeClosure(idx) => {
-                        let proto = Rc::clone(&chunk.functions[idx as usize]);
-                        self.stack.push(Value::Compiled(Rc::new(CompiledFunction {
-                            proto,
-                            closure: Rc::clone(&env),
-                        })));
-                    }
-
-                    Op::Call(argc, name_idx) => {
-                        let args = self.drain(argc as usize)?;
-                        let callee = self.pop()?;
-                        if self.call(&callee, args, span, chunk.name(name_idx))? {
-                            return Ok(Step::NewFrame);
-                        }
-                    }
-                    Op::MethodCall(name_idx, argc) => {
-                        let args = self.drain(argc as usize)?;
-                        let receiver = self.pop()?;
-                        let method = chunk.name(name_idx);
-                        if self.method_call(&receiver, method, args, span)? {
-                            return Ok(Step::NewFrame);
-                        }
-                    }
-                    Op::Say(argc) => {
-                        let args = self.drain(argc as usize)?;
-                        runtime::say(&args);
-                        self.stack.push(Value::Null);
-                    }
-
-                    Op::Add
-                    | Op::Sub
-                    | Op::Mul
-                    | Op::Div
-                    | Op::Mod
-                    | Op::FloorDiv
-                    | Op::Pow
-                    | Op::BitAnd
-                    | Op::BitOr
-                    | Op::BitXor
-                    | Op::Shl
-                    | Op::Shr
-                    | Op::Eq
-                    | Op::NotEq
-                    | Op::Gt
-                    | Op::Lt
-                    | Op::GtEq
-                    | Op::LtEq => {
-                        let right = self.pop()?;
-                        let left = self.pop()?;
-                        let value = binary(op, &left, &right).map_err(|e| at(e, span))?;
-                        self.stack.push(value);
-                    }
-                    Op::Neg => {
-                        let value = self.pop()?;
-                        let n = runtime::expect_number(&value, "for unary '-'")
-                            .map_err(|m| at(EmError::new(m), span))?;
-                        self.stack.push(Value::Number(-n));
-                    }
-                    Op::Not => {
-                        let value = self.pop()?;
-                        self.stack.push(Value::Bool(!value.is_truthy()));
-                    }
-                    Op::BitNot => {
-                        let value = self.pop()?;
-                        let n = runtime::expect_number(&value, "for bitwise '~'")
-                            .map_err(|m| at(EmError::new(m), span))?;
-                        self.stack.push(Value::Number(!(n as i64) as f64));
-                    }
-                    Op::ToBool => {
-                        let value = self.pop()?;
-                        self.stack.push(Value::Bool(value.is_truthy()));
-                    }
-                    Op::Dup => {
-                        let top = self.peek()?.clone();
-                        self.stack.push(top);
-                    }
-                    Op::Rotate(n) => {
-                        let count = n as usize + 1;
-                        if self.stack.len() < count {
-                            return Err(stack_underflow());
-                        }
-                        let split = self.stack.len() - count;
-                        let top = self.pop()?;
-                        self.stack.insert(split, top);
-                    }
-
-                    Op::Jump(target) => self.jump(target),
-                    Op::JumpIfFalse(target) => {
-                        if !self.pop()?.is_truthy() {
-                            self.jump(target);
-                        }
-                    }
-                    Op::JumpIfFalsePeek(target) => {
-                        if !self.peek()?.is_truthy() {
-                            self.jump(target);
-                        }
-                    }
-                    Op::JumpIfTruePeek(target) => {
-                        if self.peek()?.is_truthy() {
-                            self.jump(target);
-                        }
-                    }
-                    Op::JumpIfNullPeek(target) => {
-                        if matches!(self.peek()?, Value::Null) {
-                            self.jump(target);
-                        }
-                    }
-
-                    Op::RepeatSetup => {
-                        let count = self.pop()?;
-                        let n = runtime::expect_number(&count, "as a repeat count")
-                            .map_err(|m| at(EmError::new(m), span))?;
-                        if n < 0.0 {
-                            return Err(at(
-                                EmError::new("repeat count must not be negative"),
-                                span,
-                            ));
-                        }
-                        self.stack.push(Value::Number((n as i64) as f64));
-                    }
-                    Op::RepeatNext(target) => {
-                        let remaining = match self.peek()? {
-                            Value::Number(n) => *n,
-                            _ => return Err(corrupt_stack()),
-                        };
-                        if remaining <= 0.0 {
+                        Op::Pop => {
                             self.pop()?;
-                            self.jump(target);
-                        } else {
-                            let last = self.stack.len() - 1;
-                            self.stack[last] = Value::Number(remaining - 1.0);
                         }
-                    }
-                    Op::IterSetup => {
-                        let iterable = self.pop()?;
-                        // Snapshot the array so mutation inside the body does
-                        // not disturb the iteration, as the interpreter does.
-                        let items = match &iterable {
-                            Value::Array(a) => a.borrow().clone(),
-                            other => {
-                                return Err(at(
-                                    EmError::new(format!(
-                                        "Cannot iterate over a {}",
-                                        other.type_name()
+
+                        Op::GetVar(idx) => {
+                            let name = chunk.name(idx);
+                            match env.get(name) {
+                                Some(v) => self.stack.push(v),
+                                None => return Err(at(unknown_variable(name, &env), span)),
+                            }
+                        }
+                        Op::SetVar(idx) => {
+                            let value = self.pop()?;
+                            env.assign(chunk.name(idx), value);
+                        }
+                        Op::DefineVar(idx) => {
+                            let value = self.pop()?;
+                            env.define(chunk.name(idx), value);
+                        }
+
+                        Op::GetProp(idx) => {
+                            let base = self.pop()?;
+                            let name = chunk.name(idx);
+                            let value = get_property(&base, name).map_err(|e| at(e, span))?;
+                            self.stack.push(value);
+                        }
+                        Op::SetProp(idx) => {
+                            let base = self.pop()?;
+                            let value = self.pop()?;
+                            let name = chunk.name(idx);
+                            match base {
+                                Value::Object(obj) => {
+                                    obj.borrow_mut().insert(name.to_string(), value);
+                                }
+                                other => {
+                                    return Err(at(
+                                        EmError::new(format!(
+                                            "Cannot set property '{name}' on a {}",
+                                            other.type_name()
+                                        )),
+                                        span,
                                     ))
-                                    .with_hint("'for ... in' expects an array."),
-                                    span,
-                                ))
+                                }
                             }
-                        };
-                        self.stack.push(Value::new_array(items));
-                        self.stack.push(Value::Number(0.0));
-                    }
-                    Op::IterNext(name_idx, target) => {
-                        let cursor = match self.peek()? {
-                            Value::Number(n) => *n as usize,
-                            _ => return Err(corrupt_stack()),
-                        };
-                        let source = self.stack.len().checked_sub(2).map(|i| &self.stack[i]);
-                        let items = match source {
-                            Some(Value::Array(a)) => Rc::clone(a),
-                            _ => return Err(corrupt_stack()),
-                        };
-                        let item = items.borrow().get(cursor).cloned();
-                        match item {
-                            Some(value) => {
-                                env.define(chunk.name(name_idx), value);
-                                let last = self.stack.len() - 1;
-                                self.stack[last] = Value::Number((cursor + 1) as f64);
+                        }
+                        Op::GetVarOrObject(idx) => {
+                            let name = chunk.name(idx);
+                            if !env.has(name) {
+                                env.define(name, Value::new_object(BTreeMap::new()));
                             }
-                            None => {
-                                self.pop()?;
-                                self.pop()?;
+                            let value = env.get(name).expect("just defined");
+                            self.stack.push(value);
+                        }
+                        Op::GetPropOrObject(idx) => {
+                            let base = self.pop()?;
+                            let name = chunk.name(idx);
+                            let value = match &base {
+                                Value::Object(obj) => {
+                                    let missing = !obj.borrow().contains_key(name);
+                                    if missing {
+                                        obj.borrow_mut().insert(
+                                            name.to_string(),
+                                            Value::new_object(BTreeMap::new()),
+                                        );
+                                    }
+                                    obj.borrow().get(name).cloned().expect("just inserted")
+                                }
+                                other => get_property(other, name).map_err(|e| at(e, span))?,
+                            };
+                            self.stack.push(value);
+                        }
+                        Op::GetPropKeep(idx) => {
+                            let base = self.peek()?.clone();
+                            let name = chunk.name(idx);
+                            let value = get_property(&base, name).map_err(|e| at(e, span))?;
+                            self.stack.push(value);
+                        }
+
+                        Op::GetIndex => {
+                            let index = self.pop()?;
+                            let base = self.pop()?;
+                            let value = get_index(&base, &index).map_err(|e| at(e, span))?;
+                            self.stack.push(value);
+                        }
+                        Op::GetIndexKeep => {
+                            let len = self.stack.len();
+                            let base_pos = len.checked_sub(2).ok_or_else(stack_underflow)?;
+                            let index_pos = len.checked_sub(1).ok_or_else(stack_underflow)?;
+                            let base = self.stack[base_pos].clone();
+                            let index = self.stack[index_pos].clone();
+                            let value = get_index(&base, &index).map_err(|e| at(e, span))?;
+                            self.stack.push(value);
+                        }
+                        Op::SetIndex => {
+                            let index = self.pop()?;
+                            let base = self.pop()?;
+                            let value = self.pop()?;
+                            set_index(&base, &index, value).map_err(|e| at(e, span))?;
+                        }
+
+                        Op::MakeArray(count) => {
+                            let items = self.drain(count as usize)?;
+                            self.stack.push(Value::new_array(items));
+                        }
+                        Op::MakeObject(count) => {
+                            let flat = self.drain((count as usize).saturating_mul(2))?;
+                            let mut map = BTreeMap::new();
+                            let mut it = flat.into_iter();
+                            while let (Some(key), Some(value)) = (it.next(), it.next()) {
+                                map.insert(key.display(), value);
+                            }
+                            self.stack.push(Value::new_object(map));
+                        }
+                        Op::MakeClosure(idx) => {
+                            let proto = Rc::clone(&chunk.functions[idx as usize]);
+                            self.stack.push(Value::Compiled(Rc::new(CompiledFunction {
+                                proto,
+                                closure: Rc::clone(&env),
+                            })));
+                        }
+
+                        Op::Call(argc, name_idx) => {
+                            let args = self.drain(argc as usize)?;
+                            let callee = self.pop()?;
+                            if self.call(&callee, args, span, chunk.name(name_idx))? {
+                                return Ok(Step::NewFrame);
+                            }
+                        }
+                        Op::MethodCall(name_idx, argc) => {
+                            let args = self.drain(argc as usize)?;
+                            let receiver = self.pop()?;
+                            let method = chunk.name(name_idx);
+                            if self.method_call(&receiver, method, args, span)? {
+                                return Ok(Step::NewFrame);
+                            }
+                        }
+                        Op::Say(argc) => {
+                            let args = self.drain(argc as usize)?;
+                            runtime::say(&args);
+                            self.stack.push(Value::Null);
+                        }
+
+                        Op::Add
+                        | Op::Sub
+                        | Op::Mul
+                        | Op::Div
+                        | Op::Mod
+                        | Op::FloorDiv
+                        | Op::Pow
+                        | Op::BitAnd
+                        | Op::BitOr
+                        | Op::BitXor
+                        | Op::Shl
+                        | Op::Shr
+                        | Op::Eq
+                        | Op::NotEq
+                        | Op::Gt
+                        | Op::Lt
+                        | Op::GtEq
+                        | Op::LtEq => {
+                            let right = self.pop()?;
+                            let left = self.pop()?;
+                            let value = binary(op, &left, &right).map_err(|e| at(e, span))?;
+                            self.stack.push(value);
+                        }
+                        Op::Neg => {
+                            let value = self.pop()?;
+                            let n = runtime::expect_number(&value, "for unary '-'")
+                                .map_err(|m| at(EmError::new(m), span))?;
+                            self.stack.push(Value::Number(-n));
+                        }
+                        Op::Not => {
+                            let value = self.pop()?;
+                            self.stack.push(Value::Bool(!value.is_truthy()));
+                        }
+                        Op::BitNot => {
+                            let value = self.pop()?;
+                            let n = runtime::expect_number(&value, "for bitwise '~'")
+                                .map_err(|m| at(EmError::new(m), span))?;
+                            self.stack.push(Value::Number(!(n as i64) as f64));
+                        }
+                        Op::ToBool => {
+                            let value = self.pop()?;
+                            self.stack.push(Value::Bool(value.is_truthy()));
+                        }
+                        Op::Dup => {
+                            let top = self.peek()?.clone();
+                            self.stack.push(top);
+                        }
+                        Op::Rotate(n) => {
+                            let count = n as usize + 1;
+                            if self.stack.len() < count {
+                                return Err(stack_underflow());
+                            }
+                            let split = self.stack.len() - count;
+                            let top = self.pop()?;
+                            self.stack.insert(split, top);
+                        }
+
+                        Op::Jump(target) => self.jump(target),
+                        Op::JumpIfFalse(target) => {
+                            if !self.pop()?.is_truthy() {
                                 self.jump(target);
                             }
                         }
-                    }
-
-                    Op::Return => {
-                        let value = self.pop()?;
-                        if self.pop_frame(value) {
-                            return Ok(Step::Done);
+                        Op::JumpIfFalsePeek(target) => {
+                            if !self.peek()?.is_truthy() {
+                                self.jump(target);
+                            }
                         }
-                        return Ok(Step::NewFrame);
-                    }
-                    Op::ReturnNull => {
-                        if self.pop_frame(Value::Null) {
-                            return Ok(Step::Done);
+                        Op::JumpIfTruePeek(target) => {
+                            if self.peek()?.is_truthy() {
+                                self.jump(target);
+                            }
                         }
-                        return Ok(Step::NewFrame);
-                    }
+                        Op::JumpIfNullPeek(target) => {
+                            if matches!(self.peek()?, Value::Null) {
+                                self.jump(target);
+                            }
+                        }
 
-                    Op::Import(idx) => {
-                        let name = chunk.name(idx);
-                        match modules::load_module(name) {
-                            Some(module) => env.define(name, module),
-                            None => return Err(at(unknown_module(name), span)),
+                        Op::RepeatSetup => {
+                            let count = self.pop()?;
+                            let n = runtime::expect_number(&count, "as a repeat count")
+                                .map_err(|m| at(EmError::new(m), span))?;
+                            if n < 0.0 {
+                                return Err(at(
+                                    EmError::new("repeat count must not be negative"),
+                                    span,
+                                ));
+                            }
+                            self.stack.push(Value::Number((n as i64) as f64));
+                        }
+                        Op::RepeatNext(target) => {
+                            let remaining = match self.peek()? {
+                                Value::Number(n) => *n,
+                                _ => return Err(corrupt_stack()),
+                            };
+                            if remaining <= 0.0 {
+                                self.pop()?;
+                                self.jump(target);
+                            } else {
+                                let last = self.stack.len() - 1;
+                                self.stack[last] = Value::Number(remaining - 1.0);
+                            }
+                        }
+                        Op::IterSetup => {
+                            let iterable = self.pop()?;
+                            // Snapshot the array so mutation inside the body does
+                            // not disturb the iteration, as the interpreter does.
+                            let items = match &iterable {
+                                Value::Array(a) => a.borrow().clone(),
+                                other => {
+                                    return Err(at(
+                                        EmError::new(format!(
+                                            "Cannot iterate over a {}",
+                                            other.type_name()
+                                        ))
+                                        .with_hint("'for ... in' expects an array."),
+                                        span,
+                                    ))
+                                }
+                            };
+                            self.stack.push(Value::new_array(items));
+                            self.stack.push(Value::Number(0.0));
+                        }
+                        Op::IterNext(name_idx, target) => {
+                            let cursor = match self.peek()? {
+                                Value::Number(n) => *n as usize,
+                                _ => return Err(corrupt_stack()),
+                            };
+                            let source = self.stack.len().checked_sub(2).map(|i| &self.stack[i]);
+                            let items = match source {
+                                Some(Value::Array(a)) => Rc::clone(a),
+                                _ => return Err(corrupt_stack()),
+                            };
+                            let item = items.borrow().get(cursor).cloned();
+                            match item {
+                                Some(value) => {
+                                    env.define(chunk.name(name_idx), value);
+                                    let last = self.stack.len() - 1;
+                                    self.stack[last] = Value::Number((cursor + 1) as f64);
+                                }
+                                None => {
+                                    self.pop()?;
+                                    self.pop()?;
+                                    self.jump(target);
+                                }
+                            }
+                        }
+
+                        Op::Return => {
+                            let value = self.pop()?;
+                            if self.pop_frame(value) {
+                                return Ok(Step::Done);
+                            }
+                            return Ok(Step::NewFrame);
+                        }
+                        Op::ReturnNull => {
+                            if self.pop_frame(Value::Null) {
+                                return Ok(Step::Done);
+                            }
+                            return Ok(Step::NewFrame);
+                        }
+
+                        Op::Import(idx) => {
+                            let name = chunk.name(idx);
+                            match modules::load_module(name) {
+                                Some(module) => env.define(name, module),
+                                None => return Err(at(unknown_module(name), span)),
+                            }
+                        }
+
+                        Op::TryStart(handler) => {
+                            self.frames
+                                .last_mut()
+                                .expect("a frame to run")
+                                .tries
+                                .push(TryCtx {
+                                    handler,
+                                    stack_height: self.stack.len(),
+                                });
+                        }
+                        Op::TryEnd => {
+                            self.frames.last_mut().expect("a frame to run").tries.pop();
+                        }
+                        Op::Raise => {
+                            let value = self.pop()?;
+                            return Err(runtime::raise_error(&value, span));
                         }
                     }
-
-                    Op::TryStart(handler) => {
-                        self.frames.last_mut().expect("a frame to run").tries.push(TryCtx {
-                            handler,
-                            stack_height: self.stack.len(),
-                        });
-                    }
-                    Op::TryEnd => {
-                        self.frames
-                            .last_mut()
-                            .expect("a frame to run")
-                            .tries
-                            .pop();
-                    }
-                    Op::Raise => {
-                        let value = self.pop()?;
-                        return Err(runtime::raise_error(&value, span));
-                    }
-                }
-                Ok(Step::Next)
+                    Ok(Step::Next)
                 })();
 
                 match outcome {
@@ -500,7 +500,8 @@ impl Vm {
         while let Some(frame) = self.frames.last_mut() {
             if let Some(ctx) = frame.tries.pop() {
                 self.stack.truncate(ctx.stack_height);
-                self.stack.push(Value::Error(Rc::new(ErrorValue::from(error.clone()))));
+                self.stack
+                    .push(Value::Error(Rc::new(ErrorValue::from(error.clone()))));
                 self.frames.last_mut().expect("a frame to run").ip = ctx.handler as usize;
                 return true;
             }
@@ -663,7 +664,11 @@ impl Vm {
     }
 
     fn drain(&mut self, count: usize) -> Result<Vec<Value>, EmError> {
-        let at = self.stack.len().checked_sub(count).ok_or_else(stack_underflow)?;
+        let at = self
+            .stack
+            .len()
+            .checked_sub(count)
+            .ok_or_else(stack_underflow)?;
         Ok(self.stack.split_off(at))
     }
 }
@@ -740,10 +745,8 @@ fn get_property(base: &Value, name: &str) -> Result<Value, EmError> {
             Err(err)
         }
         Value::Error(error) => error.property(name).ok_or_else(|| {
-            EmError::name(format!("Unknown property '{name}'")).with_hint(format!(
-                "An error value has: {}.",
-                "message, code, span"
-            ))
+            EmError::name(format!("Unknown property '{name}'"))
+                .with_hint(format!("An error value has: {}.", "message, code, span"))
         }),
         other => Err(EmError::new(format!(
             "Cannot access property '{name}' on a {}",
@@ -1075,10 +1078,7 @@ mod tests {
             eval_var(src, "text").display(),
             "Hello, Alex! Next year: 19."
         );
-        assert_eq!(
-            eval_var("x = \"{1}{2}\"\n", "x").display(),
-            "12"
-        );
+        assert_eq!(eval_var("x = \"{1}{2}\"\n", "x").display(), "12");
         assert_eq!(
             eval_var("x = \"Braces {{ }} \\{ \\}\"\n", "x").display(),
             "Braces { } { }"
@@ -1208,10 +1208,7 @@ a = [1, 2, 3]
 a[1] -= 1
 a[2] <<= 2
 "#;
-        assert_both(
-            src,
-            &[("x", "3"), ("o", "{a: 12}"), ("a", "[1, 1, 12]")],
-        );
+        assert_both(src, &[("x", "3"), ("o", "{a: 12}"), ("a", "[1, 1, 12]")]);
     }
 
     #[test]
@@ -1285,7 +1282,13 @@ d = "value" ?? bump()
 "#;
         assert_both(
             src,
-            &[("hits", "0"), ("a", "false"), ("b", "true"), ("c", "1"), ("d", "value")],
+            &[
+                ("hits", "0"),
+                ("a", "false"),
+                ("b", "true"),
+                ("c", "1"),
+                ("d", "value"),
+            ],
         );
     }
 

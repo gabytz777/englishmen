@@ -1,6 +1,6 @@
-use crate::modules::support::{array_items, as_usize};
 #[cfg(test)]
 use crate::modules::support::call_native;
+use crate::modules::support::{array_items, as_usize};
 use crate::runtime::{expect_string, native};
 use crate::value::Value;
 use std::collections::BTreeMap;
@@ -11,10 +11,7 @@ pub fn module() -> Value {
     fields.insert(
         "length".to_string(),
         native("string.length", |args| {
-            let text = expect_string(
-                args.get(0).unwrap_or(&Value::Null),
-                "for string.length",
-            )?;
+            let text = expect_string(args.get(0).unwrap_or(&Value::Null), "for string.length")?;
             Ok(Value::Number(text.chars().count() as f64))
         }),
     );
@@ -22,10 +19,7 @@ pub fn module() -> Value {
     fields.insert(
         "charAt".to_string(),
         native("string.charAt", |args| {
-            let text = expect_string(
-                args.get(0).unwrap_or(&Value::Null),
-                "for string.charAt",
-            )?;
+            let text = expect_string(args.get(0).unwrap_or(&Value::Null), "for string.charAt")?;
             let index = as_usize(
                 args.get(1).unwrap_or(&Value::Null),
                 "as the index for string.charAt",
@@ -43,10 +37,7 @@ pub fn module() -> Value {
     fields.insert(
         "indexOf".to_string(),
         native("string.indexOf", |args| {
-            let text = expect_string(
-                args.get(0).unwrap_or(&Value::Null),
-                "for string.indexOf",
-            )?;
+            let text = expect_string(args.get(0).unwrap_or(&Value::Null), "for string.indexOf")?;
             let needle = expect_string(
                 args.get(1).unwrap_or(&Value::Null),
                 "as the text to find for string.indexOf",
@@ -85,10 +76,7 @@ pub fn module() -> Value {
     fields.insert(
         "substring".to_string(),
         native("string.substring", |args| {
-            let text = expect_string(
-                args.get(0).unwrap_or(&Value::Null),
-                "for string.substring",
-            )?;
+            let text = expect_string(args.get(0).unwrap_or(&Value::Null), "for string.substring")?;
             let chars: Vec<char> = text.chars().collect();
             let start = as_usize(
                 args.get(1).unwrap_or(&Value::Null),
@@ -121,10 +109,7 @@ pub fn module() -> Value {
     fields.insert(
         "upper".to_string(),
         native("string.upper", |args| {
-            let text = expect_string(
-                args.get(0).unwrap_or(&Value::Null),
-                "for string.upper",
-            )?;
+            let text = expect_string(args.get(0).unwrap_or(&Value::Null), "for string.upper")?;
             Ok(Value::String(text.to_uppercase()))
         }),
     );
@@ -132,10 +117,7 @@ pub fn module() -> Value {
     fields.insert(
         "lower".to_string(),
         native("string.lower", |args| {
-            let text = expect_string(
-                args.get(0).unwrap_or(&Value::Null),
-                "for string.lower",
-            )?;
+            let text = expect_string(args.get(0).unwrap_or(&Value::Null), "for string.lower")?;
             Ok(Value::String(text.to_lowercase()))
         }),
     );
@@ -151,10 +133,7 @@ pub fn module() -> Value {
     fields.insert(
         "split".to_string(),
         native("string.split", |args| {
-            let text = expect_string(
-                args.get(0).unwrap_or(&Value::Null),
-                "for string.split",
-            )?;
+            let text = expect_string(args.get(0).unwrap_or(&Value::Null), "for string.split")?;
             let separator = args
                 .get(1)
                 .map(|v| expect_string(v, "as the separator for string.split"))
@@ -191,10 +170,7 @@ pub fn module() -> Value {
     fields.insert(
         "replace".to_string(),
         native("string.replace", |args| {
-            let text = expect_string(
-                args.get(0).unwrap_or(&Value::Null),
-                "for string.replace",
-            )?;
+            let text = expect_string(args.get(0).unwrap_or(&Value::Null), "for string.replace")?;
             let old = expect_string(
                 args.get(1).unwrap_or(&Value::Null),
                 "as the text to replace for string.replace",
@@ -210,10 +186,7 @@ pub fn module() -> Value {
     fields.insert(
         "reverse".to_string(),
         native("string.reverse", |args| {
-            let text = expect_string(
-                args.get(0).unwrap_or(&Value::Null),
-                "for string.reverse",
-            )?;
+            let text = expect_string(args.get(0).unwrap_or(&Value::Null), "for string.reverse")?;
             Ok(Value::String(text.chars().rev().collect()))
         }),
     );
@@ -221,10 +194,7 @@ pub fn module() -> Value {
     fields.insert(
         "repeat".to_string(),
         native("string.repeat", |args| {
-            let text = expect_string(
-                args.get(0).unwrap_or(&Value::Null),
-                "for string.repeat",
-            )?;
+            let text = expect_string(args.get(0).unwrap_or(&Value::Null), "for string.repeat")?;
             let count = as_usize(
                 args.get(1).unwrap_or(&Value::Null),
                 "as the repeat count for string.repeat",
@@ -268,7 +238,11 @@ pub fn module() -> Value {
                 "right" => missing,
                 "both" | "center" => missing / 2 + if missing % 2 == 1 { 1 } else { 0 },
                 "left" => 0,
-                _ => return Err("string.pad alignment must be 'left', 'right' or 'center'".to_string()),
+                _ => {
+                    return Err(
+                        "string.pad alignment must be 'left', 'right' or 'center'".to_string()
+                    )
+                }
             };
             let right = missing - left;
             Ok(Value::String(format!(
@@ -283,10 +257,7 @@ pub fn module() -> Value {
     fields.insert(
         "contains".to_string(),
         native("string.contains", |args| {
-            let text = expect_string(
-                args.get(0).unwrap_or(&Value::Null),
-                "for string.contains",
-            )?;
+            let text = expect_string(args.get(0).unwrap_or(&Value::Null), "for string.contains")?;
             let needle = expect_string(
                 args.get(1).unwrap_or(&Value::Null),
                 "to search for with string.contains",
@@ -298,10 +269,7 @@ pub fn module() -> Value {
     fields.insert(
         "startsWith".to_string(),
         native("string.startsWith", |args| {
-            let text = expect_string(
-                args.get(0).unwrap_or(&Value::Null),
-                "for string.startsWith",
-            )?;
+            let text = expect_string(args.get(0).unwrap_or(&Value::Null), "for string.startsWith")?;
             let prefix = expect_string(
                 args.get(1).unwrap_or(&Value::Null),
                 "as the prefix for string.startsWith",
@@ -313,10 +281,7 @@ pub fn module() -> Value {
     fields.insert(
         "endsWith".to_string(),
         native("string.endsWith", |args| {
-            let text = expect_string(
-                args.get(0).unwrap_or(&Value::Null),
-                "for string.endsWith",
-            )?;
+            let text = expect_string(args.get(0).unwrap_or(&Value::Null), "for string.endsWith")?;
             let suffix = expect_string(
                 args.get(1).unwrap_or(&Value::Null),
                 "as the suffix for string.endsWith",
@@ -434,14 +399,7 @@ mod tests {
         assert_eq!(parts.display(), "[\"a\", \"b\", \"c\"]");
         let chars = call("split", &[Value::String("ab".to_string())]).unwrap();
         assert_eq!(chars.display(), "[\"a\", \"b\"]");
-        let joined = call(
-            "join",
-            &[
-                parts,
-                Value::String("-".to_string()),
-            ],
-        )
-        .unwrap();
+        let joined = call("join", &[parts, Value::String("-".to_string())]).unwrap();
         assert_eq!(joined.display(), "a-b-c");
     }
 
@@ -519,16 +477,31 @@ mod tests {
             Value::String("Hello".to_string()),
         ];
         assert!(matches!(
-            call("contains", &[args[0].clone(), Value::String("world".to_string())]).unwrap(),
+            call(
+                "contains",
+                &[args[0].clone(), Value::String("world".to_string())]
+            )
+            .unwrap(),
             Value::Bool(true)
         ));
-        assert!(matches!(call("startsWith", &args).unwrap(), Value::Bool(true)));
         assert!(matches!(
-            call("endsWith", &[args[0].clone(), Value::String("world".to_string())]).unwrap(),
+            call("startsWith", &args).unwrap(),
             Value::Bool(true)
         ));
         assert!(matches!(
-            call("endsWith", &[args[0].clone(), Value::String("Hello".to_string())]).unwrap(),
+            call(
+                "endsWith",
+                &[args[0].clone(), Value::String("world".to_string())]
+            )
+            .unwrap(),
+            Value::Bool(true)
+        ));
+        assert!(matches!(
+            call(
+                "endsWith",
+                &[args[0].clone(), Value::String("Hello".to_string())]
+            )
+            .unwrap(),
             Value::Bool(false)
         ));
     }
@@ -568,11 +541,7 @@ mod tests {
                 .display(),
             "lo"
         );
-        assert!(call(
-            "substring",
-            &[text, Value::Number(4.0), Value::Number(2.0)]
-        )
-        .is_err());
+        assert!(call("substring", &[text, Value::Number(4.0), Value::Number(2.0)]).is_err());
     }
 
     #[test]

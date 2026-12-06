@@ -163,7 +163,11 @@ pub fn offer_optional_packages(choice: Option<bool>, interactive: bool) -> io::R
         return Ok(());
     }
     // Re-running `em install` should not ask again when everything is present.
-    if choice.is_none() && packages.iter().all(|package| optional_tool(package.name).is_some()) {
+    if choice.is_none()
+        && packages
+            .iter()
+            .all(|package| optional_tool(package.name).is_some())
+    {
         return Ok(());
     }
 
@@ -213,10 +217,7 @@ fn install_optional_package(package: &OptionalPackage) -> bool {
         Ok(()) => {
             make_file_executable(&dest);
             match fs::metadata(&dest) {
-                Ok(metadata) => println!(
-                    "done ({}).",
-                    human_size(metadata.len())
-                ),
+                Ok(metadata) => println!("done ({}).", human_size(metadata.len())),
                 Err(_) => println!("done."),
             }
             println!();
@@ -855,7 +856,10 @@ pub fn run_uninstall(assume_yes: bool, purge: bool) -> io::Result<()> {
         match fs::remove_dir(&dir) {
             Ok(()) => {}
             Err(_) if warnings.is_empty() => {
-                println!("[--] Kept {} because it contains other files", dir.display());
+                println!(
+                    "[--] Kept {} because it contains other files",
+                    dir.display()
+                );
             }
             Err(_) => {}
         }
@@ -872,7 +876,10 @@ pub fn run_uninstall(assume_yes: bool, purge: bool) -> io::Result<()> {
             }
         }
     } else if projects_exist {
-        println!("[--] Kept your projects folder at {}", projects_dir.display());
+        println!(
+            "[--] Kept your projects folder at {}",
+            projects_dir.display()
+        );
     }
 
     println!();
@@ -989,9 +996,7 @@ fn remove_user_path_entry(dir: &Path) -> io::Result<bool> {
     let target = dir.display().to_string().to_lowercase();
     let parts: Vec<&str> = current
         .split(';')
-        .filter(|part| {
-            !part.trim().is_empty() && part.trim().to_lowercase() != target
-        })
+        .filter(|part| !part.trim().is_empty() && part.trim().to_lowercase() != target)
         .collect();
     let updated = parts.join(";");
     if updated == current {
