@@ -12,6 +12,9 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      - name: Check formatting
+        run: cargo fmt --check
+
       - name: Build the C bootstrap host
         run: make -C bootstrap-c CFLAGS='-std=c11 -Wall -Wextra -Werror -O2' && make -C bootstrap-c check-sources
 

@@ -12,10 +12,11 @@ use std::process::{Command, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-const EXPECTED: &str =
-    r#"{"astStatements":1,"encodedBytes":104,"irInstructions":4,"output":[]}"#;
+const EXPECTED: &str = r#"{"astStatements":1,"encodedBytes":104,"irInstructions":4,"output":[]}"#;
 const CASE_TIMEOUT: Duration = Duration::from_secs(10);
-const ORACLE_TIMEOUT: Duration = Duration::from_secs(120);
+/// Emitting the compiler image through the Rust oracle takes ~30 s in a release
+/// build but over 3 minutes in a debug build (the default for `cargo test`).
+const ORACLE_TIMEOUT: Duration = Duration::from_secs(600);
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -35,10 +36,7 @@ fn emrun() -> Option<PathBuf> {
 }
 
 fn scratch(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "em_malformed_emb_{label}_{}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir().join(format!("em_malformed_emb_{label}_{}", std::process::id()));
     fs::create_dir_all(&dir).expect("could not create scratch directory");
     dir
 }
@@ -46,7 +44,10 @@ fn scratch(label: &str) -> PathBuf {
 fn isolated_env(dir: &Path) -> [(&'static str, String); 5] {
     [
         ("EM_HOME", dir.join("home").display().to_string()),
-        ("EM_PROJECTS_DIR", dir.join("projects_unused").display().to_string()),
+        (
+            "EM_PROJECTS_DIR",
+            dir.join("projects_unused").display().to_string(),
+        ),
         ("EM_NO_UPDATE_CHECK", "1".to_string()),
         ("TMPDIR", dir.display().to_string()),
         ("EM_SELFTEST", "0".to_string()),
@@ -474,7 +475,8 @@ fn assert_rejected(runtime: &Path, dir: &Path, name: &str, image: &[u8]) {
         .code()
         .expect("case terminated without an exit status");
     assert_ne!(
-        code, 0,
+        code,
+        0,
         "case '{name}' was accepted as a valid image; stdout: {}",
         String::from_utf8_lossy(&output.stdout)
     );
