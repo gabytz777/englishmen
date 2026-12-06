@@ -301,6 +301,44 @@ fn stmt_json(stmt: &Stmt) -> Result<String, String> {
                 ("body", array(body)),
             ])
         }
+        Stmt::ClassDef(name, fields, methods, span) => {
+            let fields = fields
+                .iter()
+                .map(|field| {
+                    Ok(object(vec![
+                        ("name", string(&field.name)?),
+                        ("value", expr_json(&field.default)?),
+                    ])?)
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            let methods = methods
+                .iter()
+                .map(|method| {
+                    let params = method
+                        .params
+                        .iter()
+                        .map(|param| string(param))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    let body = method
+                        .body
+                        .iter()
+                        .map(stmt_json)
+                        .collect::<Result<Vec<_>, _>>()?;
+                    Ok(object(vec![
+                        ("name", string(&method.name)?),
+                        ("params", array(params)),
+                        ("body", array(body)),
+                    ])?)
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            object(vec![
+                ("kind", string("ClassDef")?),
+                ("span", span_json(*span)?),
+                ("name", string(name)?),
+                ("fields", array(fields)),
+                ("methods", array(methods)),
+            ])
+        }
         Stmt::Return(value, span) => object(vec![
             ("kind", string("Return")?),
             ("span", span_json(*span)?),
@@ -392,6 +430,18 @@ mod tests {
 
     fn program(source: &str) -> Vec<Stmt> {
         parse(tokenize(source).expect("source should tokenize")).expect("source should parse")
+    }
+
+    #[test]
+    fn class_declarations_round_trip_through_the_ast_schema() {
+        let source =
+            "class C\n    field x = 1\n    function f(self)\n        return self.x\n    end\nend\n";
+        let text = to_json_string(&program(source)).expect("class AST should serialize");
+        assert!(text.contains("\"kind\":\"ClassDef\""));
+        assert!(text.contains("\"fields\":[{\"name\":\"x\""));
+        assert!(text.contains("\"params\":[\"self\"]"));
+        let value = json::decode(&text).expect("class AST should decode as JSON");
+        assert_eq!(json::encode(&value).unwrap(), text);
     }
 
     #[test]

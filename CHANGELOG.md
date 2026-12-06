@@ -10,6 +10,9 @@ git history and release notes; see `docs/release/3.0.0.md` for the long-form
 
 ### Added
 
+- Classes: `class`, `field` defaults and methods taking `self`, in both the VM and
+  the interpreter (`docs/guides/12-classes.md`). Not yet in `selfhost/` or
+  `bootstrap-c/`.
 - `AGENTS.md` and per-agent instruction files (`CLAUDE.md`, `GEMINI.md`,
   Copilot and Cursor rules).
 - `CHANGELOG.md`, `CONTRIBUTING.md` and `SECURITY.md`.

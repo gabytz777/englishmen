@@ -12,6 +12,7 @@ use std::rc::Rc;
 pub struct Snapshot {
     pub(crate) values: HashMap<usize, Value>,
     pub(crate) envs: HashMap<usize, Rc<Environment>>,
+    pub(crate) methods: HashMap<usize, Value>,
 }
 
 impl Snapshot {
@@ -19,6 +20,7 @@ impl Snapshot {
         Snapshot {
             values: HashMap::new(),
             envs: HashMap::new(),
+            methods: HashMap::new(),
         }
     }
 }
@@ -41,6 +43,10 @@ pub enum Value {
     /// A closure produced by the compiler backend and executed by the VM.
     Compiled(Rc<CompiledFunction>),
     Native(Rc<NativeFunction>),
+    /// A class method with its receiver already attached. Calling it prepends
+    /// the receiver as `self`, so `obj.method(args)` and
+    /// `f = obj.method; f(args)` behave the same way.
+    BoundMethod(Rc<RefCell<BoundMethodValue>>),
     /// A structured, catchable error. The wrapped diagnostic keeps the
     /// message, code, span and hints needed for an uncaught report.
     Error(Rc<ErrorValue>),
@@ -120,6 +126,12 @@ impl From<EmError> for ErrorValue {
     }
 }
 
+pub struct BoundMethodValue {
+    pub name: String,
+    pub receiver: Value,
+    pub function: Value,
+}
+
 pub struct FunctionValue {
     pub name: String,
     pub params: Vec<String>,
@@ -151,6 +163,7 @@ impl Value {
             Value::Compiled(_) => "function",
             Value::Native(_) => "function",
             Value::Error(_) => "error",
+            Value::BoundMethod(_) => "function",
         }
     }
 
@@ -227,6 +240,37 @@ impl Value {
                 closure: f.closure.snapshot(snapshot),
             })),
             Value::Error(e) => Value::Error(Rc::new((**e).clone())),
+            Value::BoundMethod(original) => {
+                let key = Rc::as_ptr(original) as usize;
+                if let Some(copy) = snapshot.methods.get(&key) {
+                    return copy.clone();
+                }
+                let (name, receiver, function) = {
+                    let method = original.borrow();
+                    (
+                        method.name.clone(),
+                        method.receiver.clone(),
+                        method.function.clone(),
+                    )
+                };
+                // Insert the copy first: a bound method holds its instance and
+                // the instance holds the method, so the cycle must be broken
+                // the same way snapshots handle self-referential objects.
+                let copy = Value::BoundMethod(Rc::new(RefCell::new(BoundMethodValue {
+                    name,
+                    receiver: Value::Null,
+                    function: Value::Null,
+                })));
+                snapshot.methods.insert(key, copy.clone());
+                let receiver = receiver.snapshot(snapshot);
+                let function = function.snapshot(snapshot);
+                if let Value::BoundMethod(cell) = &copy {
+                    let mut method = cell.borrow_mut();
+                    method.receiver = receiver;
+                    method.function = function;
+                }
+                copy
+            }
         }
     }
 
@@ -252,6 +296,7 @@ impl Value {
             Value::Compiled(f) => format!("<function {}>", f.proto.name),
             Value::Native(f) => format!("<native function {}>", f.name),
             Value::Error(e) => format!("Error: {} ({})", e.message(), e.code()),
+            Value::BoundMethod(f) => format!("<bound method {}>", f.borrow().name),
         }
     }
 
@@ -273,6 +318,7 @@ impl Value {
             (Value::Object(a), Value::Object(b)) => Rc::ptr_eq(a, b),
             (Value::Compiled(a), Value::Compiled(b)) => Rc::ptr_eq(a, b),
             (Value::Error(a), Value::Error(b)) => a.same_as(b),
+            (Value::BoundMethod(a), Value::BoundMethod(b)) => Rc::ptr_eq(a, b),
             _ => false,
         }
     }

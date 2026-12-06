@@ -1,4 +1,4 @@
-use crate::ast::{expr_to_assignable, BinOp, Expr, Stmt, UnOp};
+use crate::ast::{expr_to_assignable, BinOp, ClassField, ClassMethod, Expr, Stmt, UnOp};
 use crate::error::{EmError, Span};
 use crate::lexer::{InterpPart, SpannedToken, Token};
 
@@ -15,6 +15,8 @@ fn keyword_name(token: &Token) -> Option<&'static str> {
         Token::Else => Some("else"),
         Token::End => Some("end"),
         Token::Function => Some("function"),
+        Token::Class => Some("class"),
+        Token::SelfKeyword => Some("self"),
         Token::Return => Some("return"),
         Token::Repeat => Some("repeat"),
         Token::While => Some("while"),
@@ -41,6 +43,9 @@ pub struct Parser {
     /// Number of enclosing loops. A `break`/`continue` inside a function body
     /// does not see loops in the surrounding scope.
     loop_depth: usize,
+    /// Non-zero while parsing a class method (including nested functions), so
+    /// `self` is only accepted where a receiver actually exists.
+    method_depth: usize,
 }
 
 impl Parser {
@@ -49,6 +54,7 @@ impl Parser {
             tokens,
             pos: 0,
             loop_depth: 0,
+            method_depth: 0,
         }
     }
 
@@ -141,6 +147,7 @@ impl Parser {
         match self.peek() {
             Token::If => self.parse_if(),
             Token::Function => self.parse_function_def(),
+            Token::Class => self.parse_class(),
             Token::Return => {
                 self.advance();
                 if matches!(self.peek(), Token::Newline | Token::Eof) {
@@ -203,6 +210,12 @@ impl Parser {
                 self.advance();
                 Ok(name)
             }
+            // `self` is a keyword, but it is a legal parameter name inside a
+            // class method (nested functions can use it as a captured value).
+            Token::SelfKeyword if self.method_depth > 0 => {
+                self.advance();
+                Ok("self".to_string())
+            }
             other => {
                 let span = self.peek_span();
                 Err(EmError::syntax(format!(
@@ -211,6 +224,17 @@ impl Parser {
                 ))
                 .with_span(span))
             }
+        }
+    }
+
+    /// Method parameters may spell the receiver as the `self` keyword even
+    /// before the method body is parsed (when `method_depth` is still zero).
+    fn expect_method_param(&mut self) -> Result<String, EmError> {
+        if self.check(&Token::SelfKeyword) {
+            self.advance();
+            Ok("self".to_string())
+        } else {
+            self.expect_identifier("in method parameter list")
         }
     }
 
@@ -366,6 +390,104 @@ impl Parser {
         self.expect(Token::End, "to close 'test'")?;
         self.end_of_statement()?;
         Ok(Stmt::Test(name, body, span))
+    }
+
+    /// Parse a v1 class: a name, `field` declarations with defaults, and
+    /// methods whose first parameter must be `self`. There is no inheritance.
+    fn parse_class(&mut self) -> Result<Stmt, EmError> {
+        let span = self.peek_span();
+        self.advance(); // class
+        let name = self.expect_identifier("after 'class'")?;
+        self.end_of_statement()?;
+
+        let mut fields: Vec<ClassField> = Vec::new();
+        let mut methods: Vec<ClassMethod> = Vec::new();
+        self.skip_newlines();
+        while !self.check(&Token::End) && !self.is_at_end() {
+            match self.peek() {
+                Token::Identifier(word) if word == "field" => {
+                    let field_span = self.peek_span();
+                    self.advance();
+                    let field_name = self.expect_identifier("after 'field'")?;
+                    self.expect(Token::Assign, "after field name")?;
+                    let default = self.parse_expression()?;
+                    self.end_of_statement()?;
+                    if fields.iter().any(|f| f.name == field_name) {
+                        return Err(EmError::syntax(format!(
+                            "Class '{name}' declares field '{field_name}' more than once"
+                        ))
+                        .with_span(field_span));
+                    }
+                    fields.push(ClassField {
+                        name: field_name,
+                        default,
+                    });
+                }
+                Token::Function => {
+                    let method_span = self.peek_span();
+                    self.advance();
+                    let method_name = self.expect_identifier("for method name")?;
+                    self.expect(Token::LParen, "after method name")?;
+                    let mut params = Vec::new();
+                    if !self.check(&Token::RParen) {
+                        loop {
+                            params.push(self.expect_method_param()?);
+                            if self.matches(&Token::Comma) {
+                                continue;
+                            }
+                            break;
+                        }
+                    }
+                    self.expect(Token::RParen, "to close method parameter list")?;
+                    if params.first().map(String::as_str) != Some("self") {
+                        return Err(EmError::syntax(format!(
+                            "Method '{method_name}' must take 'self' as its first parameter"
+                        ))
+                        .with_span(method_span)
+                        .with_hint("Instance methods receive their receiver as 'self'."));
+                    }
+                    if let Some(dup) = first_duplicate(&params) {
+                        return Err(EmError::syntax(format!(
+                            "Method '{method_name}' has two parameters named '{dup}'"
+                        ))
+                        .with_span(method_span));
+                    }
+                    if methods.iter().any(|m| m.name == method_name) {
+                        return Err(EmError::syntax(format!(
+                            "Class '{name}' declares method '{method_name}' more than once"
+                        ))
+                        .with_span(method_span));
+                    }
+                    self.end_of_statement()?;
+                    // Enclosing loops do not carry into a method body.
+                    let outer_loop_depth = self.loop_depth;
+                    self.loop_depth = 0;
+                    self.method_depth += 1;
+                    let body = self.parse_block_until(&[Token::End])?;
+                    self.method_depth -= 1;
+                    self.loop_depth = outer_loop_depth;
+                    self.expect(Token::End, "to close method")?;
+                    self.end_of_statement()?;
+                    methods.push(ClassMethod {
+                        name: method_name,
+                        params,
+                        body,
+                    });
+                }
+                other => {
+                    return Err(EmError::syntax(format!(
+                        "Expected 'field' or 'function' in class body, found {}",
+                        other.describe()
+                    ))
+                    .with_span(self.peek_span())
+                    .with_hint("A class body contains only field and function declarations."));
+                }
+            }
+            self.skip_newlines();
+        }
+        self.expect(Token::End, "to close class")?;
+        self.end_of_statement()?;
+        Ok(Stmt::ClassDef(name, fields, methods, span))
     }
 
     fn parse_repeat(&mut self) -> Result<Stmt, EmError> {
@@ -764,6 +886,19 @@ impl Parser {
                 self.advance();
                 Ok(Expr::Variable(name))
             }
+            Token::SelfKeyword => {
+                self.advance();
+                if self.method_depth == 0 {
+                    return Err(
+                        EmError::syntax("'self' can only be used inside a class method")
+                            .with_span(span)
+                            .with_hint(
+                                "Declare a method with 'function name(self, ...)' inside a class.",
+                            ),
+                    );
+                }
+                Ok(Expr::Variable("self".to_string()))
+            }
             Token::LParen => {
                 self.advance();
                 self.skip_newlines();
@@ -882,6 +1017,15 @@ impl Parser {
 
 pub fn parse(tokens: Vec<SpannedToken>) -> Result<Vec<Stmt>, EmError> {
     Parser::new(tokens).parse_program()
+}
+
+fn first_duplicate(names: &[String]) -> Option<&String> {
+    for (i, name) in names.iter().enumerate() {
+        if names[..i].contains(name) {
+            return Some(name);
+        }
+    }
+    None
 }
 
 #[cfg(test)]
@@ -1296,5 +1440,46 @@ mod tests {
     fn try_without_catch_is_a_syntax_error() {
         let err = parse(tokenize("try\n  say(1)\nend\n").unwrap()).unwrap_err();
         assert!(err.message.contains("after a 'try' block"));
+    }
+
+    #[test]
+    fn class_declarations_collect_fields_and_methods() {
+        let stmts = parse_src(
+            "class Counter\n    field value = 1 + 2\n    function inc(self, by)\n        self.value = self.value + by\n        return self.value\n    end\nend\n",
+        );
+        let [Stmt::ClassDef(name, fields, methods, _)] = stmts.as_slice() else {
+            panic!("expected one class declaration, got {stmts:?}");
+        };
+        assert_eq!(name, "Counter");
+        assert_eq!(fields.len(), 1);
+        assert_eq!(fields[0].name, "value");
+        assert!(matches!(fields[0].default, Expr::Binary(..)));
+        assert_eq!(methods.len(), 1);
+        assert_eq!(methods[0].name, "inc");
+        assert_eq!(methods[0].params, ["self", "by"]);
+        assert!(matches!(methods[0].body.first(), Some(Stmt::Assign(..))));
+    }
+
+    #[test]
+    fn self_is_rejected_outside_methods_and_methods_require_it() {
+        let err = parse(tokenize("say(self)\n").unwrap()).unwrap_err();
+        assert_eq!(err.message, "'self' can only be used inside a class method");
+
+        let err = parse(
+            tokenize("class C\n    function f(x)\n        return x\n    end\nend\n").unwrap(),
+        )
+        .unwrap_err();
+        assert_eq!(
+            err.message,
+            "Method 'f' must take 'self' as its first parameter"
+        );
+    }
+
+    #[test]
+    fn class_bodies_only_allow_fields_and_methods() {
+        let err = parse(tokenize("class C\n    say(1)\nend\n").unwrap()).unwrap_err();
+        assert!(err
+            .message
+            .contains("Expected 'field' or 'function' in class body"));
     }
 }

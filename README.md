@@ -556,6 +556,25 @@ end
 say(add(10, 20))
 ```
 
+### Classes
+
+```text
+class Counter
+    field value = 0
+
+    function inc(self)
+        self.value = self.value + 1
+        return self.value
+    end
+end
+
+c = Counter()
+c.inc()
+say(c.value)
+```
+
+See [the classes guide](docs/guides/12-classes.md).
+
 ### Loops
 
 ```text
@@ -689,6 +708,7 @@ Step-by-step guides:
 11. [Packages](docs/guides/11-packages.md)
 12. [Stable C ABI](docs/guides/11-stable-c-abi.md) (developer tooling, not a language feature)
 13. [Testing with `em test`](docs/guides/11-testing.md)
+14. [Classes](docs/guides/12-classes.md)
 
 ## Project structure
 

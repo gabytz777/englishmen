@@ -20,6 +20,9 @@ pub enum Token {
     Else,
     End,
     Function,
+    Class,
+    /// The `self` keyword. Rust reserves `Self`, hence the longer name.
+    SelfKeyword,
     Return,
     Repeat,
     While,
@@ -606,6 +609,8 @@ impl Lexer {
             "else" => Token::Else,
             "end" => Token::End,
             "function" => Token::Function,
+            "class" => Token::Class,
+            "self" => Token::SelfKeyword,
             "return" => Token::Return,
             "repeat" => Token::Repeat,
             "while" => Token::While,
@@ -846,6 +851,31 @@ mod tests {
             .into_iter()
             .map(|t| t.token)
             .collect()
+    }
+
+    #[test]
+    fn class_and_self_are_keywords_but_field_is_contextual() {
+        assert_eq!(
+            toks("class field self\n"),
+            vec![
+                Token::Class,
+                Token::Identifier("field".to_string()),
+                Token::SelfKeyword,
+                Token::Newline,
+                Token::Eof
+            ]
+        );
+        // Keywords remain legal as part of a longer identifier.
+        assert_eq!(
+            toks("classy fieldwork myself\n"),
+            vec![
+                Token::Identifier("classy".to_string()),
+                Token::Identifier("fieldwork".to_string()),
+                Token::Identifier("myself".to_string()),
+                Token::Newline,
+                Token::Eof
+            ]
+        );
     }
 
     #[test]

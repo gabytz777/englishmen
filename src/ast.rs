@@ -88,6 +88,22 @@ pub fn expr_to_assignable(expr: Expr, span: Span) -> Result<Assignable, EmError>
     }
 }
 
+/// One `field name = default` declaration inside a class body.
+#[derive(Debug, Clone)]
+pub struct ClassField {
+    pub name: String,
+    pub default: Expr,
+}
+
+/// One `function name(self, ...) ... end` declaration inside a class body.
+#[derive(Debug, Clone)]
+pub struct ClassMethod {
+    pub name: String,
+    /// Always starts with `self`; both backends bind the receiver to it.
+    pub params: Vec<String>,
+    pub body: Vec<Stmt>,
+}
+
 #[derive(Debug, Clone)]
 pub enum Stmt {
     Assign(Assignable, Expr, Span),
@@ -96,6 +112,9 @@ pub enum Stmt {
     ExprStmt(Expr, Span),
     If(Vec<(Expr, Vec<Stmt>)>, Option<Vec<Stmt>>, Span),
     FunctionDef(String, Vec<String>, Vec<Stmt>, Span),
+    /// A class declaration. Fields are copied into each instance; methods are
+    /// bound to the instance so `obj.method(args)` supplies `self` implicitly.
+    ClassDef(String, Vec<ClassField>, Vec<ClassMethod>, Span),
     Return(Option<Expr>, Span),
     Repeat(Expr, Vec<Stmt>, Span),
     While(Expr, Vec<Stmt>, Span),

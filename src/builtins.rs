@@ -164,7 +164,7 @@ fn json_encode(value: &Value) -> Result<String, String> {
             }
             Ok(format!("{{{}}}", parts.join(",")))
         }
-        Value::Function(_) | Value::Compiled(_) | Value::Native(_) => {
+        Value::Function(_) | Value::Compiled(_) | Value::Native(_) | Value::BoundMethod(_) => {
             Err("jsonEncode cannot encode functions".to_string())
         }
         Value::Error(error) => Ok(error.error.format_json()),
@@ -667,7 +667,7 @@ pub fn globals() -> HashMap<String, Value> {
             exact_args(args, 1, "isFunction")?;
             Ok(Value::Bool(matches!(
                 arg(args, 0),
-                Value::Function(_) | Value::Compiled(_) | Value::Native(_)
+                Value::Function(_) | Value::Compiled(_) | Value::Native(_) | Value::BoundMethod(_)
             )))
         }),
     );

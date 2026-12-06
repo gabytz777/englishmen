@@ -697,3 +697,76 @@ fn doc_reference_lists_the_current_catalogue() {
         );
     }
 }
+
+#[test]
+fn classes_work_on_both_backends() {
+    let out = agree(
+        "classes",
+        r#"class Counter
+    field value = 10
+    field label = "count"
+
+    function inc(self, amount)
+        self.value = self.value + amount
+        return self.value
+    end
+
+    function describe(self)
+        return self.label + "=" + toString(self.value)
+    end
+end
+
+class Bag
+    field items = [1]
+
+    function add(self, item)
+        self.items.add(item)
+        return self.items.length()
+    end
+end
+
+a = Counter(5)
+b = Counter()
+say(a.describe())
+say(a.inc(3))
+say(b.describe())
+f = a.inc
+say(f(2))
+x = Bag()
+y = Bag()
+say(x.add(9))
+say(y.add(8))
+say(x.items)
+say(y.items)
+"#,
+    );
+    assert_eq!(out, "count=5\n8\ncount=10\n10\n2\n2\n[1, 9]\n[1, 8]\n");
+}
+
+#[test]
+fn class_constructor_rejects_extra_arguments_on_both_backends() {
+    let dir = scratch("class-arity");
+    let file = dir.join("program.enm");
+    fs::write(
+        &file,
+        "class Point\n    field x = 0\nend\np = Point(1, 2)\n",
+    )
+    .unwrap();
+    let path = file.to_str().unwrap();
+    for flag in [[].as_slice(), ["--interpret"].as_slice()] {
+        let mut args = vec![path];
+        args.extend_from_slice(flag);
+        let output = run(&args, None);
+        assert!(
+            !output.status.success(),
+            "extra constructor arguments should fail: {}",
+            output_text(&output)
+        );
+        let stderr = status_text(&output);
+        assert!(
+            stderr.contains("Class 'Point' expects at most 1 argument(s) but got 2"),
+            "unexpected diagnostic: {stderr}"
+        );
+    }
+    let _ = fs::remove_dir_all(&dir);
+}

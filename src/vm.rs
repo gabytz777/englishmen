@@ -262,6 +262,14 @@ impl Vm {
                             })));
                         }
 
+                        Op::MakeClass(name_idx) => {
+                            let descriptor = self.pop()?;
+                            let constructor =
+                                runtime::class_constructor_from(&descriptor, chunk.name(name_idx))
+                                    .map_err(|message| at(EmError::new(message), span))?;
+                            self.stack.push(constructor);
+                        }
+
                         Op::Call(argc, name_idx) => {
                             let args = self.drain(argc as usize)?;
                             let callee = self.pop()?;
@@ -579,6 +587,16 @@ impl Vm {
                 let value = (native.func)(&args).map_err(|m| at(EmError::new(m), span))?;
                 self.stack.push(value);
                 Ok(false)
+            }
+            Value::BoundMethod(method) => {
+                let (receiver, function) = {
+                    let method = method.borrow();
+                    (method.receiver.clone(), method.function.clone())
+                };
+                let mut with_receiver = Vec::with_capacity(args.len() + 1);
+                with_receiver.push(receiver);
+                with_receiver.extend(args);
+                self.call(&function, with_receiver, span, name_hint)
             }
             other => Err(at(
                 EmError::new(format!(
@@ -998,6 +1016,21 @@ mod tests {
         let src = "people = [\"Alex\", \"Sam\"]\npeople.add(\"Zoe\")\nn = people.length()\nfirst = people[0]\n";
         assert!(matches!(eval_var(src, "n"), Value::Number(n) if n == 3.0));
         assert_eq!(eval_var(src, "first").display(), "Alex");
+    }
+
+    #[test]
+    fn classes_match_between_the_interpreter_and_the_vm() {
+        let src = "class Box\n    field n = 3\n    function add(self, extra)\n        self.n = self.n + extra\n        return self.n\n    end\nend\na = Box()\nb = Box(10)\nr = a.add(2)\nf = b.add\nr2 = f(5)\nt = type(a)\n";
+        assert_both(
+            src,
+            &[
+                ("a", "{add: <bound method Box.add>, n: 5}"),
+                ("b", "{add: <bound method Box.add>, n: 15}"),
+                ("r", "5"),
+                ("r2", "15"),
+                ("t", "object"),
+            ],
+        );
     }
 
     #[test]

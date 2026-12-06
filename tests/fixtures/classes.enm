@@ -1,0 +1,26 @@
+$- Classes: fields with defaults, methods that take self -$
+
+class Counter
+    field value = 0
+    field step = 1
+
+    function inc(self)
+        self.value = self.value + self.step
+        return self.value
+    end
+
+    function describe(self, label)
+        return label + ": " + self.value
+    end
+end
+
+c = Counter()
+c.inc()
+c.inc()
+say(c.describe("count"))
+
+bump = c.inc
+say(bump())
+
+field = "field is still a normal word"
+say(field)

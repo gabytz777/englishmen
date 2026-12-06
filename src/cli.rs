@@ -1736,6 +1736,8 @@ fn token_text(token: &Token) -> String {
         Token::Else => "else".to_string(),
         Token::End => "end".to_string(),
         Token::Function => "function".to_string(),
+        Token::Class => "class".to_string(),
+        Token::SelfKeyword => "self".to_string(),
         Token::Return => "return".to_string(),
         Token::Repeat => "repeat".to_string(),
         Token::While => "while".to_string(),
@@ -2266,8 +2268,10 @@ fn render_format(
             // keeps the indent of the `if` that started it.
         } else if plain_else {
             indent = level + 1;
-        } else if matches!(first_token, Token::If | Token::Function | Token::For)
-            || (matches!(first_token, Token::Repeat) && !repeat_line_is_call(&line.tokens))
+        } else if matches!(
+            first_token,
+            Token::If | Token::Function | Token::Class | Token::For
+        ) || (matches!(first_token, Token::Repeat) && !repeat_line_is_call(&line.tokens))
         {
             indent += 1;
         }

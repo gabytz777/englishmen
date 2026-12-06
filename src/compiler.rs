@@ -6,7 +6,9 @@
 //! flow becomes jumps, literals are interned into a constant pool, and
 //! constant subexpressions are folded away at compile time.
 
-use crate::ast::{expr_to_assignable, Assignable, BinOp, Expr, Stmt, UnOp};
+use crate::ast::{
+    expr_to_assignable, Assignable, BinOp, ClassField, ClassMethod, Expr, Stmt, UnOp,
+};
 use crate::bytecode::{Chunk, Const, FunctionProto, Op};
 use crate::error::{EmError, Span};
 use std::rc::Rc;
@@ -106,6 +108,9 @@ impl Compiler {
                 self.emit(Op::MakeClosure(index));
                 self.emit(Op::DefineVar(name_idx));
                 Ok(())
+            }
+            Stmt::ClassDef(name, fields, methods, span) => {
+                self.class_def(name, fields, methods, *span)
             }
             Stmt::Return(value, span) => {
                 // A top-level `return` ends the program, matching the
@@ -430,6 +435,66 @@ impl Compiler {
         let end = self.chunk.here();
         self.chunk.patch_jump(skip_handler, end);
         Ok(())
+    }
+
+    /// Compile a class into a descriptor object, then turn that descriptor into
+    /// a constructor with `MakeClass`. Methods keep `self` as their first
+    /// parameter; the runtime binds it to each instance it creates.
+    fn class_def(
+        &mut self,
+        name: &str,
+        fields: &[ClassField],
+        methods: &[ClassMethod],
+        span: Span,
+    ) -> Result<(), EmError> {
+        self.span = span;
+        let name_idx = self.chunk.add_name(name);
+
+        // "name": <class name>
+        self.constant(Const::String("name".to_string()));
+        self.emitted_name(name);
+
+        // "fields": ["x", ...]
+        self.constant(Const::String("fields".to_string()));
+        for field in fields {
+            self.constant(Const::String(field.name.clone()));
+        }
+        self.emit(Op::MakeArray(fields.len() as u32));
+
+        // "defaults": [<field default>, ...] evaluated in the defining scope.
+        self.constant(Const::String("defaults".to_string()));
+        for field in fields {
+            self.expr(&field.default)?;
+        }
+        self.span = span;
+        self.emit(Op::MakeArray(fields.len() as u32));
+
+        // "methods": { name: closure, ... }
+        self.constant(Const::String("methods".to_string()));
+        for method in methods {
+            let proto = self.function(
+                &format!("{name}.{}", method.name),
+                &method.params,
+                &method.body,
+                span,
+            )?;
+            self.chunk.functions.push(Rc::new(proto));
+            let index = (self.chunk.functions.len() - 1) as u32;
+            self.constant(Const::String(method.name.clone()));
+            self.emit(Op::MakeClosure(index));
+        }
+        self.emit(Op::MakeObject(methods.len() as u32));
+
+        self.emit(Op::MakeObject(4));
+        self.emit(Op::MakeClass(name_idx));
+        self.emit(Op::DefineVar(name_idx));
+        Ok(())
+    }
+
+    /// Push a string constant that is already interned under `name`.
+    fn emitted_name(&mut self, name: &str) {
+        let idx = self.chunk.add_name(name);
+        self.emit(Op::LoadConst(idx));
     }
 
     /// Compile a function body into its own chunk.
@@ -916,6 +981,20 @@ mod tests {
         let proto = &chunk.functions[0];
         assert_eq!(proto.params, vec!["a".to_string(), "b".to_string()]);
         assert!(proto.chunk.code.contains(&Op::Return));
+    }
+
+    #[test]
+    fn classes_emit_a_descriptor_and_bound_method_prototypes() {
+        let chunk = compile_src(
+            "class C\n    field x = 1\n    function f(self, y)\n        return self.x + y\n    end\nend\np = C(2)\n",
+        );
+        assert_eq!(chunk.functions.len(), 1);
+        assert_eq!(
+            chunk.functions[0].params,
+            vec!["self".to_string(), "y".to_string()]
+        );
+        assert!(chunk.code.iter().any(|op| matches!(op, Op::MakeClass(_))));
+        assert!(chunk.code.iter().any(|op| matches!(op, Op::MakeObject(4))));
     }
 
     #[test]

@@ -70,6 +70,9 @@ pub enum Op {
     MakeObject(u32),
     /// Instantiate function prototype N as a closure over the current scope.
     MakeClosure(u32),
+    /// Pop a class descriptor object and push its callable constructor. The
+    /// operand names the class for error messages and the bound variable.
+    MakeClass(u32),
 
     /// Pop N arguments and a callee, then call it. The second operand names
     /// the callee for error messages.
@@ -387,6 +390,7 @@ fn validate(chunk: &Chunk) -> Result<(), EmError> {
             | Op::GetVarOrObject(a)
             | Op::GetPropOrObject(a)
             | Op::GetPropKeep(a)
+            | Op::MakeClass(a)
             | Op::Import(a)
             | Op::MethodCall(a, _)
             | Op::IterNext(a, _)
@@ -495,6 +499,7 @@ fn encode_op(op: Op) -> (u8, u32, u32) {
         Op::MakeArray(a) => (11, a, 0),
         Op::MakeObject(a) => (12, a, 0),
         Op::MakeClosure(a) => (13, a, 0),
+        Op::MakeClass(a) => (58, a, 0),
         Op::Call(a, b) => (14, a, b),
         Op::MethodCall(a, b) => (15, a, b),
         Op::Say(a) => (16, a, 0),
@@ -558,6 +563,7 @@ fn decode_op(tag: u8, a: u32, b: u32) -> Result<Op, EmError> {
         11 => Op::MakeArray(a),
         12 => Op::MakeObject(a),
         13 => Op::MakeClosure(a),
+        58 => Op::MakeClass(a),
         14 => Op::Call(a, b),
         15 => Op::MethodCall(a, b),
         16 => Op::Say(a),
@@ -658,6 +664,7 @@ fn format_op(chunk: &Chunk, op: Op) -> String {
         Op::MakeArray(a) => format!("MAKE_ARRAY     {a}"),
         Op::MakeObject(a) => format!("MAKE_OBJECT    {a}"),
         Op::MakeClosure(a) => format!("MAKE_CLOSURE   {a}  '{}'", chunk.functions[a as usize].name),
+        Op::MakeClass(a) => format!("MAKE_CLASS     {a}  '{}'", chunk.name(a)),
         Op::Call(a, b) => format!("CALL           {a}  '{}'", chunk.name(b)),
         Op::MethodCall(a, b) => format!("METHOD_CALL    {b}  '{}'", chunk.name(a)),
         Op::Say(a) => format!("SAY            {a}"),
@@ -733,6 +740,17 @@ mod tests {
         let bytes = serialize(&chunk);
         let restored = deserialize(&bytes).expect("bytecode to load");
         assert_eq!(chunk, restored);
+    }
+
+    #[test]
+    fn class_bytecode_round_trips_through_the_emb_format() {
+        let source =
+            "class C\n  field x = 1\n  function f(self)\n    return self.x\n  end\nend\np = C()\n";
+        let chunk = compile(&parse(tokenize(source).unwrap()).unwrap()).unwrap();
+        let bytes = serialize(&chunk);
+        let restored = deserialize(&bytes).expect("class bytecode to load");
+        assert_eq!(chunk, restored);
+        assert!(disassemble(&chunk, "class.enm").contains("MAKE_CLASS"));
     }
 
     #[test]

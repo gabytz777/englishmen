@@ -1,5 +1,5 @@
 use crate::error::{EmError, Span};
-use crate::value::{NativeFunction, Value};
+use crate::value::{BoundMethodValue, NativeFunction, Snapshot, Value};
 use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -66,6 +66,112 @@ pub fn expect_string(value: &Value, context: &str) -> Result<String, String> {
 pub fn say(args: &[Value]) {
     let parts: Vec<String> = args.iter().map(|v| v.display()).collect();
     println!("{}", parts.join(" "));
+}
+
+/// Build the callable stored behind a `class` declaration.
+///
+/// Arguments fill the declared fields in order; missing fields use their
+/// default expressions, which are snapshotted per instance so mutable default
+/// values are never shared between two objects. Methods are attached as bound
+/// methods, so they receive their instance as `self`.
+pub fn class_constructor(
+    name: &str,
+    fields: Vec<String>,
+    defaults: Vec<Value>,
+    methods: BTreeMap<String, Value>,
+) -> Value {
+    let class_name = name.to_string();
+    native(name, move |args| {
+        if args.len() > fields.len() {
+            return Err(format!(
+                "Class '{class_name}' expects at most {} argument(s) but got {}",
+                fields.len(),
+                args.len()
+            ));
+        }
+        let mut map = BTreeMap::new();
+        let mut snapshot = Snapshot::new();
+        for (index, field) in fields.iter().enumerate() {
+            let value = match args.get(index) {
+                Some(value) => value.clone(),
+                None => defaults
+                    .get(index)
+                    .map(|default| default.snapshot(&mut snapshot))
+                    .unwrap_or(Value::Null),
+            };
+            map.insert(field.clone(), value);
+        }
+        let instance = Value::new_object(map);
+        let Value::Object(fields_cell) = &instance else {
+            unreachable!("class_constructor always builds an object")
+        };
+        for (method_name, function) in &methods {
+            let method = Value::BoundMethod(Rc::new(RefCell::new(BoundMethodValue {
+                name: format!("{class_name}.{method_name}"),
+                receiver: instance.clone(),
+                function: function.clone(),
+            })));
+            fields_cell.borrow_mut().insert(method_name.clone(), method);
+        }
+        Ok(instance)
+    })
+}
+
+/// The compiler emits a descriptor object for each class; unpack it here so
+/// the VM and the interpreter share one construction path.
+pub fn class_constructor_from(descriptor: &Value, name_hint: &str) -> Result<Value, String> {
+    let Value::Object(obj) = descriptor else {
+        return Err(format!(
+            "Class '{name_hint}' has an invalid descriptor (found {})",
+            descriptor.type_name()
+        ));
+    };
+    let fields = obj
+        .borrow()
+        .get("fields")
+        .cloned()
+        .ok_or_else(|| format!("Class '{name_hint}' is missing its field list"))?;
+    let defaults = obj
+        .borrow()
+        .get("defaults")
+        .cloned()
+        .ok_or_else(|| format!("Class '{name_hint}' is missing its default values"))?;
+    let methods = obj
+        .borrow()
+        .get("methods")
+        .cloned()
+        .ok_or_else(|| format!("Class '{name_hint}' is missing its method table"))?;
+    let name = match obj.borrow().get("name") {
+        Some(Value::String(text)) => text.clone(),
+        _ => name_hint.to_string(),
+    };
+    let fields = values_as_strings(&fields, "field", &name)?;
+    let Value::Array(default_items) = &defaults else {
+        return Err(format!("Class '{name}' has an invalid default value list"));
+    };
+    let defaults = default_items.borrow().clone();
+    let Value::Object(method_table) = &methods else {
+        return Err(format!("Class '{name}' has an invalid method table"));
+    };
+    let methods = method_table.borrow().clone();
+    Ok(class_constructor(&name, fields, defaults, methods))
+}
+
+fn values_as_strings(value: &Value, item: &str, class: &str) -> Result<Vec<String>, String> {
+    let Value::Array(items) = value else {
+        return Err(format!("Class '{class}' has an invalid {item} list"));
+    };
+    items
+        .borrow()
+        .iter()
+        .map(|entry| match entry {
+            Value::String(name) => Ok(name.clone()),
+            other => Err(format!(
+                "Class '{class}' has a non-string {item} name (found {})",
+                other.type_name()
+            )),
+        })
+        .collect()
 }
 
 // Keep the "available methods" hints in one place per receiver kind. Both the
@@ -1067,6 +1173,60 @@ mod tests {
 
     fn text(s: &str) -> Value {
         Value::String(s.to_string())
+    }
+
+    #[test]
+    fn class_constructor_copies_defaults_and_binds_methods() {
+        let method = native("C.f", |args| {
+            let Value::Object(obj) = &args[0] else {
+                return Err("expected the instance as self".to_string());
+            };
+            let Value::Number(x) = obj.borrow().get("x").cloned().unwrap() else {
+                return Err("expected a number field".to_string());
+            };
+            Ok(Value::Number(x + args.get(1).map(|_| 1.0).unwrap_or(0.0)))
+        });
+        let mut methods = BTreeMap::new();
+        methods.insert("f".to_string(), method);
+        let constructor = class_constructor(
+            "C",
+            vec!["x".to_string(), "items".to_string()],
+            vec![num(1.0), Value::new_array(vec![num(9.0)])],
+            methods,
+        );
+        let Value::Native(ctor) = &constructor else {
+            panic!("class must be callable");
+        };
+        let a = (ctor.func)(&[num(5.0)]).unwrap();
+        let b = (ctor.func)(&[]).unwrap();
+        let Value::Object(a_obj) = &a else {
+            panic!("instance must be an object")
+        };
+        let Value::Object(b_obj) = &b else {
+            panic!("instance must be an object")
+        };
+        let Value::Array(a_items) = a_obj.borrow().get("items").cloned().unwrap() else {
+            panic!("default must be an array");
+        };
+        let Value::Array(b_items) = b_obj.borrow().get("items").cloned().unwrap() else {
+            panic!("default must be an array");
+        };
+        assert!(!Rc::ptr_eq(&a_items, &b_items), "defaults must be copied");
+        a_items.borrow_mut().push(num(7.0));
+        assert_eq!(b_items.borrow().len(), 1);
+
+        let Value::BoundMethod(bound) = a_obj.borrow().get("f").cloned().unwrap() else {
+            panic!("method must be bound");
+        };
+        let (receiver, function) = {
+            let m = bound.borrow();
+            (m.receiver.clone(), m.function.clone())
+        };
+        assert!(receiver.equals(&a));
+        let Value::Native(f) = function else {
+            panic!("method must stay callable")
+        };
+        assert_eq!((f.func)(&[receiver, num(1.0)]).unwrap().display(), "6");
     }
 
     #[test]

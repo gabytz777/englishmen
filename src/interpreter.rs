@@ -82,6 +82,29 @@ impl Interpreter {
                 env.define(name, function);
                 Ok(Signal::Normal)
             }
+            Stmt::ClassDef(name, fields, methods, _span) => {
+                let mut names = Vec::with_capacity(fields.len());
+                let mut defaults = Vec::with_capacity(fields.len());
+                for field in fields {
+                    names.push(field.name.clone());
+                    defaults.push(self.eval(&field.default, env)?);
+                }
+                let mut method_table = BTreeMap::new();
+                for method in methods {
+                    let function = Value::Function(Rc::new(FunctionValue {
+                        name: format!("{name}.{}", method.name),
+                        params: method.params.clone(),
+                        body: method.body.clone(),
+                        closure: Rc::clone(env),
+                    }));
+                    method_table.insert(method.name.clone(), function);
+                }
+                env.define(
+                    name,
+                    runtime::class_constructor(name, names, defaults, method_table),
+                );
+                Ok(Signal::Normal)
+            }
             Stmt::Return(expr, _span) => {
                 let value = match expr {
                     Some(e) => self.eval(e, env)?,
@@ -422,6 +445,16 @@ impl Interpreter {
         match callee {
             Value::Function(func) => self.call_user_function(func, args),
             Value::Native(native) => (native.func)(args).map_err(EmError::new),
+            Value::BoundMethod(method) => {
+                let (receiver, function) = {
+                    let method = method.borrow();
+                    (method.receiver.clone(), method.function.clone())
+                };
+                let mut with_receiver = Vec::with_capacity(args.len() + 1);
+                with_receiver.push(receiver);
+                with_receiver.extend_from_slice(args);
+                self.call_value(&function, &with_receiver, name_hint)
+            }
             other => Err(EmError::new(format!(
                 "'{name_hint}' is not callable (found {})",
                 other.type_name()
@@ -441,7 +474,10 @@ impl Interpreter {
         match receiver {
             Value::Array(arr) => runtime::call_array_method(arr, method, args, span),
             Value::Object(obj) => {
-                if let Some(func) = obj.borrow().get(method).cloned() {
+                // Clone before the call: a method may mutate its receiver, so the
+                // object must not stay borrowed for the whole `if let`.
+                let field = obj.borrow().get(method).cloned();
+                if let Some(func) = field {
                     return self.call_value(&func, args, method.to_string());
                 }
                 runtime::call_object_method(obj, method, args, span)
