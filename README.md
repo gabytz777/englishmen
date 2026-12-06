@@ -59,7 +59,7 @@ for exactly what is and is not there.
 ### Requirements
 
 Running `em` needs nothing beyond the binary itself: the standard library and
-all fifteen modules ship inside it. Building from source instead — either
+all twenty modules ship inside it. Building from source instead — either
 `install.sh --from-source` or a local `cargo build --release` — needs a Rust
 toolchain from https://rustup.rs. Building the optional C bootstrap host needs
 a C11 compiler (`cc`); it is not required to use `em`.
@@ -180,24 +180,21 @@ network checks; manual `em update` and `em update --check` still work.
 
 ### How installation is verified
 
-`em update` selects the asset for the current OS and architecture, downloads it
-to a temporary file, checks its size, and verifies GitHub's SHA-256 digest
-and/or a published `<asset>.sha256` checksum when the release provides one. It
-rejects download URLs outside `github.com`/`githubusercontent.com`, extracts
-archives only after checking for unsafe paths, and checks that the result is a
-valid executable for the platform.
+`em update` selects the asset for the current OS and architecture and
+downloads it to a temporary file. When the release publishes
+`<asset>.sha256` next to the asset (the official releases do), the download is
+verified against it and a mismatch aborts the update; if no checksum is
+published it warns and continues. The new binary must then run `--version`
+successfully before it replaces the installed one. On Windows, where a running
+executable cannot be overwritten, the old file is renamed out of the way first
+and restored if the replacement fails.
 
-The new binary is tested with `--version` before the old one is replaced. The
-replacement is transactional: the previous executable is kept as a backup, and
-is restored if verification or replacement fails. On Windows, where a running
-executable cannot be overwritten, the old file is renamed out of the way first.
-A lock file prevents two updates from running at once.
-
-Prebuilt release assets are currently produced for Linux x86_64/aarch64, macOS
-Intel/Apple Silicon, and Windows x86_64. The updater also recognises matching
-`em-<os>-<arch>` assets (including `.tar.gz`, `.tgz`, and `.zip`) for other
-platforms. If no asset matches, download the release manually from the
-[releases page](https://github.com/gabytz777/englishmen/releases).
+Prebuilt release assets are currently produced for Linux x86_64
+(`em-linux-x86_64`) and Windows x86_64 (`em-windows-x86_64.exe`), each with a
+published `<asset>.sha256` checksum. On other platforms (macOS, Linux aarch64)
+`install.sh` builds from source, which needs a Rust toolchain, and `em update`
+reports that no matching asset exists; download or build a release manually
+from the [releases page](https://github.com/gabytz777/englishmen/releases).
 
 ## The `.enm` format
 
@@ -628,7 +625,7 @@ say(json.decode(fs.read("data.json")).name)
 say(random.int(1, 6))
 ```
 
-Fifteen modules ship inside the binary:
+Twenty modules ship inside the binary:
 
 - **math** — trigonometry, powers, rounding, GCD/LCM, primes, constants
 - **time** — `now`, `sleep`, date/time parts, `format`, `iso`, `isoUtc`, `millis`, `elapsed`
@@ -645,6 +642,11 @@ Fifteen modules ship inside the binary:
 - **bytes** — binary buffers, hex helpers and little-endian `u8`–`u64`, `i16`–`i64` and `f64` packing
 - **emb** — assemble an `.emb` image from a documented IR with `encode`/`write`
 - **project** — read, inspect and write `.emc` manifests
+- **path** — lexical `join`, `dirname`, `basename`, `extname` (the paths need not exist)
+- **regex** — `test`, `match`, `replace` with classes, groups, alternation, quantifiers and `i`/`g`/`m` flags
+- **process** — `args`, `env`, `exit`, and `spawn` with captured `code`, `stdout` and `stderr`
+- **net** — `httpGet` and `httpPost` for plain `http://` URLs (no HTTPS/TLS), 8 MiB response limit
+- **crypto** — `sha256` for text or bytes, `randomBytes`, RFC-4122 v4 `uuid`
 
 All standard libraries are implemented in Rust and ship inside the `em`
 binary — no Python, Node, or other external runtimes required. See

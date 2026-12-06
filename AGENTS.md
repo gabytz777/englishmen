@@ -66,8 +66,6 @@ in claims: the docs deliberately do **not** claim a Rust-free seed chain.
 | `examples/`, `renderer/` | Example programs; a 3D/ASCII renderer project |
 | `tests/` | ~40 integration suites (CLI, features, differential corpus, selfhost_*, c_abi, emb_*, packages, structured_errors, …) |
 
-`MOCK.md` is an intentionally inert artifact; ignore it.
-
 ## Build, test, run
 
 ```bash

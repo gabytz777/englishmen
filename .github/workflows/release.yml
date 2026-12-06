@@ -50,9 +50,13 @@ jobs:
         shell: bash
         run: cp "${{ matrix.binary }}" "${{ matrix.asset }}"
 
+      - name: Write the SHA-256 checksum
+        shell: bash
+        run: sha256sum "${{ matrix.asset }}" > "${{ matrix.asset }}.sha256"
+
       - name: Upload to the release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release upload "$TAG" "${{ matrix.asset }}" --clobber
+        run: gh release upload "$TAG" "${{ matrix.asset }}" "${{ matrix.asset }}.sha256" --clobber

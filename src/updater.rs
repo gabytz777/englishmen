@@ -328,6 +328,24 @@ pub fn run_install() -> ExitCode {
         return ExitCode::FAILURE;
     }
 
+    let url = asset_download_url(asset);
+    match verify_checksum(&url, &downloaded) {
+        Ok(true) => println!("[OK] SHA-256 checksum verified."),
+        Ok(false) => eprintln!("Warning: this release publishes no checksum; skipping verification."),
+        Err(e) => {
+            eprintln!("Error: Refusing to install the update: {e}");
+            let _ = fs::remove_file(&downloaded);
+            return ExitCode::FAILURE;
+        }
+    }
+
+    installer::make_file_executable(&downloaded);
+    if let Err(e) = smoke_test(&downloaded) {
+        eprintln!("Error: The downloaded binary failed its self-test: {e}");
+        let _ = fs::remove_file(&downloaded);
+        return ExitCode::FAILURE;
+    }
+
     let target = installer::installed_exe_path();
     if let Err(e) = replace_installed_binary(&downloaded, &target) {
         eprintln!("Error: Could not replace '{}': {e}", target.display());
@@ -360,6 +378,58 @@ fn asset_download_url(asset: &str) -> String {
     )
 }
 
+/// Lowercase hex encoding of a SHA-256 digest.
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Read the digest out of a `<asset>.sha256` file: either a bare 64-digit hex
+/// string or the `sha256sum` format (`<hex>  <filename>`).
+fn parse_checksum(text: &str) -> Option<String> {
+    let token = text.split_whitespace().next()?.to_ascii_lowercase();
+    (token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit())).then_some(token)
+}
+
+/// Check `file` against the checksum published next to the release asset.
+/// `Ok(true)` means it matched, `Ok(false)` that the release publishes no
+/// checksum, and `Err` that a checksum exists but the file does not match it
+/// (or the checksum itself is unreadable).
+fn verify_checksum(asset_url: &str, file: &Path) -> Result<bool, String> {
+    let sum_path = file.with_extension("sha256");
+    let _ = fs::remove_file(&sum_path);
+    if installer::download(&format!("{asset_url}.sha256"), &sum_path).is_err() {
+        return Ok(false);
+    }
+    let text = fs::read_to_string(&sum_path).map_err(|e| format!("could not read the checksum: {e}"));
+    let _ = fs::remove_file(&sum_path);
+    let expected = parse_checksum(&text?).ok_or("the published checksum is malformed")?;
+    let bytes = fs::read(file).map_err(|e| format!("could not read the download: {e}"))?;
+    let actual = hex(&crate::modules::crypto::sha256(&bytes));
+    if actual == expected {
+        Ok(true)
+    } else {
+        Err(format!(
+            "checksum mismatch (expected {expected}, got {actual}); the download may be corrupt or tampered with"
+        ))
+    }
+}
+
+/// Run the downloaded binary with `--version` before it replaces the installed
+/// one, so a truncated or wrong-platform file never becomes `em`.
+fn smoke_test(binary: &Path) -> Result<(), String> {
+    let output = Command::new(binary)
+        .arg("--version")
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("could not run it: {e}"))?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    if output.status.success() && stdout.trim_start().starts_with("Englishmen") {
+        Ok(())
+    } else {
+        Err(format!("'--version' exited with {} and printed {:?}", output.status, stdout.trim()))
+    }
+}
+
 /// Move the freshly downloaded binary over the installed one. On Windows a
 /// running executable cannot be overwritten, but it can be renamed out of the
 /// way first; the leftover is removed on a later update.
@@ -378,7 +448,21 @@ fn replace_installed_binary(new_binary: &Path, target: &Path) -> io::Result<()> 
             fs::rename(target, &old)?;
         }
     }
-    fs::rename(new_binary, target)?;
+    if let Err(e) = fs::rename(new_binary, target) {
+        #[cfg(windows)]
+        {
+            // Put the previous executable back so a failed update never
+            // leaves the machine without `em`.
+            let old = target.with_file_name(format!(
+                "{}.old",
+                target.file_name().and_then(|name| name.to_str()).unwrap_or("em")
+            ));
+            if old.exists() && !target.exists() {
+                let _ = fs::rename(&old, target);
+            }
+        }
+        return Err(e);
+    }
     installer::make_file_executable(target);
     Ok(())
 }
@@ -448,6 +532,25 @@ pub fn auto_check() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parse_checksum_accepts_bare_and_sha256sum_formats() {
+        let hex = "ab".repeat(32);
+        assert_eq!(parse_checksum(&hex), Some(hex.clone()));
+        assert_eq!(parse_checksum(&format!("{}  em-linux-x86_64\n", hex.to_uppercase())), Some(hex));
+        assert_eq!(parse_checksum("not a checksum"), None);
+        assert_eq!(parse_checksum(&"ab".repeat(31)), None);
+        assert_eq!(parse_checksum(""), None);
+    }
+
+    #[test]
+    fn hex_encodes_digests_in_lowercase() {
+        assert_eq!(hex(&[0x00, 0xab, 0xff]), "00abff");
+        assert_eq!(
+            hex(&crate::modules::crypto::sha256(b"abc")),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
 
     #[test]
     fn parse_tag_name_reads_the_release_field() {

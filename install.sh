@@ -152,20 +152,43 @@ if [ "$FROM_SOURCE" -eq 0 ]; then
 
     if [ -n "$asset_url" ]; then
         say "Downloading $asset_url"
+        # verify_checksum <downloaded-file>: compare against <asset_url>.sha256
+        # when the release publishes one. Warns and continues if it does not or
+        # if no sha256 tool exists; aborts on a mismatch.
+        verify_checksum() {
+            if ! download "$asset_url.sha256" "$tmpdir/expected.sha256" 2>/dev/null; then
+                warn "this release publishes no checksum; skipping verification"
+                return 0
+            fi
+            expected=$(awk '{print tolower($1); exit}' "$tmpdir/expected.sha256")
+            if command -v sha256sum >/dev/null 2>&1; then
+                actual=$(sha256sum "$1" | awk '{print $1}')
+            elif command -v shasum >/dev/null 2>&1; then
+                actual=$(shasum -a 256 "$1" | awk '{print $1}')
+            else
+                warn "no sha256sum or shasum found; skipping checksum verification"
+                return 0
+            fi
+            [ "$expected" = "$actual" ] || die "checksum mismatch for the download (expected $expected, got $actual)"
+            say "Checksum verified."
+        }
         case "$asset_url" in
             *.tar.gz|*.tgz)
                 download "$asset_url" "$tmpdir/em.tar.gz"
+                verify_checksum "$tmpdir/em.tar.gz"
                 tar -xzf "$tmpdir/em.tar.gz" -C "$tmpdir"
                 em_bin=$(find "$tmpdir" -type f -name em | head -n 1 || true)
                 ;;
             *.zip)
                 need unzip
                 download "$asset_url" "$tmpdir/em.zip"
+                verify_checksum "$tmpdir/em.zip"
                 unzip -q "$tmpdir/em.zip" -d "$tmpdir"
                 em_bin=$(find "$tmpdir" -type f -name em | head -n 1 || true)
                 ;;
             *)
                 download "$asset_url" "$tmpdir/em"
+                verify_checksum "$tmpdir/em"
                 em_bin="$tmpdir/em"
                 ;;
         esac
