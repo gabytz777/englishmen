@@ -14,6 +14,10 @@ git history and release notes; see `docs/release/3.0.0.md` for the long-form
   Copilot and Cursor rules).
 - `CHANGELOG.md`, `CONTRIBUTING.md` and `SECURITY.md`.
 
+### Removed
+
+- `CHATBOT.md`, the FAQ for chat assistants.
+
 ## [3.0.0] - 2026-11-29
 
 The self-hosted release.

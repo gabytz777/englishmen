@@ -21,7 +21,6 @@ contract for much of this repo; several test suites enforce it.
 | `docs/release/3.0.0.md` | What 3.0.0 does and does not claim |
 | `bootstrap-c/ABI.md`, `README.md`, `REQUIRED_SURFACE.md` | The versioned stable C ABI and the C host |
 | `README.md` | CLI, installer, updater, file formats |
-| `CHATBOT.md` | FAQ for *chat* assistants, not coding agents; keep it accurate if you change behaviour it describes |
 
 Read the guide for the feature you touch, and `docs/fullselfhost/STATUS.md`
 before touching the compiler, VM, builtins, or `.emb` format. Be conservative
@@ -112,7 +111,7 @@ A change usually spans many layers; do all of them:
    `tests/no_rust_bootstrap.rs` checks.
 5. Tests: add `.enm` cases that run on both backends, and update parity /
    differential tests as needed.
-6. Docs: update the relevant `docs/guides/*`, `README.md`, and `CHATBOT.md`.
+6. Docs: update the relevant `docs/guides/*`, and `README.md`.
 
 Design principles: a small, strict **controlled grammar**, not a
 natural-language parser; blocks end with `end`; no `var`/`let`; `say(...)`
