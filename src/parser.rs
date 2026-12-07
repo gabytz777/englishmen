@@ -418,6 +418,13 @@ impl Parser {
                         ))
                         .with_span(field_span));
                     }
+                    if methods.iter().any(|m| m.name == field_name) {
+                        return Err(EmError::syntax(format!(
+                            "Class '{name}' declares '{field_name}' as both a field and a method"
+                        ))
+                        .with_span(field_span)
+                        .with_hint("Rename one of them; a method would hide the field."));
+                    }
                     fields.push(ClassField {
                         name: field_name,
                         default,
@@ -457,6 +464,13 @@ impl Parser {
                             "Class '{name}' declares method '{method_name}' more than once"
                         ))
                         .with_span(method_span));
+                    }
+                    if fields.iter().any(|f| f.name == method_name) {
+                        return Err(EmError::syntax(format!(
+                            "Class '{name}' declares '{method_name}' as both a field and a method"
+                        ))
+                        .with_span(method_span)
+                        .with_hint("Rename one of them; a method would hide the field."));
                     }
                     self.end_of_statement()?;
                     // Enclosing loops do not carry into a method body.

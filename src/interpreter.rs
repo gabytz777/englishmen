@@ -7,9 +7,14 @@ use crate::value::{ErrorValue, FunctionValue, Value};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
+/// Deepest allowed chain of user-function calls; the same limit as the VM.
+const MAX_CALL_DEPTH: usize = 512;
+
 pub struct Interpreter {
     pub globals: Rc<Environment>,
     imported_modules: Vec<String>,
+    /// Nesting depth of user-function calls in progress.
+    call_depth: usize,
 }
 
 /// A target whose base/index have already been evaluated. Keeping it around
@@ -26,6 +31,7 @@ impl Interpreter {
         Interpreter {
             globals: Environment::new(),
             imported_modules: Vec::new(),
+            call_depth: 0,
         }
     }
 
@@ -46,7 +52,21 @@ impl Interpreter {
         Ok(Signal::Normal)
     }
 
+    /// Run one statement. An error that carries no position yet (expression
+    /// nodes have no spans of their own) is pinned to the innermost statement
+    /// that raised it, as the VM does.
     fn exec_stmt(&mut self, stmt: &Stmt, env: &Rc<Environment>) -> Result<Signal, EmError> {
+        self.exec_stmt_inner(stmt, env).map_err(|mut error| {
+            if error.span.is_none() {
+                if let Some(span) = stmt_span(stmt) {
+                    error.span = Some(span);
+                }
+            }
+            error
+        })
+    }
+
+    fn exec_stmt_inner(&mut self, stmt: &Stmt, env: &Rc<Environment>) -> Result<Signal, EmError> {
         match stmt {
             Stmt::Assign(target, expr, span) => {
                 let value = self.eval(expr, env)?;
@@ -525,7 +545,21 @@ impl Interpreter {
                 )
             }));
         }
-        match self.exec_block(&func.body, &call_env)? {
+        // Match the VM's frame limit so runaway recursion is a catchable error
+        // rather than a native stack overflow that aborts the process.
+        if self.call_depth >= MAX_CALL_DEPTH {
+            return Err(EmError::new(format!(
+                "Too many nested calls while calling '{}'",
+                func.name
+            ))
+            .with_hint(
+                "This usually means a function calls itself without a stopping condition.",
+            ));
+        }
+        self.call_depth += 1;
+        let result = self.exec_block(&func.body, &call_env);
+        self.call_depth -= 1;
+        match result? {
             Signal::Return(v) => Ok(v),
             Signal::Normal | Signal::Break | Signal::Continue => Ok(Value::Null),
         }
@@ -596,6 +630,29 @@ impl Default for Interpreter {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// The source position of a statement, when it has a usable one.
+fn stmt_span(stmt: &Stmt) -> Option<Span> {
+    let span = match stmt {
+        Stmt::Assign(.., span)
+        | Stmt::CompoundAssign(.., span)
+        | Stmt::ExprStmt(_, span)
+        | Stmt::If(.., span)
+        | Stmt::FunctionDef(.., span)
+        | Stmt::ClassDef(.., span)
+        | Stmt::Return(_, span)
+        | Stmt::Repeat(.., span)
+        | Stmt::While(.., span)
+        | Stmt::ForIn(.., span)
+        | Stmt::Break(span)
+        | Stmt::Continue(span)
+        | Stmt::Import(_, span)
+        | Stmt::Test(.., span)
+        | Stmt::Try(.., span)
+        | Stmt::Raise(_, span) => *span,
+    };
+    (span.line != 0).then_some(span)
 }
 
 fn variable_value(name: &str, env: &Rc<Environment>) -> Result<Value, EmError> {

@@ -317,7 +317,7 @@ function pcpSourceInfo(pcpSourceInfo_name, pcpSourceInfo_source)
         pcpSourceInfo_package = pcpBaseName(pcpSourceInfo_source)
         pcpValidateName(pcpSourceInfo_package, "package name")
     end
-    return {kind: pcpSourceInfo_git ? "git": "local", name: pcpSourceInfo_package, path: "packages/" + pcpSourceInfo_package, source: pcpSourceInfo_source}
+    return {kind: pcpSourceInfo_git ? "git" : "local", name: pcpSourceInfo_package, path: "packages/" + pcpSourceInfo_package, source: pcpSourceInfo_source}
 end
 function pcpLockText(pcpLockText_entries)
     pcpLockText_out = "[metadata]\nlockVersion = \"1\"\n\n[packages]\n"

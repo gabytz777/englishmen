@@ -1091,7 +1091,8 @@ static EmValue *em_host_spawn(EmVm *vm, EmValue **args, size_t argc,
         if (dup2(out_pipe[1], STDOUT_FILENO) < 0 ||
             dup2(err_pipe[1], STDERR_FILENO) < 0) {
             int code = errno != 0 ? errno : EIO;
-            write(exec_pipe[1], &code, sizeof(code));
+            ssize_t written = write(exec_pipe[1], &code, sizeof(code));
+            (void)written; /* nothing more the child can do on failure */
             _exit(127);
         }
         if (out_pipe[1] != STDOUT_FILENO) {
@@ -1103,7 +1104,8 @@ static EmValue *em_host_spawn(EmVm *vm, EmValue **args, size_t argc,
         execvp(command, argv);
         {
             int code = errno != 0 ? errno : EIO;
-            write(exec_pipe[1], &code, sizeof(code));
+            ssize_t written = write(exec_pipe[1], &code, sizeof(code));
+            (void)written;
         }
         _exit(127);
     }

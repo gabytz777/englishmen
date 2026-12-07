@@ -770,3 +770,82 @@ fn class_constructor_rejects_extra_arguments_on_both_backends() {
     }
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn self_referential_containers_print_without_overflowing_the_stack() {
+    let out = agree(
+        "cycles",
+        "a = [1]\na.push(a)\nsay(a)\no = {}\no.me = o\nsay(o)\nb = [a, a]\nsay(len(b))\n",
+    );
+    assert_eq!(out, "[1, [...]]\n{me: {...}}\n2\n");
+}
+
+#[test]
+fn runaway_recursion_is_an_error_on_both_backends() {
+    let dir = scratch("recursion");
+    let file = dir.join("program.enm");
+    fs::write(&file, "function f(n)\n  return f(n + 1)\nend\nf(1)\n").unwrap();
+    let path = file.to_str().unwrap();
+    for flag in [[].as_slice(), ["--interpret"].as_slice()] {
+        let mut args = vec![path];
+        args.extend_from_slice(flag);
+        let output = run(&args, None);
+        let stderr = status_text(&output);
+        assert!(!output.status.success(), "runaway recursion must fail");
+        assert!(
+            stderr.contains("Too many nested calls while calling 'f'"),
+            "expected a clean recursion error, got: {stderr}"
+        );
+        assert!(
+            !stderr.contains("overflowed its stack"),
+            "must not overflow the native stack: {stderr}"
+        );
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn deep_but_bounded_recursion_works_on_both_backends() {
+    let out = agree(
+        "deep-recursion",
+        "function depth(n)\n  if n == 0\n    return 0\n  end\n  return 1 + depth(n - 1)\nend\nsay(depth(400))\n",
+    );
+    assert_eq!(out, "400\n");
+}
+
+#[test]
+fn interpreter_errors_carry_a_real_source_position() {
+    let dir = scratch("positions");
+    let file = dir.join("program.enm");
+    fs::write(&file, "x = [1, 2, 3]\nsay(x[7])\n").unwrap();
+    let output = run(&[file.to_str().unwrap(), "--interpret"], None);
+    let stderr = status_text(&output);
+    assert!(stderr.contains("out of bounds"), "got: {stderr}");
+    assert!(stderr.contains(":2:"), "expected line 2 in: {stderr}");
+    assert!(!stderr.contains(":0:0"), "bogus 0:0 position in: {stderr}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn class_field_and_method_with_the_same_name_is_rejected() {
+    let dir = scratch("class-clash");
+    let file = dir.join("program.enm");
+    for source in [
+        "class A\n    field f = 1\n    function f(self)\n        return 2\n    end\nend\n",
+        "class A\n    function f(self)\n        return 2\n    end\n    field f = 1\nend\n",
+    ] {
+        fs::write(&file, source).unwrap();
+        for flag in [[].as_slice(), ["--interpret"].as_slice()] {
+            let mut args = vec![file.to_str().unwrap()];
+            args.extend_from_slice(flag);
+            let output = run(&args, None);
+            assert!(!output.status.success());
+            assert!(
+                status_text(&output).contains("both a field and a method"),
+                "got: {}",
+                status_text(&output)
+            );
+        }
+    }
+    let _ = fs::remove_dir_all(&dir);
+}

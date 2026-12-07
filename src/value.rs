@@ -150,6 +150,38 @@ pub struct NativeFunction {
     pub func: Box<dyn Fn(&[Value]) -> Result<Value, String>>,
 }
 
+thread_local! {
+    /// Arrays and objects currently being printed on this thread, so a
+    /// container that contains itself prints as `[...]` instead of recursing
+    /// until the stack overflows.
+    static DISPLAYING: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
+}
+
+struct DisplayGuard;
+
+impl DisplayGuard {
+    /// Mark `key` as being printed; `None` when it already is (a cycle).
+    fn enter(key: usize) -> Option<DisplayGuard> {
+        DISPLAYING.with(|active| {
+            let mut active = active.borrow_mut();
+            if active.contains(&key) {
+                None
+            } else {
+                active.push(key);
+                Some(DisplayGuard)
+            }
+        })
+    }
+}
+
+impl Drop for DisplayGuard {
+    fn drop(&mut self) {
+        DISPLAYING.with(|active| {
+            active.borrow_mut().pop();
+        });
+    }
+}
+
 impl Value {
     pub fn type_name(&self) -> &'static str {
         match self {
@@ -281,10 +313,16 @@ impl Value {
             Value::Bool(b) => b.to_string(),
             Value::Null => "null".to_string(),
             Value::Array(a) => {
+                let Some(_guard) = DisplayGuard::enter(Rc::as_ptr(a) as usize) else {
+                    return "[...]".to_string();
+                };
                 let items: Vec<String> = a.borrow().iter().map(|v| v.debug_display()).collect();
                 format!("[{}]", items.join(", "))
             }
             Value::Object(o) => {
+                let Some(_guard) = DisplayGuard::enter(Rc::as_ptr(o) as usize) else {
+                    return "{...}".to_string();
+                };
                 let items: Vec<String> = o
                     .borrow()
                     .iter()

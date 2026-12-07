@@ -1928,8 +1928,12 @@ fn needs_space(tokens: &[Token], i: usize) -> bool {
     ) {
         return false;
     }
-    // A prefix minus binds to its operand: `-1`, not `- 1`.
-    if matches!(prev, Token::Minus | Token::BitNot | Token::Bang) && prefix_position(before) {
+    // A prefix minus binds to its operand: `-1`, not `- 1`. Two minuses in a
+    // row keep their space, though: `--` would lex as a decrement.
+    if matches!(prev, Token::Minus | Token::BitNot | Token::Bang)
+        && prefix_position(before)
+        && !(matches!(prev, Token::Minus) && matches!(token, Token::Minus))
+    {
         return false;
     }
     // Calls and indexing hug the name/value they follow; `if (...)` and
@@ -1984,15 +1988,51 @@ fn needs_space(tokens: &[Token], i: usize) -> bool {
     true
 }
 
+/// Indexes of the `:` tokens that belong to a `cond ? a : b` ternary, as
+/// opposed to an object key. Each bracket level counts its own open `?`s, so
+/// `{k: c ? 1 : 2}` is told apart from `{k: 1}`.
+fn ternary_colon_positions(tokens: &[Token]) -> Vec<usize> {
+    let mut found = Vec::new();
+    let mut pending = vec![0usize];
+    for (i, token) in tokens.iter().enumerate() {
+        match token {
+            Token::LParen | Token::LBracket | Token::LBrace => pending.push(0),
+            Token::RParen | Token::RBracket | Token::RBrace => {
+                if pending.len() > 1 {
+                    pending.pop();
+                }
+            }
+            Token::Question => {
+                if let Some(open) = pending.last_mut() {
+                    *open += 1;
+                }
+            }
+            Token::Colon => {
+                if let Some(open) = pending.last_mut() {
+                    if *open > 0 {
+                        *open -= 1;
+                        found.push(i);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
 /// Render a token sequence with normalised spacing. Newlines are not
 /// significant inside an expression, so they are dropped here.
 fn render_tokens(tokens: &[Token]) -> String {
     let mut out = String::new();
+    let ternary_colons = ternary_colon_positions(tokens);
     for (i, token) in tokens.iter().enumerate() {
         if matches!(token, Token::Newline | Token::Eof) {
             continue;
         }
-        if needs_space(tokens, i) {
+        // An object key's colon hugs the key (`a: 1`), but the colon of a
+        // ternary is spaced on both sides (`x ? a : b`).
+        if needs_space(tokens, i) || ternary_colons.contains(&i) {
             out.push(' ');
         }
         out.push_str(&token_text(token));
@@ -2109,12 +2149,13 @@ fn render_line_tokens(
 ) -> String {
     let plain: Vec<Token> = line.tokens.iter().map(|t| t.token.clone()).collect();
     let mut out = String::new();
+    let ternary_colons = ternary_colon_positions(&plain);
 
     for (i, token) in plain.iter().enumerate() {
         if matches!(token, Token::Newline | Token::Eof) {
             continue;
         }
-        if needs_space(&plain, i) {
+        if needs_space(&plain, i) || ternary_colons.contains(&i) {
             out.push(' ');
         }
 

@@ -345,7 +345,11 @@ impl EmError {
     }
 
     pub fn with_span(mut self, span: Span) -> Self {
-        self.span = Some(span);
+        // Line 0 is `Span::default()`: "position unknown". Recording it would
+        // print a bogus `file:0:0` location, so leave the span unset instead.
+        if span.line != 0 {
+            self.span = Some(span);
+        }
         self
     }
 

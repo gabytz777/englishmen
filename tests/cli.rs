@@ -1621,3 +1621,25 @@ fn run_time_reports_elapsed_wall_clock_time() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn fmt_keeps_double_negation_and_spaces_ternary_colons() {
+    let dir = scratch("fmt_neg_ternary");
+    let file = dir.join("a.enm");
+    std::fs::write(
+        &file,
+        "q = - - 3\nr = x>1?\"big\":\"small\"\no = {k: c ? 1 : 2, j: 3}\n",
+    )
+    .unwrap();
+    let output = run(&["fmt", file.to_str().unwrap()]);
+    assert!(output.status.success());
+    let text = std::fs::read_to_string(&file).unwrap();
+    // `--3` would lex as a decrement and no longer parse.
+    assert_eq!(
+        text,
+        "q = - -3\nr = x > 1 ? \"big\" : \"small\"\no = {k: c ? 1 : 2, j: 3}\n"
+    );
+    let check = run(&["check", file.to_str().unwrap()]);
+    assert!(check.status.success(), "formatted file must still parse");
+    let _ = std::fs::remove_dir_all(&dir);
+}
