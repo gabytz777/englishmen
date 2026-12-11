@@ -71,6 +71,15 @@ static const char *em_type_name(EmValueType type)
     return "unknown";
 }
 
+/* The article that goes before a type name: "an array", "a number", "null". */
+static const char *em_type_article(const char *name)
+{
+    if (strcmp(name, "null") == 0) return "";
+    if (name[0] == 'a' || name[0] == 'e' || name[0] == 'i' || name[0] == 'o' || name[0] == 'u')
+        return "an ";
+    return "a ";
+}
+
 static int em_no_method(char **err, const char *kind, const char *method)
 {
     return em_fail_fmt(err, "%s has no method '%s'", kind, method);
@@ -2117,7 +2126,7 @@ int em_vm_call_method(EmVm *vm, EmValue *receiver, const char *name,
     case EMV_BOOL:
         return em_bool_method(receiver, name, args, argc, out, err);
     default:
-        return em_fail_fmt(err, "Cannot call method '%s' on a %s", name,
-                           em_type_name(type));
+        return em_fail_fmt(err, "Cannot call method '%s' on %s%s", name,
+                           em_type_article(em_type_name(type)), em_type_name(type));
     }
 }

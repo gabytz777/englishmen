@@ -44,15 +44,21 @@ for person in people
 end
 ```
 
-`for ... in` iterates arrays; objects can be walked through `keys()` or `values()`:
+`for ... in` iterates arrays, the characters of a string, and the keys of an object (in sorted key order). The loop works on a snapshot, so changing the collection inside the body does not change which items are visited:
 
 ```text
 person = {name: "Alex", age: 18}
 
-for key in person.keys()
+for key in person
     say("{key}: {person.get(key)}")
 end
+
+for letter in "hey"
+    say(letter)
+end
 ```
+
+Use `person.values()` or `person.entries()` to walk values or key/value pairs. Iterating anything else (a number, `null`, a function) is an error.
 
 ## While loops and loop control
 

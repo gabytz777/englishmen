@@ -575,7 +575,8 @@ impl EmError {
             out.push_str(&format!("Error: {}\n", self.message));
         }
         let file = self.file.as_deref().unwrap_or(filename);
-        if let Some(span) = self.span {
+        // Line 0 means "no real position": never point at an unrelated line.
+        if let Some(span) = self.span.filter(|span| span.line > 0) {
             if color {
                 out.push_str(&format!(
                     "  --> \x1b[36m{}:{}:{}\x1b[0m\n",

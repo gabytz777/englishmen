@@ -146,6 +146,6 @@ switches in `README.md`.
 
 - Default branch `master`; Conventional Commits (`feat:`, `fix:`, `docs:`,
   `chore(release):`), `feat!:` for breaking changes. Version lives in
-  `Cargo.toml` (currently 3.0.0).
+  `Cargo.toml` (currently 3.1.0).
 - Don't commit, push, or open PRs unless asked; never force-push shared
   history.

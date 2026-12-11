@@ -42,6 +42,36 @@ pub fn raise_error(value: &Value, span: Span) -> EmError {
     }
 }
 
+/// A type name with the right English article: "an array", "a number",
+/// and plain "null".
+pub fn a_type(type_name: &str) -> String {
+    match type_name {
+        "null" => "null".to_string(),
+        name if name.starts_with(['a', 'e', 'i', 'o', 'u']) => format!("an {name}"),
+        name => format!("a {name}"),
+    }
+}
+
+/// The values a `for ... in` loop visits: array items, the characters of a
+/// string, or the keys of an object (in key order). The result is a snapshot,
+/// so changing the collection inside the loop body does not disturb it.
+pub fn iteration_items(value: &Value) -> Result<Vec<Value>, EmError> {
+    match value {
+        Value::Array(items) => Ok(items.borrow().clone()),
+        Value::String(text) => Ok(text.chars().map(|c| Value::String(c.to_string())).collect()),
+        Value::Object(fields) => Ok(fields
+            .borrow()
+            .keys()
+            .map(|key| Value::String(key.clone()))
+            .collect()),
+        other => Err(
+            EmError::new(format!("Cannot iterate over {}", a_type(other.type_name()))).with_hint(
+                "'for ... in' works with arrays, strings (characters) and objects (keys).",
+            ),
+        ),
+    }
+}
+
 pub fn expect_number(value: &Value, context: &str) -> Result<f64, String> {
     match value {
         Value::Number(n) => Ok(*n),
@@ -206,6 +236,16 @@ const ARRAY_METHODS: &[&str] = &[
     "rotate",
     "indexesOf",
     "interleave",
+    "map",
+    "filter",
+    "reduce",
+    "find",
+    "findIndex",
+    "any",
+    "all",
+    "each",
+    "sortBy",
+    "groupBy",
 ];
 const OBJECT_METHODS: &[&str] = &[
     "keys", "values", "has", "get", "set", "delete", "length", "merge", "copy", "isEmpty", "pick",
@@ -262,6 +302,19 @@ const NUMBER_METHODS: &[&str] = &[
     "reciprocal",
 ];
 const BOOL_METHODS: &[&str] = &["toggle", "toString", "and", "or", "xor", "implies", "nand"];
+
+/// The methods a value kind supports, for `em doc <kind>`. Accepts the type
+/// names `type()` returns (plus "bool").
+pub fn method_names(kind: &str) -> Option<&'static [&'static str]> {
+    match kind {
+        "array" => Some(ARRAY_METHODS),
+        "object" => Some(OBJECT_METHODS),
+        "string" => Some(STRING_METHODS),
+        "number" => Some(NUMBER_METHODS),
+        "boolean" | "bool" => Some(BOOL_METHODS),
+        _ => None,
+    }
+}
 
 /// Turn a type mismatch from [`expect_number`] into a spanned error.
 fn number_arg(
@@ -425,6 +478,247 @@ fn flatten_into(values: &[Value], out: &mut Vec<Value>, seen: &mut Vec<usize>) {
 }
 
 /// Call an array method like `.add(...)`, `.remove(...)`, `.length()`.
+/// Array methods that take a callback. They live outside
+/// [`call_array_method`] because only a backend can run a user function; each
+/// backend passes a `call` closure that invokes a callable value and returns
+/// its result.
+pub const CALLBACK_ARRAY_METHODS: &[&str] = &[
+    "map",
+    "filter",
+    "reduce",
+    "find",
+    "findIndex",
+    "any",
+    "all",
+    "each",
+    "sortBy",
+    "groupBy",
+];
+
+/// How many parameters a callable declares, when that is known. Natives
+/// accept a flexible number of arguments, so they report `None`.
+fn callback_arity(value: &Value) -> Option<usize> {
+    match value {
+        Value::Function(func) => Some(func.params.len()),
+        Value::Compiled(func) => Some(func.proto.params.len()),
+        Value::BoundMethod(method) => {
+            callback_arity(&method.borrow().function).map(|n| n.saturating_sub(1))
+        }
+        _ => None,
+    }
+}
+
+fn is_callable(value: &Value) -> bool {
+    matches!(
+        value,
+        Value::Function(_) | Value::Compiled(_) | Value::Native(_) | Value::BoundMethod(_)
+    )
+}
+
+/// Build the arguments for an element callback. A callback may take the item,
+/// the item and its index, or nothing at all.
+fn element_callback_args(
+    method: &str,
+    arity: Option<usize>,
+    item: Value,
+    index: usize,
+    span: Span,
+) -> Result<Vec<Value>, EmError> {
+    match arity {
+        Some(0) => Ok(Vec::new()),
+        None | Some(1) => Ok(vec![item]),
+        Some(2) => Ok(vec![item, Value::Number(index as f64)]),
+        Some(n) => Err(EmError::arity(format!(
+            "{method}() calls its function with (item, index), but the function takes {n} parameters"
+        ))
+        .with_span(span)
+        .with_hint("Give the function one parameter (item) or two (item, index).")),
+    }
+}
+
+/// Order two sort keys the way `sort()` orders values: numbers numerically
+/// and before everything else, other values by their display text.
+fn compare_sort_keys(a: &Value, b: &Value) -> Ordering {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => compare_numbers(x, y),
+        (Value::Number(_), _) => Ordering::Less,
+        (_, Value::Number(_)) => Ordering::Greater,
+        _ => a.display().cmp(&b.display()),
+    }
+}
+
+/// Run a callback array method (`map`, `filter`, `reduce`, ...). Returns
+/// `None` when `method` is not one of [`CALLBACK_ARRAY_METHODS`], so the
+/// caller can fall back to [`call_array_method`].
+pub fn call_array_callback_method(
+    array: &Rc<RefCell<Vec<Value>>>,
+    method: &str,
+    args: &[Value],
+    span: Span,
+    call: &mut dyn FnMut(&Value, Vec<Value>) -> Result<Value, EmError>,
+) -> Option<Result<Value, EmError>> {
+    if !CALLBACK_ARRAY_METHODS.contains(&method) {
+        return None;
+    }
+    Some(run_array_callback_method(array, method, args, span, call))
+}
+
+fn run_array_callback_method(
+    array: &Rc<RefCell<Vec<Value>>>,
+    method: &str,
+    args: &[Value],
+    span: Span,
+    call: &mut dyn FnMut(&Value, Vec<Value>) -> Result<Value, EmError>,
+) -> Result<Value, EmError> {
+    let max_args = if method == "reduce" { 2 } else { 1 };
+    if args.is_empty() || args.len() > max_args {
+        let usage = if method == "reduce" {
+            "reduce(function) or reduce(function, start)".to_string()
+        } else {
+            format!("{method}(function)")
+        };
+        return Err(EmError::arity(format!(
+            "{method}() expects {} but got {} argument(s)",
+            if max_args == 1 {
+                "1 argument"
+            } else {
+                "1 or 2 arguments"
+            },
+            args.len()
+        ))
+        .with_span(span)
+        .with_hint(format!("Call it as {usage}.")));
+    }
+    let callback = &args[0];
+    if !is_callable(callback) {
+        return Err(EmError::type_error(format!(
+            "{method}() expects a function, found {}",
+            callback.type_name()
+        ))
+        .with_span(span)
+        .with_hint(format!(
+            "Pass a function name, for example: items.{method}(double)"
+        )));
+    }
+    let arity = callback_arity(callback);
+    // Work on a snapshot so a callback that changes the array cannot make the
+    // loop skip or repeat items.
+    let items = array_items(array);
+
+    match method {
+        "map" => {
+            let mut out = Vec::with_capacity(items.len());
+            for (index, item) in items.into_iter().enumerate() {
+                let call_args = element_callback_args(method, arity, item, index, span)?;
+                out.push(call(callback, call_args)?);
+            }
+            Ok(Value::new_array(out))
+        }
+        "filter" => {
+            let mut out = Vec::new();
+            for (index, item) in items.into_iter().enumerate() {
+                let call_args = element_callback_args(method, arity, item.clone(), index, span)?;
+                if call(callback, call_args)?.is_truthy() {
+                    out.push(item);
+                }
+            }
+            Ok(Value::new_array(out))
+        }
+        "each" => {
+            for (index, item) in items.into_iter().enumerate() {
+                let call_args = element_callback_args(method, arity, item, index, span)?;
+                call(callback, call_args)?;
+            }
+            Ok(Value::Null)
+        }
+        "find" | "findIndex" => {
+            for (index, item) in items.into_iter().enumerate() {
+                let call_args = element_callback_args(method, arity, item.clone(), index, span)?;
+                if call(callback, call_args)?.is_truthy() {
+                    return Ok(if method == "find" {
+                        item
+                    } else {
+                        Value::Number(index as f64)
+                    });
+                }
+            }
+            Ok(if method == "find" {
+                Value::Null
+            } else {
+                Value::Number(-1.0)
+            })
+        }
+        "any" | "all" => {
+            let want = method == "any";
+            for (index, item) in items.into_iter().enumerate() {
+                let call_args = element_callback_args(method, arity, item, index, span)?;
+                if call(callback, call_args)?.is_truthy() == want {
+                    return Ok(Value::Bool(want));
+                }
+            }
+            Ok(Value::Bool(!want))
+        }
+        "reduce" => {
+            let mut iter = items.into_iter().enumerate();
+            let mut acc = match args.get(1) {
+                Some(start) => start.clone(),
+                None => match iter.next() {
+                    Some((_, first)) => first,
+                    None => {
+                        return Err(
+                            EmError::new("reduce() of an empty array needs a start value")
+                                .with_span(span)
+                                .with_hint("Pass one as the second argument: items.reduce(add, 0)"),
+                        )
+                    }
+                },
+            };
+            for (index, item) in iter {
+                let call_args = match arity {
+                    None | Some(2) => vec![acc, item],
+                    Some(3) => vec![acc, item, Value::Number(index as f64)],
+                    Some(n) => {
+                        return Err(EmError::arity(format!(
+                            "reduce() calls its function with (total, item), but the function takes {n} parameters"
+                        ))
+                        .with_span(span)
+                        .with_hint("Give the function two parameters (total, item) or three (total, item, index)."))
+                    }
+                };
+                acc = call(callback, call_args)?;
+            }
+            Ok(acc)
+        }
+        "sortBy" => {
+            let mut keyed = Vec::with_capacity(items.len());
+            for (index, item) in items.into_iter().enumerate() {
+                let call_args = element_callback_args(method, arity, item.clone(), index, span)?;
+                keyed.push((call(callback, call_args)?, item));
+            }
+            // `sort_by` is stable, so items with equal keys keep their order.
+            keyed.sort_by(|(a, _), (b, _)| compare_sort_keys(a, b));
+            Ok(Value::new_array(
+                keyed.into_iter().map(|(_, item)| item).collect(),
+            ))
+        }
+        "groupBy" => {
+            let mut groups: BTreeMap<String, Value> = BTreeMap::new();
+            for (index, item) in items.into_iter().enumerate() {
+                let call_args = element_callback_args(method, arity, item.clone(), index, span)?;
+                let key = call(callback, call_args)?.display();
+                match groups.get(&key) {
+                    Some(Value::Array(group)) => group.borrow_mut().push(item),
+                    _ => {
+                        groups.insert(key, Value::new_array(vec![item]));
+                    }
+                }
+            }
+            Ok(Value::new_object(groups))
+        }
+        other => Err(EmError::new(format!("Array has no method '{other}'")).with_span(span)),
+    }
+}
+
 pub fn call_array_method(
     array: &Rc<RefCell<Vec<Value>>>,
     method: &str,
@@ -679,6 +973,10 @@ pub fn call_array_method(
             }
             Ok(Value::new_array(result))
         }
+        callback if CALLBACK_ARRAY_METHODS.contains(&callback) => Err(EmError::new(format!(
+            "{callback}() needs a running program to call its function"
+        ))
+        .with_span(span)),
         other => Err(method_error("Array", other, ARRAY_METHODS, span)),
     }
 }
@@ -792,7 +1090,37 @@ pub fn call_object_method(
                 })
                 .collect(),
         )),
-        other => Err(method_error("Object", other, OBJECT_METHODS, span)),
+        other => {
+            // Modules and records of callbacks are objects whose fields are
+            // functions. When the call names none of them, point at the
+            // functions the object really has instead of only the built-in
+            // object methods.
+            let functions: Vec<String> = object
+                .borrow()
+                .iter()
+                .filter(|(_, value)| {
+                    matches!(
+                        value,
+                        Value::Function(_) | Value::Native(_) | Value::BoundMethod(_)
+                    )
+                })
+                .map(|(key, _)| key.clone())
+                .collect();
+            if functions.is_empty() {
+                return Err(method_error("Object", other, OBJECT_METHODS, span));
+            }
+            let mut err =
+                EmError::type_error(format!("Object has no function or method '{other}'"))
+                    .with_span(span);
+            err = match crate::error::suggest_closest(other, functions.iter()) {
+                Some(hint) => err.with_hint(format!("Did you mean '{hint}'?")),
+                None => err.with_hint(format!(
+                    "Functions on this object: {}.",
+                    functions.join(", ")
+                )),
+            };
+            Err(err)
+        }
     }
 }
 
@@ -2182,6 +2510,16 @@ mod tests {
                     "rotate",
                     "indexesOf",
                     "interleave",
+                    "map",
+                    "filter",
+                    "reduce",
+                    "find",
+                    "findIndex",
+                    "any",
+                    "all",
+                    "each",
+                    "sortBy",
+                    "groupBy",
                 ],
             ),
             (

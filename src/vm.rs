@@ -105,14 +105,18 @@ impl Vm {
             stack_base: 0,
             tries: Vec::new(),
         });
-        let result = self.execute();
+        let result = self.execute_until(0).map(|_| ());
         // Leave the VM reusable (the REPL keeps globals between inputs).
         self.stack.clear();
         self.frames.clear();
         result
     }
 
-    fn execute(&mut self) -> Result<(), EmError> {
+    /// Run frames until the program finishes (`Ok(None)`) or, for a nested
+    /// callback call, until the frame count drops back to `floor`
+    /// (`Ok(Some(result))`). Errors are only caught by `try` blocks in frames
+    /// above `floor`; anything else is returned to the caller.
+    fn execute_until(&mut self, floor: usize) -> Result<Option<Value>, EmError> {
         'frames: loop {
             let (unit, env) = {
                 let frame = self.frames.last().expect("a frame to run");
@@ -125,7 +129,10 @@ impl Vm {
                 if ip >= chunk.code.len() {
                     // Falling off the end of a chunk returns null.
                     if self.pop_frame(Value::Null) {
-                        return Ok(());
+                        return Ok(None);
+                    }
+                    if floor > 0 && self.frames.len() == floor {
+                        return self.pop().map(Some);
                     }
                     continue 'frames;
                 }
@@ -178,8 +185,8 @@ impl Vm {
                                 other => {
                                     return Err(at(
                                         EmError::new(format!(
-                                            "Cannot set property '{name}' on a {}",
-                                            other.type_name()
+                                            "Cannot set property '{name}' on {}",
+                                            runtime::a_type(other.type_name())
                                         )),
                                         span,
                                     ))
@@ -399,19 +406,8 @@ impl Vm {
                             let iterable = self.pop()?;
                             // Snapshot the array so mutation inside the body does
                             // not disturb the iteration, as the interpreter does.
-                            let items = match &iterable {
-                                Value::Array(a) => a.borrow().clone(),
-                                other => {
-                                    return Err(at(
-                                        EmError::new(format!(
-                                            "Cannot iterate over a {}",
-                                            other.type_name()
-                                        ))
-                                        .with_hint("'for ... in' expects an array."),
-                                        span,
-                                    ))
-                                }
-                            };
+                            let items =
+                                runtime::iteration_items(&iterable).map_err(|e| at(e, span))?;
                             self.stack.push(Value::new_array(items));
                             self.stack.push(Value::Number(0.0));
                         }
@@ -485,10 +481,15 @@ impl Vm {
 
                 match outcome {
                     Ok(Step::Next) => {}
-                    Ok(Step::NewFrame) => continue 'frames,
-                    Ok(Step::Done) => return Ok(()),
+                    Ok(Step::NewFrame) => {
+                        if floor > 0 && self.frames.len() == floor {
+                            return self.pop().map(Some);
+                        }
+                        continue 'frames;
+                    }
+                    Ok(Step::Done) => return Ok(None),
                     Err(error) => {
-                        if !self.unwind(&error) {
+                        if !self.unwind(&error, floor) {
                             return Err(error);
                         }
                         // The handler may live in a different frame (and
@@ -504,8 +505,9 @@ impl Vm {
     /// Find the innermost `try` that can handle `error`, discard any frames
     /// entered since it began, and position that frame at its handler with the
     /// error value on the stack. Returns false when nothing can catch it.
-    fn unwind(&mut self, error: &EmError) -> bool {
-        while let Some(frame) = self.frames.last_mut() {
+    fn unwind(&mut self, error: &EmError, floor: usize) -> bool {
+        while self.frames.len() > floor {
+            let frame = self.frames.last_mut().expect("a frame above the floor");
             if let Some(ctx) = frame.tries.pop() {
                 self.stack.truncate(ctx.stack_height);
                 self.stack
@@ -516,11 +518,31 @@ impl Vm {
             let base = frame.stack_base;
             self.frames.pop();
             self.stack.truncate(base);
-            if self.frames.is_empty() {
-                return false;
-            }
         }
         false
+    }
+
+    /// Call `callee` and run it to completion before returning its result.
+    /// Array methods such as `map` and `filter` use this to invoke user
+    /// callbacks from inside a native method.
+    fn call_sync(
+        &mut self,
+        callee: &Value,
+        args: Vec<Value>,
+        span: Span,
+    ) -> Result<Value, EmError> {
+        let floor = self.frames.len();
+        if !self.call(callee, args, span, "callback")? {
+            // Natives finish immediately and leave their result on the stack.
+            return self.pop();
+        }
+        match self.execute_until(floor)? {
+            Some(value) => Ok(value),
+            None => Err(at(
+                EmError::new("A callback ended the program unexpectedly"),
+                span,
+            )),
+        }
     }
 
     /// Call a value. Returns `true` when a new frame was pushed and the
@@ -617,7 +639,14 @@ impl Vm {
     ) -> Result<bool, EmError> {
         match receiver {
             Value::Array(arr) => {
-                let value = runtime::call_array_method(arr, method, &args, span)?;
+                let callback_result =
+                    runtime::call_array_callback_method(arr, method, &args, span, &mut |f, a| {
+                        self.call_sync(f, a, span)
+                    });
+                let value = match callback_result {
+                    Some(result) => result?,
+                    None => runtime::call_array_method(arr, method, &args, span)?,
+                };
                 self.stack.push(value);
                 Ok(false)
             }
@@ -649,8 +678,8 @@ impl Vm {
             }
             other => Err(at(
                 EmError::new(format!(
-                    "Cannot call method '{method}' on a {}",
-                    other.type_name()
+                    "Cannot call method '{method}' on {}",
+                    runtime::a_type(other.type_name())
                 )),
                 span,
             )),
@@ -767,8 +796,8 @@ fn get_property(base: &Value, name: &str) -> Result<Value, EmError> {
                 .with_hint(format!("An error value has: {}.", "message, code, span"))
         }),
         other => Err(EmError::new(format!(
-            "Cannot access property '{name}' on a {}",
-            other.type_name()
+            "Cannot access property '{name}' on {}",
+            runtime::a_type(other.type_name())
         ))),
     }
 }
@@ -800,8 +829,8 @@ fn get_index(base: &Value, index: &Value) -> Result<Value, EmError> {
             Ok(Value::String(chars[idx as usize].to_string()))
         }
         other => Err(EmError::new(format!(
-            "Cannot index into a {}",
-            other.type_name()
+            "Cannot index into {}",
+            runtime::a_type(other.type_name())
         ))),
     }
 }
@@ -822,8 +851,8 @@ fn set_index(base: &Value, index: &Value, value: Value) -> Result<(), EmError> {
             Ok(())
         }
         other => Err(EmError::new(format!(
-            "Cannot index into a {}",
-            other.type_name()
+            "Cannot index into {}",
+            runtime::a_type(other.type_name())
         ))),
     }
 }

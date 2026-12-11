@@ -36,14 +36,14 @@ function pjHexValue(pjHexValue_digits)
     pjHexValue_value = 0
     pjHexValue_i = pjHexValue_start
     while pjHexValue_i < pjHexValue_digits.length()
-    pjHexValue_digit = pjHexDigit(pjHexValue_digits[pjHexValue_i])
-    if pjHexValue_digit < 0
-        return -1
+        pjHexValue_digit = pjHexDigit(pjHexValue_digits[pjHexValue_i])
+        if pjHexValue_digit < 0
+            return -1
+        end
+        pjHexValue_value = pjHexValue_value * 16 + pjHexValue_digit
+        pjHexValue_i += 1
     end
-    pjHexValue_value = pjHexValue_value * 16 + pjHexValue_digit
-    pjHexValue_i += 1
-end
-return pjHexValue_value
+    return pjHexValue_value
 end
 $- Four lowercase hex digits, matching Rust's `\u{:04x}` writer. -$
 function pjHex4(pjHex4_n)
@@ -51,11 +51,11 @@ function pjHex4(pjHex4_n)
     pjHex4_out = ""
     pjHex4_i = 3
     while pjHex4_i >= 0
-    pjHex4_out = pjHex4_digits[pjHex4_n % 16] + pjHex4_out
-    pjHex4_n = floor(pjHex4_n / 16)
-    pjHex4_i -= 1
-end
-return pjHex4_out
+        pjHex4_out = pjHex4_digits[pjHex4_n % 16] + pjHex4_out
+        pjHex4_n = floor(pjHex4_n / 16)
+        pjHex4_i -= 1
+    end
+    return pjHex4_out
 end
 $- `char::from_u32` accepts scalars only: no surrogates and nothing above U+10FFFF. -$
 function pjIsScalar(pjIsScalar_n)
@@ -75,55 +75,55 @@ function pjUnescape(pjUnescape_text)
     pjUnescape_out = ""
     pjUnescape_i = 0
     while pjUnescape_i < pjUnescape_chars.length()
-    pjUnescape_c = pjUnescape_chars[pjUnescape_i]
-    if pjUnescape_c != "\\"
-        pjUnescape_out += pjUnescape_c
-        pjUnescape_i += 1
-        continue
+        pjUnescape_c = pjUnescape_chars[pjUnescape_i]
+        if pjUnescape_c != "\\"
+            pjUnescape_out += pjUnescape_c
+            pjUnescape_i += 1
+            continue
+        end
+        if pjUnescape_i + 1 >= pjUnescape_chars.length()
+            pjUnescape_out += "\\"
+            pjUnescape_i += 1
+            continue
+        end
+        pjUnescape_next = pjUnescape_chars[pjUnescape_i + 1]
+        if pjUnescape_next == "\""
+            pjUnescape_out += "\""
+            pjUnescape_i += 2
+        else if pjUnescape_next == "\\"
+            pjUnescape_out += "\\"
+            pjUnescape_i += 2
+        else if pjUnescape_next == "n"
+            pjUnescape_out += "\n"
+            pjUnescape_i += 2
+        else if pjUnescape_next == "r"
+            pjUnescape_out += fromCharCode(13)
+            pjUnescape_i += 2
+        else if pjUnescape_next == "t"
+            pjUnescape_out += "\t"
+            pjUnescape_i += 2
+        else if pjUnescape_next == "u"
+            pjUnescape_digits = ""
+            pjUnescape_j = pjUnescape_i + 2
+            while pjUnescape_j < pjUnescape_chars.length() and pjUnescape_j < pjUnescape_i + 6
+                pjUnescape_digits += pjUnescape_chars[pjUnescape_j]
+                pjUnescape_j += 1
+            end
+            pjUnescape_code = pjHexValue(pjUnescape_digits)
+            if pjUnescape_code >= 0 and pjIsScalar(pjUnescape_code)
+                pjUnescape_out += fromCharCode(pjUnescape_code)
+            else
+                pjUnescape_out += "\\u"
+                pjUnescape_out += pjUnescape_digits
+            end
+            pjUnescape_i = pjUnescape_j
+        else
+            pjUnescape_out += "\\"
+            pjUnescape_out += pjUnescape_next
+            pjUnescape_i += 2
+        end
     end
-    if pjUnescape_i + 1 >= pjUnescape_chars.length()
-        pjUnescape_out += "\\"
-        pjUnescape_i += 1
-        continue
-    end
-    pjUnescape_next = pjUnescape_chars[pjUnescape_i + 1]
-    if pjUnescape_next == "\""
-        pjUnescape_out += "\""
-        pjUnescape_i += 2
-    else if pjUnescape_next == "\\"
-        pjUnescape_out += "\\"
-        pjUnescape_i += 2
-    else if pjUnescape_next == "n"
-        pjUnescape_out += "\n"
-        pjUnescape_i += 2
-    else if pjUnescape_next == "r"
-        pjUnescape_out += fromCharCode(13)
-        pjUnescape_i += 2
-    else if pjUnescape_next == "t"
-        pjUnescape_out += "\t"
-        pjUnescape_i += 2
-    else if pjUnescape_next == "u"
-        pjUnescape_digits = ""
-        pjUnescape_j = pjUnescape_i + 2
-        while pjUnescape_j < pjUnescape_chars.length() and pjUnescape_j < pjUnescape_i + 6
-        pjUnescape_digits += pjUnescape_chars[pjUnescape_j]
-        pjUnescape_j += 1
-    end
-    pjUnescape_code = pjHexValue(pjUnescape_digits)
-    if pjUnescape_code >= 0 and pjIsScalar(pjUnescape_code)
-        pjUnescape_out += fromCharCode(pjUnescape_code)
-    else
-        pjUnescape_out += "\\u"
-        pjUnescape_out += pjUnescape_digits
-    end
-    pjUnescape_i = pjUnescape_j
-else
-    pjUnescape_out += "\\"
-    pjUnescape_out += pjUnescape_next
-    pjUnescape_i += 2
-end
-end
-return pjUnescape_out
+    return pjUnescape_out
 end
 $- Trim, strip one pair of surrounding double quotes, then unescape. -$
 function pjParseValue(pjParseValue_raw)
@@ -145,33 +145,33 @@ function pjParse(pjParse_text)
     pjParse_lines = pjParse_text.lines()
     pjParse_i = 0
     while pjParse_i < pjParse_lines.length()
-    pjParse_line = pjParse_lines[pjParse_i].trim()
-    if pjParse_line == "" or pjParse_line.startsWith("#")
-        pjParse_i += 1
-        continue
-    end
-    if pjParse_line.startsWith("[") and pjParse_line.endsWith("]")
-        pjParse_name = pjParse_line.slice(1, pjParse_line.length() - 1).trim()
-        if pjParse_sections.has(pjParse_name) == false
-            pjParse_sections.set(pjParse_name, {})
+        pjParse_line = pjParse_lines[pjParse_i].trim()
+        if pjParse_line == "" or pjParse_line.startsWith("#")
+            pjParse_i += 1
+            continue
         end
-        pjParse_current = pjParse_name
-        pjParse_i += 1
-        continue
-    end
-    pjParse_equals = pjParse_line.indexOf("=")
-    if pjParse_equals >= 0
-        pjParse_key = pjParse_line.slice(0, pjParse_equals).trim()
-        pjParse_value = pjParseValue(pjParse_line.slice(pjParse_equals + 1))
-        if pjParse_current == null
-            pjParse_root.set(pjParse_key, pjParse_value)
-        else
-            pjParse_sections.get(pjParse_current).set(pjParse_key, pjParse_value)
+        if pjParse_line.startsWith("[") and pjParse_line.endsWith("]")
+            pjParse_name = pjParse_line.slice(1, pjParse_line.length() - 1).trim()
+            if pjParse_sections.has(pjParse_name) == false
+                pjParse_sections.set(pjParse_name, {})
+            end
+            pjParse_current = pjParse_name
+            pjParse_i += 1
+            continue
         end
+        pjParse_equals = pjParse_line.indexOf("=")
+        if pjParse_equals >= 0
+            pjParse_key = pjParse_line.slice(0, pjParse_equals).trim()
+            pjParse_value = pjParseValue(pjParse_line.slice(pjParse_equals + 1))
+            if pjParse_current == null
+                pjParse_root.set(pjParse_key, pjParse_value)
+            else
+                pjParse_sections.get(pjParse_current).set(pjParse_key, pjParse_value)
+            end
+        end
+        pjParse_i += 1
     end
-    pjParse_i += 1
-end
-return {root: pjParse_root, sections: pjParse_sections}
+    return {root: pjParse_root, sections: pjParse_sections}
 end
 $- Snapshot and validate the two objects of a parsed config. `op` is the native
    function name used in error messages (name, version, main or write). -$
@@ -313,31 +313,31 @@ function pjSelfTest()
     pjSelfTest_path = os.tempDir() + "/lib_project_selftest_" + os.pid() + ".emc"
     pjSelfTest_i = 0
     while pjSelfTest_i < pjSelfTest_samples.length()
-    pjSelfTest_text = pjSelfTest_samples[pjSelfTest_i]
-    pjSelfTest_pure = pjParse(pjSelfTest_text)
-    pjSelfTest_native = project.parse(pjSelfTest_text)
-    assert(jsonEncode(pjSelfTest_pure) == jsonEncode(pjSelfTest_native), "pjParse mismatch for sample")
-    for pjSelfTest_key in ["name", "version", "main"]
-        if pjSelfTest_key == "name"
-            assert(jsonEncode(pjName(pjSelfTest_pure)) == jsonEncode(project.name(pjSelfTest_native)), "pjName mismatch for sample")
-        else if pjSelfTest_key == "version"
-            assert(jsonEncode(pjVersion(pjSelfTest_pure)) == jsonEncode(project.version(pjSelfTest_native)), "pjVersion mismatch for sample")
-        else
-            assert(jsonEncode(pjMain(pjSelfTest_pure)) == jsonEncode(project.main(pjSelfTest_native)), "pjMain mismatch for sample")
+        pjSelfTest_text = pjSelfTest_samples[pjSelfTest_i]
+        pjSelfTest_pure = pjParse(pjSelfTest_text)
+        pjSelfTest_native = project.parse(pjSelfTest_text)
+        assert(jsonEncode(pjSelfTest_pure) == jsonEncode(pjSelfTest_native), "pjParse mismatch for sample")
+        for pjSelfTest_key in ["name", "version", "main"]
+            if pjSelfTest_key == "name"
+                assert(jsonEncode(pjName(pjSelfTest_pure)) == jsonEncode(project.name(pjSelfTest_native)), "pjName mismatch for sample")
+            else if pjSelfTest_key == "version"
+                assert(jsonEncode(pjVersion(pjSelfTest_pure)) == jsonEncode(project.version(pjSelfTest_native)), "pjVersion mismatch for sample")
+            else
+                assert(jsonEncode(pjMain(pjSelfTest_pure)) == jsonEncode(project.main(pjSelfTest_native)), "pjMain mismatch for sample")
+            end
         end
+        assert(project.write(pjSelfTest_path, pjSelfTest_native), "project.write failed for sample")
+        pjSelfTest_expected = readFile(pjSelfTest_path)
+        assert(pjWrite(pjSelfTest_pure) == pjSelfTest_expected, "pjWrite mismatch for sample")
+        assert(jsonEncode(pjParse(pjSelfTest_expected)) == jsonEncode(project.parse(pjSelfTest_expected)), "round trip mismatch for sample")
+        pjSelfTest_i += 1
     end
-    assert(project.write(pjSelfTest_path, pjSelfTest_native), "project.write failed for sample")
+    pjSelfTest_manifest = {root: {z: 3, name: "Demo", enabled: true, nothing: null, big: 100000000000000000000, small: 0.00001, tricky: "quote \" slash \\ newline \n return " + fromCharCode(13) + " tab \t control " + fromCharCode(31) + " unicode ☺", unicode: "é☺"}, sections: {alpha: {b: "two", a: 1}, empty: {}}}
+    assert(project.write(pjSelfTest_path, pjSelfTest_manifest), "project.write failed for mixed manifest")
     pjSelfTest_expected = readFile(pjSelfTest_path)
-    assert(pjWrite(pjSelfTest_pure) == pjSelfTest_expected, "pjWrite mismatch for sample")
-    assert(jsonEncode(pjParse(pjSelfTest_expected)) == jsonEncode(project.parse(pjSelfTest_expected)), "round trip mismatch for sample")
-    pjSelfTest_i += 1
-end
-pjSelfTest_manifest = {root: {z: 3, name: "Demo", enabled: true, nothing: null, big: 100000000000000000000, small: 0.00001, tricky: "quote \" slash \\ newline \n return " + fromCharCode(13) + " tab \t control " + fromCharCode(31) + " unicode ☺", unicode: "é☺"}, sections: {alpha: {b: "two", a: 1}, empty: {}}}
-assert(project.write(pjSelfTest_path, pjSelfTest_manifest), "project.write failed for mixed manifest")
-pjSelfTest_expected = readFile(pjSelfTest_path)
-assert(pjWrite(pjSelfTest_manifest) == pjSelfTest_expected, "pjWrite mismatch for mixed manifest")
-assert(jsonEncode(pjParse(pjSelfTest_expected)) == jsonEncode(project.parse(pjSelfTest_expected)), "mixed manifest round trip mismatch")
-deleteFile(pjSelfTest_path)
+    assert(pjWrite(pjSelfTest_manifest) == pjSelfTest_expected, "pjWrite mismatch for mixed manifest")
+    assert(jsonEncode(pjParse(pjSelfTest_expected)) == jsonEncode(project.parse(pjSelfTest_expected)), "mixed manifest round trip mismatch")
+    deleteFile(pjSelfTest_path)
 end
 if env("EM_SELFTEST") == "1"
     import project

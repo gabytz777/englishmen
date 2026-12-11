@@ -130,36 +130,36 @@ function lx_ends_expression(type)
 end
 function lx_skip_to_eol(lx)
     while lx_peek(lx, 0) != "" and lx_peek(lx, 0) != "\n"
-    lx_advance(lx)
-end
+        lx_advance(lx)
+    end
 end
 function lx_skip_space(lx)
     while true
-    c = lx_peek(lx, 0)
-    if c == " " or c == "\t" or (c != "" and charCode(c) == 13)
-        lx_advance(lx)
-    else if c == "$" and lx_peek(lx, 1) == "-"
-        cl = lx.line
-        cc = lx.col
-        lx_advance(lx)
-        lx_advance(lx)
-        closed = false
-        while lx_peek(lx, 0) != ""
-        ch = lx_advance(lx)
-        if ch == "-" and lx_peek(lx, 0) == "$"
+        c = lx_peek(lx, 0)
+        if c == " " or c == "\t" or (c != "" and charCode(c) == 13)
             lx_advance(lx)
-            closed = true
-            break
+        else if c == "$" and lx_peek(lx, 1) == "-"
+            cl = lx.line
+            cc = lx.col
+            lx_advance(lx)
+            lx_advance(lx)
+            closed = false
+            while lx_peek(lx, 0) != ""
+                ch = lx_advance(lx)
+                if ch == "-" and lx_peek(lx, 0) == "$"
+                    lx_advance(lx)
+                    closed = true
+                    break
+                end
+            end
+            if not closed
+                lx_fail(lx, cl, cc, "Unterminated comment")
+                return null
+            end
+        else
+            return true
         end
     end
-    if not closed
-        lx_fail(lx, cl, cc, "Unterminated comment")
-        return null
-    end
-else
-    return true
-end
-end
 end
 function lx_read_number(lx, line, col)
     c = lx_peek(lx, 0)
@@ -177,259 +177,259 @@ function lx_read_number(lx, line, col)
         lx_advance(lx)
         digits = ""
         while lx_peek(lx, 0) != ""
-        d = lx_peek(lx, 0)
-        if d == "_"
+            d = lx_peek(lx, 0)
+            if d == "_"
+                lx_advance(lx)
+            else if lx_digit_value(d) >= 0 and lx_digit_value(d) < radix
+                digits += d
+                lx_advance(lx)
+            else
+                break
+            end
+        end
+        if digits == ""
+            lx_fail(lx, line, col, "Invalid numeric literal")
+            return null
+        end
+        return lx_token(lx, "Number", parseInt(digits, radix), line, col)
+    end
+    text = ""
+    lastWasDigit = false
+    while lx_peek(lx, 0) != ""
+        c = lx_peek(lx, 0)
+        if lx_is_digit(c)
+            text += c
             lx_advance(lx)
-        else if lx_digit_value(d) >= 0 and lx_digit_value(d) < radix
-            digits += d
+            lastWasDigit = true
+        else if c == "_" and lastWasDigit and lx_is_digit(lx_peek(lx, 1))
             lx_advance(lx)
+            lastWasDigit = false
         else
             break
         end
     end
-    if digits == ""
-        lx_fail(lx, line, col, "Invalid numeric literal")
-        return null
-    end
-    return lx_token(lx, "Number", parseInt(digits, radix), line, col)
-end
-text = ""
-lastWasDigit = false
-while lx_peek(lx, 0) != ""
-c = lx_peek(lx, 0)
-if lx_is_digit(c)
-    text += c
-    lx_advance(lx)
-    lastWasDigit = true
-else if c == "_" and lastWasDigit and lx_is_digit(lx_peek(lx, 1))
-    lx_advance(lx)
-    lastWasDigit = false
-else
-    break
-end
-end
-if lx_peek(lx, 0) == "." and lx_is_digit(lx_peek(lx, 1))
-    text += "."
-    lx_advance(lx)
-    while lx_peek(lx, 0) != ""
-    c = lx_peek(lx, 0)
-    if lx_is_digit(c)
-        text += c
+    if lx_peek(lx, 0) == "." and lx_is_digit(lx_peek(lx, 1))
+        text += "."
         lx_advance(lx)
-    else if c == "_" and lx_is_digit(lx_peek(lx, 1))
-        lx_advance(lx)
-    else
-        break
+        while lx_peek(lx, 0) != ""
+            c = lx_peek(lx, 0)
+            if lx_is_digit(c)
+                text += c
+                lx_advance(lx)
+            else if c == "_" and lx_is_digit(lx_peek(lx, 1))
+                lx_advance(lx)
+            else
+                break
+            end
+        end
     end
-end
-end
-if lx_peek(lx, 0) == "e" or lx_peek(lx, 0) == "E"
-    expLine = lx.line
-    expCol = lx.col
-    lx_advance(lx)
-    exponent = ""
-    if lx_peek(lx, 0) == "+" or lx_peek(lx, 0) == "-"
-        exponent += lx_advance(lx)
-    end
-    sawDigit = false
-    while lx_peek(lx, 0) != ""
-    c = lx_peek(lx, 0)
-    if lx_is_digit(c)
-        exponent += c
+    if lx_peek(lx, 0) == "e" or lx_peek(lx, 0) == "E"
+        expLine = lx.line
+        expCol = lx.col
         lx_advance(lx)
-        sawDigit = true
-    else if c == "_" and sawDigit and lx_is_digit(lx_peek(lx, 1))
-        lx_advance(lx)
-    else
-        break
+        exponent = ""
+        if lx_peek(lx, 0) == "+" or lx_peek(lx, 0) == "-"
+            exponent += lx_advance(lx)
+        end
+        sawDigit = false
+        while lx_peek(lx, 0) != ""
+            c = lx_peek(lx, 0)
+            if lx_is_digit(c)
+                exponent += c
+                lx_advance(lx)
+                sawDigit = true
+            else if c == "_" and sawDigit and lx_is_digit(lx_peek(lx, 1))
+                lx_advance(lx)
+            else
+                break
+            end
+        end
+        if not sawDigit
+            lx_fail(lx, expLine, expCol, "Invalid exponent in numeric literal")
+            return null
+        end
+        text += "e"
+        text += exponent
     end
-end
-if not sawDigit
-    lx_fail(lx, expLine, expCol, "Invalid exponent in numeric literal")
-    return null
-end
-text += "e"
-text += exponent
-end
-return lx_token(lx, "Number", parseFloat(text), line, col)
+    return lx_token(lx, "Number", parseFloat(text), line, col)
 end
 function lx_read_interpolation(lx, stringLine, stringCol, exprLine, exprCol)
     raw = ""
     depth = 0
     closed = false
     while lx_peek(lx, 0) != ""
-    c = lx_peek(lx, 0)
-    if c == "\\"
-        raw += lx_advance(lx)
-        if lx_peek(lx, 0) != ""
+        c = lx_peek(lx, 0)
+        if c == "\\"
+            raw += lx_advance(lx)
+            if lx_peek(lx, 0) != ""
+                raw += lx_advance(lx)
+            end
+        else if c == "\""
+            raw += lx_advance(lx)
+            while lx_peek(lx, 0) != ""
+                q = lx_advance(lx)
+                raw += q
+                if q == "\""
+                    break
+                end
+                if q == "\\" and lx_peek(lx, 0) != ""
+                    raw += lx_advance(lx)
+                end
+            end
+        else if c == "$" and lx_peek(lx, 1) == "-"
+            raw += lx_advance(lx)
+            raw += lx_advance(lx)
+            while lx_peek(lx, 0) != ""
+                h = lx_advance(lx)
+                raw += h
+                if h == "-" and lx_peek(lx, 0) == "$"
+                    raw += lx_advance(lx)
+                    break
+                end
+            end
+        else if c == "\{"
+            depth += 1
+            raw += lx_advance(lx)
+        else if c == "\}"
+            lx_advance(lx)
+            if depth == 0
+                closed = true
+                break
+            end
+            depth -= 1
+            raw += "\}"
+        else
             raw += lx_advance(lx)
         end
-    else if c == "\""
-        raw += lx_advance(lx)
-        while lx_peek(lx, 0) != ""
-        q = lx_advance(lx)
-        raw += q
-        if q == "\""
-            break
+    end
+    if not closed
+        lx_fail(lx, exprLine, exprCol, "Unclosed interpolation")
+        return null
+    end
+    fragment = pLex(raw)
+    if pLexFailure != null
+        lx.err = pLexFailure
+        return null
+    end
+    fixed = []
+    for t in fragment
+        line = exprLine + t.line - 1
+        col = t.col
+        if t.line == 1
+            col = exprCol + t.col - 1
         end
-        if q == "\\" and lx_peek(lx, 0) != ""
-            raw += lx_advance(lx)
+        fixedTok = {type: t.type, value: t.value, line: line, col: col}
+        if t.type == "CompoundAssign"
+            fixedTok.op = t.op
         end
+        fixed.add(fixedTok)
     end
-else if c == "$" and lx_peek(lx, 1) == "-"
-    raw += lx_advance(lx)
-    raw += lx_advance(lx)
-    while lx_peek(lx, 0) != ""
-    h = lx_advance(lx)
-    raw += h
-    if h == "-" and lx_peek(lx, 0) == "$"
-        raw += lx_advance(lx)
-        break
-    end
-end
-else if c == "\{"
-depth += 1
-raw += lx_advance(lx)
-else if c == "\}"
-lx_advance(lx)
-if depth == 0
-    closed = true
-    break
-end
-depth -= 1
-raw += "\}"
-else
-    raw += lx_advance(lx)
-end
-end
-if not closed
-    lx_fail(lx, exprLine, exprCol, "Unclosed interpolation")
-    return null
-end
-fragment = pLex(raw)
-if pLexFailure != null
-    lx.err = pLexFailure
-    return null
-end
-fixed = []
-for t in fragment
-    line = exprLine + t.line - 1
-    col = t.col
-    if t.line == 1
-        col = exprCol + t.col - 1
-    end
-    fixedTok = {type: t.type, value: t.value, line: line, col: col}
-    if t.type == "CompoundAssign"
-        fixedTok.op = t.op
-    end
-    fixed.add(fixedTok)
-end
-return fixed
+    return fixed
 end
 function lx_read_string(lx, line, col)
     lx_advance(lx)
     literal = ""
     parts = []
     while true
-    c = lx_advance(lx)
-    if c == ""
-        lx_fail(lx, line, col, "Unterminated string literal")
-        return null
-    end
-    if c == "\""
-        break
-    end
-    if c == "\\"
-        e = lx_advance(lx)
-        if e == ""
+        c = lx_advance(lx)
+        if c == ""
             lx_fail(lx, line, col, "Unterminated string literal")
             return null
         end
-        if e == "n"
-            literal += "\n"
-        else if e == "t"
-            literal += "\t"
-        else if e == "r"
-            literal += ""
-        else if e == "0"
-            literal += fromCharCode(0)
-        else if e == "u"
-            if lx_peek(lx, 0) != "\{"
-                lx_fail(lx, line, col, "Invalid unicode escape")
+        if c == "\""
+            break
+        end
+        if c == "\\"
+            e = lx_advance(lx)
+            if e == ""
+                lx_fail(lx, line, col, "Unterminated string literal")
                 return null
             end
-            lx_advance(lx)
-            hex = ""
-            closed = false
-            while lx_peek(lx, 0) != ""
-            h = lx_advance(lx)
-            if h == "\}"
-                closed = true
-                break
+            if e == "n"
+                literal += "\n"
+            else if e == "t"
+                literal += "\t"
+            else if e == "r"
+                literal += ""
+            else if e == "0"
+                literal += fromCharCode(0)
+            else if e == "u"
+                if lx_peek(lx, 0) != "\{"
+                    lx_fail(lx, line, col, "Invalid unicode escape")
+                    return null
+                end
+                lx_advance(lx)
+                hex = ""
+                closed = false
+                while lx_peek(lx, 0) != ""
+                    h = lx_advance(lx)
+                    if h == "\}"
+                        closed = true
+                        break
+                    end
+                    if lx_digit_value(h) < 0
+                        lx_fail(lx, line, col, "Invalid unicode escape")
+                        return null
+                    end
+                    hex += h
+                end
+                code = -1
+                if closed and len(hex) > 0
+                    code = parseInt(hex, 16)
+                end
+                if not closed or code < 0 or code > 1114111 or (code >= 55296 and code <= 57343)
+                    lx_fail(lx, line, col, "Invalid unicode escape")
+                    return null
+                end
+                literal += fromCharCode(code)
+            else if e == "\""
+                literal += "\""
+            else if e == "\\"
+                literal += "\\"
+            else if e == "\{"
+                literal += "\{"
+            else if e == "\}"
+                literal += "\}"
+            else
+                literal += e
             end
-            if lx_digit_value(h) < 0
-                lx_fail(lx, line, col, "Invalid unicode escape")
-                return null
+        else if c == "\{"
+            if lx_peek(lx, 0) == "\{"
+                lx_advance(lx)
+                literal += "\{"
+            else
+                if len(literal) > 0
+                    parts.add({type: "Literal", value: literal})
+                    literal = ""
+                end
+                exprLine = lx.line
+                exprCol = lx.col
+                fragment = lx_read_interpolation(lx, line, col, exprLine, exprCol)
+                if lx.err != null
+                    return null
+                end
+                if len(fragment) == 0 or fragment[0].type == "Eof"
+                    lx_fail(lx, exprLine, exprCol, "Empty interpolation")
+                    return null
+                end
+                parts.add({type: "Expr", value: fragment})
             end
-            hex += h
+        else if c == "\}"
+            if lx_peek(lx, 0) == "\}"
+                lx_advance(lx)
+            end
+            literal += "\}"
+        else
+            literal += c
         end
-        code = -1
-        if closed and len(hex) > 0
-            code = parseInt(hex, 16)
-        end
-        if not closed or code < 0 or code > 1114111 or (code >= 55296 and code <= 57343)
-            lx_fail(lx, line, col, "Invalid unicode escape")
-            return null
-        end
-        literal += fromCharCode(code)
-    else if e == "\""
-        literal += "\""
-    else if e == "\\"
-        literal += "\\"
-    else if e == "\{"
-        literal += "\{"
-    else if e == "\}"
-        literal += "\}"
-    else
-        literal += e
     end
-else if c == "\{"
-    if lx_peek(lx, 0) == "\{"
-        lx_advance(lx)
-        literal += "\{"
-    else
-        if len(literal) > 0
+    if len(parts) == 0
+        return lx_token(lx, "String", literal, line, col)
+    end
+    if len(literal) > 0
         parts.add({type: "Literal", value: literal})
-        literal = ""
     end
-    exprLine = lx.line
-    exprCol = lx.col
-    fragment = lx_read_interpolation(lx, line, col, exprLine, exprCol)
-    if lx.err != null
-        return null
-    end
-    if len(fragment) == 0 or fragment[0].type == "Eof"
-        lx_fail(lx, exprLine, exprCol, "Empty interpolation")
-        return null
-    end
-    parts.add({type: "Expr", value: fragment})
-end
-else if c == "\}"
-if lx_peek(lx, 0) == "\}"
-    lx_advance(lx)
-end
-literal += "\}"
-else
-    literal += c
-end
-end
-if len(parts) == 0
-    return lx_token(lx, "String", literal, line, col)
-end
-if len(literal) > 0
-    parts.add({type: "Literal", value: literal})
-end
-return lx_token(lx, "Interpolated", parts, line, col)
+    return lx_token(lx, "Interpolated", parts, line, col)
 end
 function lx_compound(lx, op, line, col)
     t = lx_token(lx, "CompoundAssign", op, line, col)
@@ -619,78 +619,78 @@ end
 function lx_read_identifier(lx, line, col)
     word = ""
     while lx_is_alpha(lx_peek(lx, 0)) or lx_is_digit(lx_peek(lx, 0))
-    word += lx_advance(lx)
-end
-tokType = lx_keyword_type(word)
-if tokType == null
-    tokType = "Identifier"
-end
-return lx_token(lx, tokType, word, line, col)
+        word += lx_advance(lx)
+    end
+    tokType = lx_keyword_type(word)
+    if tokType == null
+        tokType = "Identifier"
+    end
+    return lx_token(lx, tokType, word, line, col)
 end
 function pLex(source)
     pLexFailure = null
     lx = {chars: source.split(""), i: 0, line: 1, col: 1, tokens: [], err: null}
     while true
-    if lx_skip_space(lx) == null
-        break
-    end
-    line = lx.line
-    col = lx.col
-    c = lx_peek(lx, 0)
-    if c == ""
-        lx_token(lx, "Eof", null, line, col)
-        break
-    end
-    if c == "\n"
-        lx_advance(lx)
-        lx_token(lx, "Newline", null, line, col)
-        continue
-    end
-    if c == "#"
-        lx_skip_to_eol(lx)
-        continue
-    end
-    if c == "/" and lx_peek(lx, 1) == "/" and lx_peek(lx, 2) != "="
-        isOperator = false
-        if len(lx.tokens) > 0
-            previous = lx.tokens[len(lx.tokens) - 1]
-            if lx_ends_expression(previous.type) and previous.line == lx.line
-                isOperator = true
-            end
+        if lx_skip_space(lx) == null
+            break
         end
-        if not isOperator
+        line = lx.line
+        col = lx.col
+        c = lx_peek(lx, 0)
+        if c == ""
+            lx_token(lx, "Eof", null, line, col)
+            break
+        end
+        if c == "\n"
+            lx_advance(lx)
+            lx_token(lx, "Newline", null, line, col)
+            continue
+        end
+        if c == "#"
             lx_skip_to_eol(lx)
             continue
         end
-    end
-    if lx_is_digit(c)
-        lx_read_number(lx, line, col)
+        if c == "/" and lx_peek(lx, 1) == "/" and lx_peek(lx, 2) != "="
+            isOperator = false
+            if len(lx.tokens) > 0
+                previous = lx.tokens[len(lx.tokens) - 1]
+                if lx_ends_expression(previous.type) and previous.line == lx.line
+                    isOperator = true
+                end
+            end
+            if not isOperator
+                lx_skip_to_eol(lx)
+                continue
+            end
+        end
+        if lx_is_digit(c)
+            lx_read_number(lx, line, col)
+            if lx.err != null
+                break
+            end
+            continue
+        end
+        if c == "\""
+            lx_read_string(lx, line, col)
+            if lx.err != null
+                break
+            end
+            continue
+        end
+        if lx_is_alpha(c)
+            lx_read_identifier(lx, line, col)
+            continue
+        end
+        lx_read_symbol(lx, line, col)
         if lx.err != null
             break
         end
-        continue
     end
-    if c == "\""
-        lx_read_string(lx, line, col)
-        if lx.err != null
-            break
-        end
-        continue
-    end
-    if lx_is_alpha(c)
-        lx_read_identifier(lx, line, col)
-        continue
-    end
-    lx_read_symbol(lx, line, col)
     if lx.err != null
-        break
+        pLexFailure = lx.err
+        return null
     end
-end
-if lx.err != null
-    pLexFailure = lx.err
-    return null
-end
-return lx.tokens
+    return lx.tokens
 end
 $- ---------- Parser state and token helpers ---------- -$
 function p_span(tok)
@@ -732,8 +732,8 @@ function p_matches(type)
 end
 function p_skip_newlines()
     while p_check("Newline")
-    p_advance()
-end
+        p_advance()
+    end
 end
 function p_describe(tok)
     if tok.type == "Number"
@@ -874,27 +874,27 @@ function p_parse_program()
     statements = []
     p_skip_newlines()
     while not p_at_end()
-    stmt = p_statement()
-    if parseState.err != null
-        return null
+        stmt = p_statement()
+        if parseState.err != null
+            return null
+        end
+        statements.add(stmt)
+        p_skip_newlines()
     end
-    statements.add(stmt)
-    p_skip_newlines()
-end
-return statements
+    return statements
 end
 function p_parse_block_until(terminators)
     statements = []
     p_skip_newlines()
     while not terminators.contains(p_type()) and not p_at_end()
-    stmt = p_statement()
-    if parseState.err != null
-        return null
+        stmt = p_statement()
+        if parseState.err != null
+            return null
+        end
+        statements.add(stmt)
+        p_skip_newlines()
     end
-    statements.add(stmt)
-    p_skip_newlines()
-end
-return statements
+    return statements
 end
 function p_repeat_is_call()
     if not p_check("Repeat")
@@ -909,20 +909,20 @@ function p_repeat_is_call()
     depth = 0
     i = parseState.pos + 1
     while i < len(parseState.tokens)
-    t = parseState.tokens[i].type
-    if t == "LParen"
-        depth += 1
-    else if t == "RParen"
-        depth -= 1
-        if depth == 0
-            return false
+        t = parseState.tokens[i].type
+        if t == "LParen"
+            depth += 1
+        else if t == "RParen"
+            depth -= 1
+            if depth == 0
+                return false
+            end
+        else if t == "Comma" and depth == 1
+            return true
         end
-    else if t == "Comma" and depth == 1
-        return true
+        i += 1
     end
-    i += 1
-end
-return false
+    return false
 end
 function p_parse_test()
     tok = p_peek()
@@ -1045,39 +1045,39 @@ function p_parse_if()
     branches.add({condition: condition, body: body})
     elseBody = null
     while p_check("Else")
-    p_advance()
-    if p_check("If")
         p_advance()
-        nextCondition = p_expression()
-        if parseState.err != null
-            return null
+        if p_check("If")
+            p_advance()
+            nextCondition = p_expression()
+            if parseState.err != null
+                return null
+            end
+            if p_end_of_statement() == null
+                return null
+            end
+            nextBody = p_parse_block_until(["Else", "End"])
+            if parseState.err != null
+                return null
+            end
+            branches.add({condition: nextCondition, body: nextBody})
+        else
+            if p_end_of_statement() == null
+                return null
+            end
+            elseBody = p_parse_block_until(["End"])
+            if parseState.err != null
+                return null
+            end
+            break
         end
-        if p_end_of_statement() == null
-            return null
-        end
-        nextBody = p_parse_block_until(["Else", "End"])
-        if parseState.err != null
-            return null
-        end
-        branches.add({condition: nextCondition, body: nextBody})
-    else
-        if p_end_of_statement() == null
+    end
+    if p_expect("End", "to close 'if'") == null
         return null
     end
-    elseBody = p_parse_block_until(["End"])
-    if parseState.err != null
+    if p_end_of_statement() == null
         return null
     end
-    break
-end
-end
-if p_expect("End", "to close 'if'") == null
-    return null
-end
-if p_end_of_statement() == null
-    return null
-end
-return {kind: "If", span: span, branches: branches, else: elseBody}
+    return {kind: "If", span: span, branches: branches, else: elseBody}
 end
 function p_parse_function()
     tok = p_peek()
@@ -1093,36 +1093,36 @@ function p_parse_function()
     params = []
     if not p_check("RParen")
         while true
-        param = p_expect_identifier("in parameter list")
-        if parseState.err != null
-            return null
-        end
-        params.add(param)
-        if not p_matches("Comma")
-            break
+            param = p_expect_identifier("in parameter list")
+            if parseState.err != null
+                return null
+            end
+            params.add(param)
+            if not p_matches("Comma")
+                break
+            end
         end
     end
-end
-if p_expect("RParen", "to close parameter list") == null
-    return null
-end
-if p_end_of_statement() == null
-    return null
-end
-outerDepth = parseState.loopDepth
-parseState.loopDepth = 0
-body = p_parse_block_until(["End"])
-parseState.loopDepth = outerDepth
-if parseState.err != null
-    return null
-end
-if p_expect("End", "to close function") == null
-    return null
-end
-if p_end_of_statement() == null
-    return null
-end
-return {kind: "FunctionDef", span: span, name: name, params: params, body: body}
+    if p_expect("RParen", "to close parameter list") == null
+        return null
+    end
+    if p_end_of_statement() == null
+        return null
+    end
+    outerDepth = parseState.loopDepth
+    parseState.loopDepth = 0
+    body = p_parse_block_until(["End"])
+    parseState.loopDepth = outerDepth
+    if parseState.err != null
+        return null
+    end
+    if p_expect("End", "to close function") == null
+        return null
+    end
+    if p_end_of_statement() == null
+        return null
+    end
+    return {kind: "FunctionDef", span: span, name: name, params: params, body: body}
 end
 function p_parse_repeat()
     tok = p_peek()
@@ -1301,15 +1301,15 @@ function p_or()
         return null
     end
     while p_check("Or") or p_check("OrElse")
-    tok = p_peek()
-    p_advance()
-    right = p_bit_or()
-    if parseState.err != null
-        return null
+        tok = p_peek()
+        p_advance()
+        right = p_bit_or()
+        if parseState.err != null
+            return null
+        end
+        left = p_binary("or", left, right, tok)
     end
-    left = p_binary("or", left, right, tok)
-end
-return left
+    return left
 end
 function p_bit_or()
     left = p_bit_xor()
@@ -1317,15 +1317,15 @@ function p_bit_or()
         return null
     end
     while p_check("BitOr")
-    tok = p_peek()
-    p_advance()
-    right = p_bit_xor()
-    if parseState.err != null
-        return null
+        tok = p_peek()
+        p_advance()
+        right = p_bit_xor()
+        if parseState.err != null
+            return null
+        end
+        left = p_binary("|", left, right, tok)
     end
-    left = p_binary("|", left, right, tok)
-end
-return left
+    return left
 end
 function p_bit_xor()
     left = p_bit_and()
@@ -1333,15 +1333,15 @@ function p_bit_xor()
         return null
     end
     while p_check("BitXor")
-    tok = p_peek()
-    p_advance()
-    right = p_bit_and()
-    if parseState.err != null
-        return null
+        tok = p_peek()
+        p_advance()
+        right = p_bit_and()
+        if parseState.err != null
+            return null
+        end
+        left = p_binary("^", left, right, tok)
     end
-    left = p_binary("^", left, right, tok)
-end
-return left
+    return left
 end
 function p_bit_and()
     left = p_shift()
@@ -1349,15 +1349,15 @@ function p_bit_and()
         return null
     end
     while p_check("BitAnd")
-    tok = p_peek()
-    p_advance()
-    right = p_shift()
-    if parseState.err != null
-        return null
+        tok = p_peek()
+        p_advance()
+        right = p_shift()
+        if parseState.err != null
+            return null
+        end
+        left = p_binary("&", left, right, tok)
     end
-    left = p_binary("&", left, right, tok)
-end
-return left
+    return left
 end
 function p_shift()
     left = p_and()
@@ -1365,19 +1365,19 @@ function p_shift()
         return null
     end
     while p_check("Shl") or p_check("Shr")
-    tok = p_peek()
-    op = "<<"
-    if tok.type == "Shr"
-        op = ">>"
+        tok = p_peek()
+        op = "<<"
+        if tok.type == "Shr"
+            op = ">>"
+        end
+        p_advance()
+        right = p_and()
+        if parseState.err != null
+            return null
+        end
+        left = p_binary(op, left, right, tok)
     end
-    p_advance()
-    right = p_and()
-    if parseState.err != null
-        return null
-    end
-    left = p_binary(op, left, right, tok)
-end
-return left
+    return left
 end
 function p_and()
     left = p_not()
@@ -1385,15 +1385,15 @@ function p_and()
         return null
     end
     while p_check("And") or p_check("AndAlso")
-    tok = p_peek()
-    p_advance()
-    right = p_not()
-    if parseState.err != null
-        return null
+        tok = p_peek()
+        p_advance()
+        right = p_not()
+        if parseState.err != null
+            return null
+        end
+        left = p_binary("and", left, right, tok)
     end
-    left = p_binary("and", left, right, tok)
-end
-return left
+    return left
 end
 function p_not()
     if p_check("Not") or p_check("Bang")
@@ -1413,37 +1413,37 @@ function p_comparison()
         return null
     end
     while true
-    tok = p_peek()
-    op = ""
-    if tok.type == "Eq"
-        op = "=="
+        tok = p_peek()
+        op = ""
+        if tok.type == "Eq"
+            op = "=="
+        end
+        if tok.type == "NotEq"
+            op = "!="
+        end
+        if tok.type == "Gt"
+            op = ">"
+        end
+        if tok.type == "Lt"
+            op = "<"
+        end
+        if tok.type == "GtEq"
+            op = ">="
+        end
+        if tok.type == "LtEq"
+            op = "<="
+        end
+        if op == ""
+            break
+        end
+        p_advance()
+        right = p_additive()
+        if parseState.err != null
+            return null
+        end
+        left = p_binary(op, left, right, tok)
     end
-    if tok.type == "NotEq"
-        op = "!="
-    end
-    if tok.type == "Gt"
-        op = ">"
-    end
-    if tok.type == "Lt"
-        op = "<"
-    end
-    if tok.type == "GtEq"
-        op = ">="
-    end
-    if tok.type == "LtEq"
-        op = "<="
-    end
-    if op == ""
-        break
-    end
-    p_advance()
-    right = p_additive()
-    if parseState.err != null
-        return null
-    end
-    left = p_binary(op, left, right, tok)
-end
-return left
+    return left
 end
 function p_additive()
     left = p_multiplicative()
@@ -1451,19 +1451,19 @@ function p_additive()
         return null
     end
     while p_check("Plus") or p_check("Minus")
-    tok = p_peek()
-    op = "+"
-    if tok.type == "Minus"
-        op = "-"
+        tok = p_peek()
+        op = "+"
+        if tok.type == "Minus"
+            op = "-"
+        end
+        p_advance()
+        right = p_multiplicative()
+        if parseState.err != null
+            return null
+        end
+        left = p_binary(op, left, right, tok)
     end
-    p_advance()
-    right = p_multiplicative()
-    if parseState.err != null
-        return null
-    end
-    left = p_binary(op, left, right, tok)
-end
-return left
+    return left
 end
 function p_multiplicative()
     left = p_unary()
@@ -1471,31 +1471,31 @@ function p_multiplicative()
         return null
     end
     while true
-    tok = p_peek()
-    op = ""
-    if tok.type == "Star"
-        op = "*"
+        tok = p_peek()
+        op = ""
+        if tok.type == "Star"
+            op = "*"
+        end
+        if tok.type == "Slash"
+            op = "/"
+        end
+        if tok.type == "Percent"
+            op = "%"
+        end
+        if tok.type == "FloorDiv" or tok.type == "Div"
+            op = "//"
+        end
+        if op == ""
+            break
+        end
+        p_advance()
+        right = p_unary()
+        if parseState.err != null
+            return null
+        end
+        left = p_binary(op, left, right, tok)
     end
-    if tok.type == "Slash"
-        op = "/"
-    end
-    if tok.type == "Percent"
-        op = "%"
-    end
-    if tok.type == "FloorDiv" or tok.type == "Div"
-        op = "//"
-    end
-    if op == ""
-        break
-    end
-    p_advance()
-    right = p_unary()
-    if parseState.err != null
-        return null
-    end
-    left = p_binary(op, left, right, tok)
-end
-return left
+    return left
 end
 function p_unary()
     if p_check("Minus") or p_check("Not") or p_check("Bang") or p_check("BitNot")
@@ -1539,20 +1539,20 @@ function p_call_args()
     callArgs = []
     if not p_check("RParen")
         while true
-        arg = p_expression()
-        if parseState.err != null
-            return null
-        end
-        callArgs.add(arg)
-        if not p_matches("Comma")
-            break
+            arg = p_expression()
+            if parseState.err != null
+                return null
+            end
+            callArgs.add(arg)
+            if not p_matches("Comma")
+                break
+            end
         end
     end
-end
-if p_expect("RParen", "to close argument list") == null
-    return null
-end
-return callArgs
+    if p_expect("RParen", "to close argument list") == null
+        return null
+    end
+    return callArgs
 end
 function p_postfix()
     expr = p_primary()
@@ -1560,52 +1560,52 @@ function p_postfix()
         return null
     end
     while true
-    if p_matches("Dot")
-        name = p_expect_member_name("after '.'")
-        if parseState.err != null
-            return null
-        end
-        if p_check("LParen")
+        if p_matches("Dot")
+            name = p_expect_member_name("after '.'")
+            if parseState.err != null
+                return null
+            end
+            if p_check("LParen")
+                callArgs = p_call_args()
+                if parseState.err != null
+                    return null
+                end
+                expr = {kind: "MethodCall", receiver: expr, name: name, args: callArgs}
+            else
+                expr = {kind: "PropertyAccess", base: expr, name: name}
+            end
+        else if p_matches("LBracket")
+            index = p_expression()
+            if parseState.err != null
+                return null
+            end
+            if p_expect("RBracket", "to close index expression") == null
+                return null
+            end
+            expr = {kind: "Index", base: expr, index: index}
+        else if p_check("LParen")
             callArgs = p_call_args()
             if parseState.err != null
                 return null
             end
-            expr = {kind: "MethodCall", receiver: expr, name: name, args: callArgs}
+            expr = {kind: "Call", callee: expr, args: callArgs}
+        else if p_check("PlusPlus") or p_check("MinusMinus")
+            tok = p_peek()
+            op = "++"
+            if tok.type == "MinusMinus"
+                op = "--"
+            end
+            target = p_to_assignable(expr, p_span(tok))
+            if parseState.err != null
+                return null
+            end
+            p_advance()
+            expr = {kind: "Postfix", op: op, target: target, span: p_span(tok)}
         else
-            expr = {kind: "PropertyAccess", base: expr, name: name}
+            break
         end
-    else if p_matches("LBracket")
-        index = p_expression()
-        if parseState.err != null
-            return null
-        end
-        if p_expect("RBracket", "to close index expression") == null
-            return null
-        end
-        expr = {kind: "Index", base: expr, index: index}
-    else if p_check("LParen")
-        callArgs = p_call_args()
-        if parseState.err != null
-            return null
-        end
-        expr = {kind: "Call", callee: expr, args: callArgs}
-    else if p_check("PlusPlus") or p_check("MinusMinus")
-        tok = p_peek()
-        op = "++"
-        if tok.type == "MinusMinus"
-            op = "--"
-        end
-        target = p_to_assignable(expr, p_span(tok))
-        if parseState.err != null
-            return null
-        end
-        p_advance()
-        expr = {kind: "Postfix", op: op, target: target, span: p_span(tok)}
-    else
-        break
     end
-end
-return expr
+    return expr
 end
 function p_parse_interpolated(parts, outerSpan)
     hasExpression = false
@@ -1742,23 +1742,23 @@ function p_array_literal()
     p_skip_newlines()
     if not p_check("RBracket")
         while true
-        p_skip_newlines()
-        item = p_expression()
-        if parseState.err != null
-            return null
-        end
-        items.add(item)
-        p_skip_newlines()
-        if not p_matches("Comma")
-            break
+            p_skip_newlines()
+            item = p_expression()
+            if parseState.err != null
+                return null
+            end
+            items.add(item)
+            p_skip_newlines()
+            if not p_matches("Comma")
+                break
+            end
         end
     end
-end
-p_skip_newlines()
-if p_expect("RBracket", "to close array literal") == null
-    return null
-end
-return {kind: "Array", items: items}
+    p_skip_newlines()
+    if p_expect("RBracket", "to close array literal") == null
+        return null
+    end
+    return {kind: "Array", items: items}
 end
 function p_object_literal()
     if p_expect("LBrace", "to start object literal") == null
@@ -1768,31 +1768,31 @@ function p_object_literal()
     p_skip_newlines()
     if not p_check("RBrace")
         while true
-        p_skip_newlines()
-        name = p_expect_member_name("as object key")
-        if parseState.err != null
-            return null
-        end
-        if p_expect("Colon", "after object key") == null
-            return null
-        end
-        p_skip_newlines()
-        value = p_expression()
-        if parseState.err != null
-            return null
-        end
-        fields.add({name: name, value: value})
-        p_skip_newlines()
-        if not p_matches("Comma")
-            break
+            p_skip_newlines()
+            name = p_expect_member_name("as object key")
+            if parseState.err != null
+                return null
+            end
+            if p_expect("Colon", "after object key") == null
+                return null
+            end
+            p_skip_newlines()
+            value = p_expression()
+            if parseState.err != null
+                return null
+            end
+            fields.add({name: name, value: value})
+            p_skip_newlines()
+            if not p_matches("Comma")
+                break
+            end
         end
     end
-end
-p_skip_newlines()
-if p_expect("RBrace", "to close object literal") == null
-    return null
-end
-return {kind: "Object", fields: fields}
+    p_skip_newlines()
+    if p_expect("RBrace", "to close object literal") == null
+        return null
+    end
+    return {kind: "Object", fields: fields}
 end
 function pParse(tokens)
     parseState = {tokens: tokens, pos: 0, loopDepth: 0, err: null}
@@ -1818,22 +1818,22 @@ function find_source_path()
     if scriptIndex >= 0
         i = scriptIndex + 1
         while i < len(argv)
+            candidate = argv[i]
+            if not candidate.startsWith("-") and candidate != "run"
+                return candidate
+            end
+            i += 1
+        end
+    end
+    i = len(argv) - 1
+    while i >= 0
         candidate = argv[i]
-        if not candidate.startsWith("-") and candidate != "run"
+        if not candidate.startsWith("-") and candidate != "run" and not candidate.endsWith("parser.enm") and not candidate.endsWith("/em") and not candidate.endsWith("em.exe")
             return candidate
         end
-        i += 1
+        i -= 1
     end
-end
-i = len(argv) - 1
-while i >= 0
-candidate = argv[i]
-if not candidate.startsWith("-") and candidate != "run" and not candidate.endsWith("parser.enm") and not candidate.endsWith("/em") and not candidate.endsWith("em.exe")
-    return candidate
-end
-i -= 1
-end
-return null
+    return null
 end
 path = find_source_path()
 if path == null

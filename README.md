@@ -147,7 +147,7 @@ When a newer stable release exists, the next command prints a one-line notice
 on stdout:
 
 ```text
-Update available: v3.1.0 (you have v3.0.0). Run 'em update' to install.
+Update available: v3.2.0 (you have v3.1.0). Run 'em update' to install.
 ```
 
 Automatic checks are quiet, bounded by a short timeout, and never fail a
@@ -333,10 +333,13 @@ em hello.enm --interpret
 ```bash
 em run hello.enm            # Same as `em hello.enm`; accepts .enm or .emb
 em check hello.enm          # Report syntax/compiler errors without writing files
+em check src/               # Check every .enm file under a directory
 em test [path]              # Run `test "name" ... end` blocks with TAP output
 em fmt hello.enm            # Format in place; --check only reports differences
-em eval '1 + 2'             # Compile and run a one-line program
+em fmt .                    # Format every .enm file in the project
+em eval '1 + 2'             # Compile and run a one-line program; prints 3
 em doc                      # Print the built-in language quick reference
+em doc math                 # List a module's functions (or a type's methods)
 em add <name>               # Add a project dependency
 em remove <name>            # Remove a project dependency
 em install                  # Install project dependencies (or the runtime)

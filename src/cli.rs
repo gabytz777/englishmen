@@ -10,11 +10,12 @@ use crate::error::{EmError, Span};
 use crate::installer;
 use crate::interpreter::Interpreter;
 use crate::lexer::{tokenize, InterpPart, SpannedToken, Token};
+use crate::modules;
 use crate::packages;
 use crate::parser::parse;
 use crate::repl;
 use crate::updater;
-use crate::value::Snapshot;
+use crate::value::{Snapshot, Value};
 use crate::vm::Vm;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -146,10 +147,11 @@ Usage:
     em run-fixed <file.emb>   Run bytecode without consulting a source file
     em build [file.enm]       Compile to bytecode (defaults to the project main)
     em test [path]            Run test blocks discovered in .enm files
-    em check <file.enm>       Check syntax and compilation; write nothing
-    em fmt <file.enm>         Format source (--check verifies without writing)
+    em check <file.enm|dir>   Check syntax and compilation; write nothing
+    em fmt <file.enm|dir>     Format source (--check verifies without writing)
     em eval "<source>"        Compile and run a one-line program
-    em doc                    Print the language quick reference
+    em doc [topic]            Print the language quick reference, or the
+                              functions of a module, type or 'builtins'
     em abi [--check|--version N]
                               Show the stable C ABI or check conformance
     em new [name]             Create a new project
@@ -1009,6 +1011,8 @@ fn print_check_help() {
         r#"Englishmen syntax checker
 
     em check <file.enm>       Lex, parse and compile the file without writing
+    em check <dir> [more...]  Check every .enm file under the directories and
+                              files named (recursively)
     em check --help           Show this help
 
 'em check' reports syntax and compilation errors but never creates or changes
@@ -1024,42 +1028,67 @@ fn cmd_check(args: &[String]) -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    let mut file: Option<&str> = None;
+    let mut targets: Vec<&str> = Vec::new();
     for arg in args {
         if arg.starts_with('-') {
             eprintln!("Error: Unknown check option '{arg}'\n");
             print_check_help();
             return ExitCode::FAILURE;
         }
-        if file.is_some() {
-            eprintln!("Error: 'em check' takes at most one source file");
-            return ExitCode::FAILURE;
-        }
-        file = Some(arg);
+        targets.push(arg);
     }
-    let Some(file) = file else {
+    if targets.is_empty() {
         eprintln!("Error: 'em check' needs a file to check\n");
         print_check_help();
         return ExitCode::FAILURE;
-    };
-
-    let path = Path::new(file);
-    if path.extension().and_then(|e| e.to_str()) == Some("em") {
-        return legacy_extension_notice(path);
     }
-    let (source, filename) = match read_source(path) {
-        Some(pair) => pair,
-        None => return ExitCode::FAILURE,
+    if let [single] = targets.as_slice() {
+        let path = Path::new(single);
+        if path.extension().and_then(|e| e.to_str()) == Some("em") {
+            return legacy_extension_notice(path);
+        }
+    }
+    let files = match source_files(&targets) {
+        Ok(files) => files,
+        Err(message) => {
+            eprintln!("Error: {message}");
+            return ExitCode::FAILURE;
+        }
     };
-    let program = match front_end(&source, &filename) {
-        Ok(p) => p,
-        Err(()) => return ExitCode::FAILURE,
+    let qualify = files.len() > 1;
+    let failed = files
+        .iter()
+        .filter(|path| !check_one(path, qualify))
+        .count();
+    if files.len() > 1 {
+        println!(
+            "Checked {} files: {} OK, {} with errors",
+            files.len(),
+            files.len() - failed,
+            failed
+        );
+    }
+    if failed == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+/// Check one source file, printing its result. Returns whether it is clean.
+fn check_one(path: &Path, qualify: bool) -> bool {
+    let Some((source, _)) = read_source(path) else {
+        return false;
+    };
+    let filename = source_label(path, qualify);
+    let Ok(program) = front_end(&source, &filename) else {
+        return false;
     };
     let chunk = match compiler::compile(&program) {
         Ok(chunk) => chunk,
         Err(e) => {
             eprintln!("{}", e.render(&filename, &source));
-            return ExitCode::FAILURE;
+            return false;
         }
     };
     println!(
@@ -1067,7 +1096,60 @@ fn cmd_check(args: &[String]) -> ExitCode {
         program.len(),
         count_instructions(&chunk)
     );
-    ExitCode::SUCCESS
+    true
+}
+
+/// The name `em check`/`em fmt` show for a file: just the file name for a
+/// single file, or the path as found when several files are processed (so
+/// files with the same name in different folders can be told apart).
+fn source_label(path: &Path, qualify: bool) -> String {
+    if qualify {
+        path.display().to_string()
+    } else {
+        display_name(path)
+    }
+}
+
+/// Expand command-line targets into `.enm` files. A directory is searched
+/// recursively (sorted, skipping hidden folders, `target` and installed
+/// `em_modules`); a file is taken as named.
+fn source_files(targets: &[&str]) -> Result<Vec<PathBuf>, String> {
+    let mut files = Vec::new();
+    for target in targets {
+        let path = Path::new(target);
+        if path.is_dir() {
+            let before = files.len();
+            collect_enm_files(path, &mut files)?;
+            if files.len() == before {
+                return Err(format!("No .enm files found in '{}'", path.display()));
+            }
+        } else {
+            files.push(path.to_path_buf());
+        }
+    }
+    Ok(files)
+}
+
+fn collect_enm_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+    let entries =
+        std::fs::read_dir(dir).map_err(|e| format!("Could not list '{}': {e}", dir.display()))?;
+    let mut paths: Vec<PathBuf> = entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
+    paths.sort();
+    for path in paths {
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if path.is_dir() {
+            if name.starts_with('.') || name == "target" || name == "em_modules" {
+                continue;
+            }
+            collect_enm_files(&path, out)?;
+        } else if path.extension().and_then(|e| e.to_str()) == Some("enm") {
+            out.push(path);
+        }
+    }
+    Ok(())
 }
 
 fn print_fmt_help() {
@@ -1076,6 +1158,9 @@ fn print_fmt_help() {
 
     em fmt <file.enm>         Format the file in place
     em fmt <file.enm> --check Report whether formatting would change the file
+    em fmt <dir> [more...]    Format every .enm file under the directories
+                              and files named (recursively; hidden folders,
+                              target and em_modules are skipped)
     em fmt --help             Show this help
 
 Formatting is deterministic: blocks are indented with four spaces, operators
@@ -1085,7 +1170,7 @@ written; the command exits nonzero when the file is not formatted.
     );
 }
 
-/// `em fmt <file.enm> [--check]` — deterministic source formatting.
+/// `em fmt <file.enm|dir>... [--check]` — deterministic source formatting.
 fn cmd_fmt(args: &[String]) -> ExitCode {
     if args.iter().any(|a| matches!(a.as_str(), "--help" | "-h")) {
         print_fmt_help();
@@ -1093,7 +1178,7 @@ fn cmd_fmt(args: &[String]) -> ExitCode {
     }
 
     let mut check_only = false;
-    let mut file: Option<&str> = None;
+    let mut targets: Vec<&str> = Vec::new();
     for arg in args {
         match arg.as_str() {
             "--check" => check_only = true,
@@ -1102,56 +1187,92 @@ fn cmd_fmt(args: &[String]) -> ExitCode {
                 print_fmt_help();
                 return ExitCode::FAILURE;
             }
-            other => {
-                if file.is_some() {
-                    eprintln!("Error: 'em fmt' takes at most one source file");
-                    return ExitCode::FAILURE;
-                }
-                file = Some(other);
-            }
+            other => targets.push(other),
         }
     }
-    let Some(file) = file else {
+    if targets.is_empty() {
         eprintln!("Error: 'em fmt' needs a file to format\n");
         print_fmt_help();
         return ExitCode::FAILURE;
-    };
-
-    let path = Path::new(file);
-    if path.extension().and_then(|e| e.to_str()) == Some("em") {
-        return legacy_extension_notice(path);
     }
-    let (source, filename) = match read_source(path) {
-        Some(pair) => pair,
-        None => return ExitCode::FAILURE,
+    if let [single] = targets.as_slice() {
+        let path = Path::new(single);
+        if path.extension().and_then(|e| e.to_str()) == Some("em") {
+            return legacy_extension_notice(path);
+        }
+    }
+    let files = match source_files(&targets) {
+        Ok(files) => files,
+        Err(message) => {
+            eprintln!("Error: {message}");
+            return ExitCode::FAILURE;
+        }
     };
+    let mut failed = 0;
+    let mut changed = 0;
+    let qualify = files.len() > 1;
+    for path in &files {
+        match fmt_one(path, check_only, qualify) {
+            Some(true) => changed += 1,
+            Some(false) => {}
+            None => failed += 1,
+        }
+    }
+    if files.len() > 1 {
+        let verb = if check_only {
+            "need formatting"
+        } else {
+            "formatted"
+        };
+        println!(
+            "{} files: {changed} {verb}, {} unchanged{}",
+            files.len(),
+            files.len() - changed - failed,
+            if failed > 0 {
+                format!(", {failed} with errors")
+            } else {
+                String::new()
+            }
+        );
+    }
+    if failed > 0 || (check_only && changed > 0) {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+/// Format (or, with `check_only`, inspect) one file. Returns `Some(true)` when
+/// it needed formatting, `Some(false)` when it was already formatted and
+/// `None` when it could not be read, parsed or written.
+fn fmt_one(path: &Path, check_only: bool, qualify: bool) -> Option<bool> {
+    let (source, _) = read_source(path)?;
+    let filename = source_label(path, qualify);
     // Never "format" broken source: a half-written program must stay as the
     // user wrote it so the diagnostic points at their text, not our rewrite.
-    if front_end(&source, &filename).is_err() {
-        return ExitCode::FAILURE;
-    }
+    front_end(&source, &filename).ok()?;
     let formatted = match format_source(&source) {
         Ok(text) => text,
         Err(e) => {
             eprintln!("{}", e.render(&filename, &source));
-            return ExitCode::FAILURE;
+            return None;
         }
     };
 
     if formatted == source {
         println!("{filename} is already formatted");
-        return ExitCode::SUCCESS;
+        return Some(false);
     }
     if check_only {
         println!("{filename} is not formatted");
-        return ExitCode::FAILURE;
+        return Some(true);
     }
     if let Err(e) = std::fs::write(path, &formatted) {
         eprintln!("Error: Could not write '{}': {e}", path.display());
-        return ExitCode::FAILURE;
+        return None;
     }
     println!("Formatted {filename}");
-    ExitCode::SUCCESS
+    Some(true)
 }
 
 fn print_eval_help() {
@@ -1163,6 +1284,8 @@ fn print_eval_help() {
 
 The source is compiled and executed exactly like a '.enm' file; errors are
 reported against the name '<eval>'. Extra arguments are joined with spaces.
+When the source ends with a bare expression, its value is printed:
+'em eval 2 + 3' prints 5. Calls that return null print nothing.
 "#
     );
 }
@@ -1180,10 +1303,13 @@ fn cmd_eval(args: &[String]) -> ExitCode {
     }
     let source = args.join(" ");
     let filename = "<eval>";
-    let program = match front_end(&source, filename) {
+    let mut program = match front_end(&source, filename) {
         Ok(p) => p,
         Err(()) => return ExitCode::FAILURE,
     };
+    // `em eval '1 + 2'` shows 3: a trailing bare expression is printed, the
+    // same way the REPL shows it. `say(...)` and null results print nothing.
+    let echo = crate::repl::capture_trailing_expression(&mut program);
     let chunk = match compiler::compile(&program) {
         Ok(chunk) => chunk,
         Err(e) => {
@@ -1195,6 +1321,11 @@ fn cmd_eval(args: &[String]) -> ExitCode {
     if let Err(e) = vm.run(chunk) {
         eprintln!("{}", e.render(filename, &source));
         return ExitCode::FAILURE;
+    }
+    if echo {
+        if let Some(value) = crate::repl::take_echo_value(&vm) {
+            println!("{}", value.display());
+        }
     }
     ExitCode::SUCCESS
 }
@@ -1208,7 +1339,8 @@ Keywords
     while / break / continue Conditional loops and loop control
     repeat <count> ... end   Counted loop
     for <name> in <list> ... end
-                             Loop over the items of an array
+                             Loop over array items, string characters or
+                             object keys
     function ... end         Function definition
     return [value]           Return from a function
     import <module>          Load a standard module
@@ -1258,7 +1390,7 @@ Builtins
     84 global builtins       Conversions, collections, strings, math, files, JSON
 
 Methods
-    array (29)               add, push, rotate, indexesOf, interleave, ...
+    array (39)               add, push, map, filter, reduce, sortBy, ...
     object (13)              keys, values, pick, omit, entries, ...
     string (29)              upper, lower, swapCase, isBlank, truncate, ...
     number (17)              isEven, toFixed, toOctal, toDegrees, ...
@@ -1304,16 +1436,131 @@ Run 'em --help' for CLI commands.
 "#;
 
 fn cmd_doc(args: &[String]) -> ExitCode {
-    for arg in args {
-        if matches!(arg.as_str(), "--help" | "-h") {
-            println!("    em doc                    Print the language quick reference");
-            return ExitCode::SUCCESS;
-        }
-        eprintln!("Error: Unknown doc option '{arg}'\n");
+    if args.iter().any(|a| matches!(a.as_str(), "--help" | "-h")) {
+        print_doc_help();
+        return ExitCode::SUCCESS;
+    }
+    if let Some(option) = args.iter().find(|a| a.starts_with('-')) {
+        eprintln!("Error: Unknown doc option '{option}'\n");
+        print_doc_help();
         return ExitCode::FAILURE;
     }
-    println!("{}", LANGUAGE_DOC.trim_end());
-    ExitCode::SUCCESS
+    match args {
+        [] => {
+            println!("{}", LANGUAGE_DOC.trim_end());
+            ExitCode::SUCCESS
+        }
+        [topic] => match doc_topic_lines(topic) {
+            Some(lines) => {
+                for line in lines {
+                    println!("{line}");
+                }
+                ExitCode::SUCCESS
+            }
+            None => {
+                eprintln!("Error: No documentation for '{topic}'\n");
+                let mut topics: Vec<&str> =
+                    vec!["builtins", "array", "string", "object", "number", "boolean"];
+                topics.extend(modules::STD_MODULES.iter().copied());
+                if let Some(hint) = crate::error::suggest_closest(topic, topics.iter()) {
+                    eprintln!("Did you mean 'em doc {hint}'?\n");
+                }
+                print_doc_help();
+                ExitCode::FAILURE
+            }
+        },
+        _ => {
+            eprintln!("Error: 'em doc' takes at most one topic\n");
+            print_doc_help();
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn print_doc_help() {
+    let mut modules_list: Vec<&str> = modules::STD_MODULES.to_vec();
+    modules_list.sort_unstable();
+    println!(
+        "Englishmen documentation
+
+    em doc                    Print the language quick reference
+    em doc builtins           List every global builtin function
+    em doc <type>             List the methods of array, string, object,
+                              number or boolean values
+    em doc <module>           List a standard module's functions and values
+
+Modules: {}",
+        modules_list.join(", ")
+    );
+}
+
+/// The lines `em doc <topic>` prints, or `None` for an unknown topic.
+fn doc_topic_lines(topic: &str) -> Option<Vec<String>> {
+    if topic == "builtins" {
+        let mut names: Vec<String> = crate::builtins::globals().into_keys().collect();
+        names.sort();
+        let mut lines = vec![format!("Global builtins ({}):", names.len())];
+        lines.extend(wrap_names(&names));
+        return Some(lines);
+    }
+    if let Some(methods) = crate::runtime::method_names(topic) {
+        let kind = if topic == "bool" { "boolean" } else { topic };
+        let mut lines = vec![format!("{kind} methods ({}):", methods.len())];
+        let names: Vec<String> = methods.iter().map(|m| m.to_string()).collect();
+        lines.extend(wrap_names(&names));
+        return Some(lines);
+    }
+    if !modules::STD_MODULES.contains(&topic) {
+        return None;
+    }
+    let Some(Value::Object(fields)) = modules::load_module(topic) else {
+        return None;
+    };
+    let fields = fields.borrow();
+    let mut functions = Vec::new();
+    let mut values = Vec::new();
+    for (name, value) in fields.iter() {
+        match value {
+            Value::Native(_) | Value::Function(_) | Value::Compiled(_) | Value::BoundMethod(_) => {
+                functions.push(name.clone())
+            }
+            other => values.push(format!("    {topic}.{name} = {}", other.debug_display())),
+        }
+    }
+    let mut lines = vec![format!("Module '{topic}' (import {topic})")];
+    if !functions.is_empty() {
+        lines.push(String::new());
+        lines.push(format!("Functions ({}):", functions.len()));
+        lines.extend(wrap_names(&functions));
+    }
+    if !values.is_empty() {
+        lines.push(String::new());
+        lines.push(format!("Values ({}):", values.len()));
+        lines.extend(values);
+    }
+    Some(lines)
+}
+
+/// Lay names out as comma-separated lines of at most ~76 columns.
+fn wrap_names(names: &[String]) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut current = String::from("   ");
+    for (index, name) in names.iter().enumerate() {
+        let piece = if index + 1 < names.len() {
+            format!(" {name},")
+        } else {
+            format!(" {name}")
+        };
+        if current.len() + piece.len() > 78 && current.trim().len() > 0 {
+            lines.push(current);
+            current = String::from("   ");
+        }
+        current.push_str(&piece);
+    }
+    if !current.trim().is_empty() {
+        lines.push(current);
+    }
+    lines
 }
 
 /// `em abi` reports the stable C ABI implemented by this core and checks that
@@ -2208,7 +2455,6 @@ fn render_format(
     let mut out = String::new();
     let mut comment_index = 0;
     let mut indent = 0usize;
-    let mut pending_else = false;
 
     for line in &groups {
         while let Some(comment) = comments.get(comment_index) {
@@ -2229,8 +2475,9 @@ fn render_format(
         let ends_block = matches!(first_token, Token::End);
         let is_else_if = matches!(first_token, Token::Else)
             && matches!(line.tokens.get(1).map(|t| &t.token), Some(Token::If));
-        let plain_else = matches!(first_token, Token::Else) && !is_else_if;
-        let continuation_if = pending_else && matches!(first_token, Token::If);
+        // `catch` splits a `try` block exactly like a plain `else` splits an `if`.
+        let plain_else = (matches!(first_token, Token::Else) && !is_else_if)
+            || matches!(first_token, Token::Catch);
         let mut level = indent;
         if ends_block || plain_else || is_else_if {
             level = level.saturating_sub(1);
@@ -2263,19 +2510,24 @@ fn render_format(
 
         if ends_block {
             indent = indent.saturating_sub(1);
-        } else if is_else_if || continuation_if {
+        } else if is_else_if {
             // A single `end` closes the whole chain, so an `else if` line
             // keeps the indent of the `if` that started it.
         } else if plain_else {
             indent = level + 1;
         } else if matches!(
             first_token,
-            Token::If | Token::Function | Token::Class | Token::For
+            Token::If
+                | Token::Function
+                | Token::Class
+                | Token::For
+                | Token::While
+                | Token::Try
+                | Token::Test
         ) || (matches!(first_token, Token::Repeat) && !repeat_line_is_call(&line.tokens))
         {
             indent += 1;
         }
-        pending_else = plain_else;
     }
 
     for (i, comment) in comments.iter().enumerate() {
@@ -2638,6 +2890,26 @@ mod tests {
         assert_eq!(
             format_source(source).unwrap(),
             "if false\n    say(1)\nelse if true\n    say(2)\nelse\n    say(3)\nend\n"
+        );
+    }
+
+    #[test]
+    fn formatter_indents_an_if_nested_under_a_plain_else() {
+        // `else` followed by `if` on the next line is a nested `if` with its
+        // own `end`, not an `else if` chain.
+        let source = "if a\nsay(1)\nelse\nif b\nsay(2)\nend\nsay(3)\nend\nsay(4)\n";
+        assert_eq!(
+            format_source(source).unwrap(),
+            "if a\n    say(1)\nelse\n    if b\n        say(2)\n    end\n    say(3)\nend\nsay(4)\n"
+        );
+    }
+
+    #[test]
+    fn formatter_indents_while_try_catch_and_test_blocks() {
+        let source = "while x\nx -= 1\nend\ntry\nraise \"a\"\ncatch e\nsay(e)\nend\ntest \"t\"\nassert(true)\nend\n";
+        assert_eq!(
+            format_source(source).unwrap(),
+            "while x\n    x -= 1\nend\ntry\n    raise \"a\"\ncatch e\n    say(e)\nend\ntest \"t\"\n    assert(true)\nend\n"
         );
     }
 

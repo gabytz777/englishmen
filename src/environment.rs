@@ -81,6 +81,11 @@ impl Environment {
         self.vars.borrow_mut().insert(name.to_string(), value);
     }
 
+    /// Remove a variable from the *current* scope, returning its value.
+    pub fn remove(&self, name: &str) -> Option<Value> {
+        self.vars.borrow_mut().remove(name)
+    }
+
     pub fn has(&self, name: &str) -> bool {
         if self.vars.borrow().contains_key(name) {
             return true;

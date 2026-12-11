@@ -50,14 +50,14 @@ function ppcHexValue(ppcHexValue_digits)
     ppcHexValue_value = 0
     ppcHexValue_i = ppcHexValue_start
     while ppcHexValue_i < ppcHexValue_digits.length()
-    ppcHexValue_digit = ppcHexDigit(ppcHexValue_digits[ppcHexValue_i])
-    if ppcHexValue_digit < 0
-        return -1
+        ppcHexValue_digit = ppcHexDigit(ppcHexValue_digits[ppcHexValue_i])
+        if ppcHexValue_digit < 0
+            return -1
+        end
+        ppcHexValue_value = ppcHexValue_value * 16 + ppcHexValue_digit
+        ppcHexValue_i += 1
     end
-    ppcHexValue_value = ppcHexValue_value * 16 + ppcHexValue_digit
-    ppcHexValue_i += 1
-end
-return ppcHexValue_value
+    return ppcHexValue_value
 end
 $- Four lowercase hex digits, matching Rust's `\u{:04x}` writer. -$
 function ppcHex4(ppcHex4_n)
@@ -65,11 +65,11 @@ function ppcHex4(ppcHex4_n)
     ppcHex4_out = ""
     ppcHex4_i = 3
     while ppcHex4_i >= 0
-    ppcHex4_out = ppcHex4_digits[ppcHex4_n % 16] + ppcHex4_out
-    ppcHex4_n = floor(ppcHex4_n / 16)
-    ppcHex4_i -= 1
-end
-return ppcHex4_out
+        ppcHex4_out = ppcHex4_digits[ppcHex4_n % 16] + ppcHex4_out
+        ppcHex4_n = floor(ppcHex4_n / 16)
+        ppcHex4_i -= 1
+    end
+    return ppcHex4_out
 end
 $- `char::from_u32` accepts scalars only: no surrogates and nothing above U+10FFFF. -$
 function ppcIsScalar(ppcIsScalar_n)
@@ -89,55 +89,55 @@ function ppcUnescape(ppcUnescape_text)
     ppcUnescape_out = ""
     ppcUnescape_i = 0
     while ppcUnescape_i < ppcUnescape_chars.length()
-    ppcUnescape_c = ppcUnescape_chars[ppcUnescape_i]
-    if ppcUnescape_c != "\\"
-        ppcUnescape_out += ppcUnescape_c
-        ppcUnescape_i += 1
-        continue
+        ppcUnescape_c = ppcUnescape_chars[ppcUnescape_i]
+        if ppcUnescape_c != "\\"
+            ppcUnescape_out += ppcUnescape_c
+            ppcUnescape_i += 1
+            continue
+        end
+        if ppcUnescape_i + 1 >= ppcUnescape_chars.length()
+            ppcUnescape_out += "\\"
+            ppcUnescape_i += 1
+            continue
+        end
+        ppcUnescape_next = ppcUnescape_chars[ppcUnescape_i + 1]
+        if ppcUnescape_next == "\""
+            ppcUnescape_out += "\""
+            ppcUnescape_i += 2
+        else if ppcUnescape_next == "\\"
+            ppcUnescape_out += "\\"
+            ppcUnescape_i += 2
+        else if ppcUnescape_next == "n"
+            ppcUnescape_out += "\n"
+            ppcUnescape_i += 2
+        else if ppcUnescape_next == "r"
+            ppcUnescape_out += fromCharCode(13)
+            ppcUnescape_i += 2
+        else if ppcUnescape_next == "t"
+            ppcUnescape_out += "\t"
+            ppcUnescape_i += 2
+        else if ppcUnescape_next == "u"
+            ppcUnescape_digits = ""
+            ppcUnescape_j = ppcUnescape_i + 2
+            while ppcUnescape_j < ppcUnescape_chars.length() and ppcUnescape_j < ppcUnescape_i + 6
+                ppcUnescape_digits += ppcUnescape_chars[ppcUnescape_j]
+                ppcUnescape_j += 1
+            end
+            ppcUnescape_code = ppcHexValue(ppcUnescape_digits)
+            if ppcUnescape_code >= 0 and ppcIsScalar(ppcUnescape_code)
+                ppcUnescape_out += fromCharCode(ppcUnescape_code)
+            else
+                ppcUnescape_out += "\\u"
+                ppcUnescape_out += ppcUnescape_digits
+            end
+            ppcUnescape_i = ppcUnescape_j
+        else
+            ppcUnescape_out += "\\"
+            ppcUnescape_out += ppcUnescape_next
+            ppcUnescape_i += 2
+        end
     end
-    if ppcUnescape_i + 1 >= ppcUnescape_chars.length()
-        ppcUnescape_out += "\\"
-        ppcUnescape_i += 1
-        continue
-    end
-    ppcUnescape_next = ppcUnescape_chars[ppcUnescape_i + 1]
-    if ppcUnescape_next == "\""
-        ppcUnescape_out += "\""
-        ppcUnescape_i += 2
-    else if ppcUnescape_next == "\\"
-        ppcUnescape_out += "\\"
-        ppcUnescape_i += 2
-    else if ppcUnescape_next == "n"
-        ppcUnescape_out += "\n"
-        ppcUnescape_i += 2
-    else if ppcUnescape_next == "r"
-        ppcUnescape_out += fromCharCode(13)
-        ppcUnescape_i += 2
-    else if ppcUnescape_next == "t"
-        ppcUnescape_out += "\t"
-        ppcUnescape_i += 2
-    else if ppcUnescape_next == "u"
-        ppcUnescape_digits = ""
-        ppcUnescape_j = ppcUnescape_i + 2
-        while ppcUnescape_j < ppcUnescape_chars.length() and ppcUnescape_j < ppcUnescape_i + 6
-        ppcUnescape_digits += ppcUnescape_chars[ppcUnescape_j]
-        ppcUnescape_j += 1
-    end
-    ppcUnescape_code = ppcHexValue(ppcUnescape_digits)
-    if ppcUnescape_code >= 0 and ppcIsScalar(ppcUnescape_code)
-        ppcUnescape_out += fromCharCode(ppcUnescape_code)
-    else
-        ppcUnescape_out += "\\u"
-        ppcUnescape_out += ppcUnescape_digits
-    end
-    ppcUnescape_i = ppcUnescape_j
-else
-    ppcUnescape_out += "\\"
-    ppcUnescape_out += ppcUnescape_next
-    ppcUnescape_i += 2
-end
-end
-return ppcUnescape_out
+    return ppcUnescape_out
 end
 $- Trim, strip one pair of surrounding double quotes, then unescape. -$
 function ppcParseValue(ppcParseValue_raw)
@@ -159,33 +159,33 @@ function ppcParse(ppcParse_text)
     ppcParse_lines = ppcParse_text.lines()
     ppcParse_i = 0
     while ppcParse_i < ppcParse_lines.length()
-    ppcParse_line = ppcParse_lines[ppcParse_i].trim()
-    if ppcParse_line == "" or ppcParse_line.startsWith("#")
-        ppcParse_i += 1
-        continue
-    end
-    if ppcParse_line.startsWith("[") and ppcParse_line.endsWith("]")
-        ppcParse_name = ppcParse_line.slice(1, ppcParse_line.length() - 1).trim()
-        if ppcParse_sections.has(ppcParse_name) == false
-            ppcParse_sections.set(ppcParse_name, {})
+        ppcParse_line = ppcParse_lines[ppcParse_i].trim()
+        if ppcParse_line == "" or ppcParse_line.startsWith("#")
+            ppcParse_i += 1
+            continue
         end
-        ppcParse_current = ppcParse_name
-        ppcParse_i += 1
-        continue
-    end
-    ppcParse_equals = ppcParse_line.indexOf("=")
-    if ppcParse_equals >= 0
-        ppcParse_key = ppcParse_line.slice(0, ppcParse_equals).trim()
-        ppcParse_value = ppcParseValue(ppcParse_line.slice(ppcParse_equals + 1))
-        if ppcParse_current == null
-            ppcParse_root.set(ppcParse_key, ppcParse_value)
-        else
-            ppcParse_sections.get(ppcParse_current).set(ppcParse_key, ppcParse_value)
+        if ppcParse_line.startsWith("[") and ppcParse_line.endsWith("]")
+            ppcParse_name = ppcParse_line.slice(1, ppcParse_line.length() - 1).trim()
+            if ppcParse_sections.has(ppcParse_name) == false
+                ppcParse_sections.set(ppcParse_name, {})
+            end
+            ppcParse_current = ppcParse_name
+            ppcParse_i += 1
+            continue
         end
+        ppcParse_equals = ppcParse_line.indexOf("=")
+        if ppcParse_equals >= 0
+            ppcParse_key = ppcParse_line.slice(0, ppcParse_equals).trim()
+            ppcParse_value = ppcParseValue(ppcParse_line.slice(ppcParse_equals + 1))
+            if ppcParse_current == null
+                ppcParse_root.set(ppcParse_key, ppcParse_value)
+            else
+                ppcParse_sections.get(ppcParse_current).set(ppcParse_key, ppcParse_value)
+            end
+        end
+        ppcParse_i += 1
     end
-    ppcParse_i += 1
-end
-return {root: ppcParse_root, sections: ppcParse_sections}
+    return {root: ppcParse_root, sections: ppcParse_sections}
 end
 $- Snapshot and validate the two objects of a parsed config. `op` is the native
    function name used in error messages (name, version, main, get, section,
@@ -456,31 +456,31 @@ function ppcCowRender(ppcCowRender_message)
     ppcCowRender_count = ppcCowRender_lines.length()
     ppcCowRender_i = 0
     while ppcCowRender_i < ppcCowRender_count
-    ppcCowRender_line = ppcCowRender_lines[ppcCowRender_i]
-    ppcCowRender_pad = ppcCowRender_max - ppcCowRender_line.chars().length()
-    if ppcCowRender_pad < 0
-        ppcCowRender_pad = 0
+        ppcCowRender_line = ppcCowRender_lines[ppcCowRender_i]
+        ppcCowRender_pad = ppcCowRender_max - ppcCowRender_line.chars().length()
+        if ppcCowRender_pad < 0
+            ppcCowRender_pad = 0
+        end
+        ppcCowRender_padded = ppcCowRender_line + " ".repeat(ppcCowRender_pad)
+        if ppcCowRender_count == 1
+            ppcCowRender_left = "<"
+            ppcCowRender_right = ">"
+        else if ppcCowRender_i == 0
+            ppcCowRender_left = "/"
+            ppcCowRender_right = "\\"
+        else if ppcCowRender_i == ppcCowRender_count - 1
+            ppcCowRender_left = "\\"
+            ppcCowRender_right = "/"
+        else
+            ppcCowRender_left = "|"
+            ppcCowRender_right = "|"
+        end
+        ppcCowRender_out += ppcCowRender_left + " " + ppcCowRender_padded + " " + ppcCowRender_right + "\n"
+        ppcCowRender_i += 1
     end
-    ppcCowRender_padded = ppcCowRender_line + " ".repeat(ppcCowRender_pad)
-    if ppcCowRender_count == 1
-        ppcCowRender_left = "<"
-        ppcCowRender_right = ">"
-    else if ppcCowRender_i == 0
-        ppcCowRender_left = "/"
-        ppcCowRender_right = "\\"
-    else if ppcCowRender_i == ppcCowRender_count - 1
-        ppcCowRender_left = "\\"
-        ppcCowRender_right = "/"
-    else
-        ppcCowRender_left = "|"
-        ppcCowRender_right = "|"
-    end
-    ppcCowRender_out += ppcCowRender_left + " " + ppcCowRender_padded + " " + ppcCowRender_right + "\n"
-    ppcCowRender_i += 1
-end
-ppcCowRender_out += " " + "-".repeat(ppcCowRender_border) + "\n"
-ppcCowRender_out += "        \\   ^__^\n         \\  (oo)\\_______\n            (__)\\       )\\/\\\n                ||----w |\n                ||     ||\n"
-return ppcCowRender_out
+    ppcCowRender_out += " " + "-".repeat(ppcCowRender_border) + "\n"
+    ppcCowRender_out += "        \\   ^__^\n         \\  (oo)\\_______\n            (__)\\       )\\/\\\n                ||----w |\n                ||     ||\n"
+    return ppcCowRender_out
 end
 $- `say` matches the native module: `println!("{}", render(text))`. -$
 function ppcCowSay(ppcCowSay_text)
@@ -500,36 +500,36 @@ function ppcSelfTest()
     ppcSelfTest_b = host.tempDir() + "/pure_project_cowsay_b_" + toString(host.pid()) + ".emc"
     ppcSelfTest_i = 0
     while ppcSelfTest_i < ppcSelfTest_samples.length()
-    ppcSelfTest_text = ppcSelfTest_samples[ppcSelfTest_i]
-    ppcSelfTest_pure = ppcSelfTest_project.parse(ppcSelfTest_text)
-    ppcSelfTest_native = project.parse(ppcSelfTest_text)
-    assert(jsonEncode(ppcSelfTest_pure) == jsonEncode(ppcSelfTest_native), "ppcParse mismatch for sample")
-    assert(jsonEncode(ppcSelfTest_project.name(ppcSelfTest_pure)) == jsonEncode(project.name(ppcSelfTest_native)), "ppcName mismatch for sample")
-    assert(jsonEncode(ppcSelfTest_project.version(ppcSelfTest_pure)) == jsonEncode(project.version(ppcSelfTest_native)), "ppcVersion mismatch for sample")
-    assert(jsonEncode(ppcSelfTest_project.main(ppcSelfTest_pure)) == jsonEncode(project.main(ppcSelfTest_native)), "ppcMain mismatch for sample")
-    assert(ppcSelfTest_project.write(ppcSelfTest_a, ppcSelfTest_pure), "pure write failed for sample")
-    assert(project.write(ppcSelfTest_b, ppcSelfTest_native), "native write failed for sample")
-    assert(host.readFile(ppcSelfTest_a) == host.readFile(ppcSelfTest_b), "write mismatch for sample")
-    assert(jsonEncode(ppcSelfTest_project.load(ppcSelfTest_a)) == jsonEncode(project.load(ppcSelfTest_b)), "load mismatch for sample")
-    ppcSelfTest_i += 1
-end
-assert(ppcSelfTest_project.default("Demo") == project.default("Demo"), "ppcDefault mismatch")
-ppcSelfTest_manifest = {root: {z: 3, name: "Demo", enabled: true, nothing: null, big: 100000000000000000000, small: 0.00001, tricky: "quote \" slash \\ newline \n return " + fromCharCode(13) + " tab \t control " + fromCharCode(31) + " unicode ☺", unicode: "é☺"}, sections: {alpha: {b: "two", a: 1}, empty: {}}}
-assert(ppcSelfTest_project.write(ppcSelfTest_a, ppcSelfTest_manifest), "pure write failed for mixed manifest")
-assert(project.write(ppcSelfTest_b, ppcSelfTest_manifest), "native write failed for mixed manifest")
-assert(host.readFile(ppcSelfTest_a) == host.readFile(ppcSelfTest_b), "write mismatch for mixed manifest")
-assert(jsonEncode(ppcSelfTest_project.load(ppcSelfTest_a)) == jsonEncode(project.load(ppcSelfTest_b)), "load mismatch for mixed manifest")
-deleteFile(ppcSelfTest_a)
-deleteFile(ppcSelfTest_b)
-ppcSelfTest_art = "        \\   ^__^\n         \\  (oo)\\_______\n            (__)\\       )\\/\\\n                ||----w |\n                ||     ||\n"
-ppcSelfTest_messages = ["", "Hello", "one two", "this is a fairly long message that should wrap across more than one line of the bubble", "  spaced   out\twords\nand  more  ", "éé éé éé éé éé éé éé éé éé éé éé éé éé éé éé éé éé éé éé éé"]
-ppcSelfTest_expected = [" __\n<  >\n --\n" + ppcSelfTest_art, " _______\n< Hello >\n -------\n" + ppcSelfTest_art, " _________\n< one two >\n ---------\n" + ppcSelfTest_art, " __________________________________________\n/ this is a fairly long message that       \\\n| should wrap across more than one line of |\n\\ the bubble                               /\n ------------------------------------------\n" + ppcSelfTest_art, " ___________________________\n< spaced out words and more >\n ---------------------------\n" + ppcSelfTest_art, " _________________________________________\n/ éé éé éé éé éé éé éé éé                 \\\n| éé éé éé éé éé éé éé éé                 |\n\\ éé éé éé éé                             /\n -----------------------------------------\n" + ppcSelfTest_art]
-ppcSelfTest_i = 0
-while ppcSelfTest_i < ppcSelfTest_messages.length()
-ppcSelfTest_actual = ppcSelfTest_cow.render(ppcSelfTest_messages[ppcSelfTest_i])
-assert(ppcSelfTest_actual == ppcSelfTest_expected[ppcSelfTest_i], "render mismatch for cow sample " + toString(ppcSelfTest_i) + ": " + jsonEncode(ppcSelfTest_actual) + " != " + jsonEncode(ppcSelfTest_expected[ppcSelfTest_i]))
-ppcSelfTest_i += 1
-end
+        ppcSelfTest_text = ppcSelfTest_samples[ppcSelfTest_i]
+        ppcSelfTest_pure = ppcSelfTest_project.parse(ppcSelfTest_text)
+        ppcSelfTest_native = project.parse(ppcSelfTest_text)
+        assert(jsonEncode(ppcSelfTest_pure) == jsonEncode(ppcSelfTest_native), "ppcParse mismatch for sample")
+        assert(jsonEncode(ppcSelfTest_project.name(ppcSelfTest_pure)) == jsonEncode(project.name(ppcSelfTest_native)), "ppcName mismatch for sample")
+        assert(jsonEncode(ppcSelfTest_project.version(ppcSelfTest_pure)) == jsonEncode(project.version(ppcSelfTest_native)), "ppcVersion mismatch for sample")
+        assert(jsonEncode(ppcSelfTest_project.main(ppcSelfTest_pure)) == jsonEncode(project.main(ppcSelfTest_native)), "ppcMain mismatch for sample")
+        assert(ppcSelfTest_project.write(ppcSelfTest_a, ppcSelfTest_pure), "pure write failed for sample")
+        assert(project.write(ppcSelfTest_b, ppcSelfTest_native), "native write failed for sample")
+        assert(host.readFile(ppcSelfTest_a) == host.readFile(ppcSelfTest_b), "write mismatch for sample")
+        assert(jsonEncode(ppcSelfTest_project.load(ppcSelfTest_a)) == jsonEncode(project.load(ppcSelfTest_b)), "load mismatch for sample")
+        ppcSelfTest_i += 1
+    end
+    assert(ppcSelfTest_project.default("Demo") == project.default("Demo"), "ppcDefault mismatch")
+    ppcSelfTest_manifest = {root: {z: 3, name: "Demo", enabled: true, nothing: null, big: 100000000000000000000, small: 0.00001, tricky: "quote \" slash \\ newline \n return " + fromCharCode(13) + " tab \t control " + fromCharCode(31) + " unicode ☺", unicode: "é☺"}, sections: {alpha: {b: "two", a: 1}, empty: {}}}
+    assert(ppcSelfTest_project.write(ppcSelfTest_a, ppcSelfTest_manifest), "pure write failed for mixed manifest")
+    assert(project.write(ppcSelfTest_b, ppcSelfTest_manifest), "native write failed for mixed manifest")
+    assert(host.readFile(ppcSelfTest_a) == host.readFile(ppcSelfTest_b), "write mismatch for mixed manifest")
+    assert(jsonEncode(ppcSelfTest_project.load(ppcSelfTest_a)) == jsonEncode(project.load(ppcSelfTest_b)), "load mismatch for mixed manifest")
+    deleteFile(ppcSelfTest_a)
+    deleteFile(ppcSelfTest_b)
+    ppcSelfTest_art = "        \\   ^__^\n         \\  (oo)\\_______\n            (__)\\       )\\/\\\n                ||----w |\n                ||     ||\n"
+    ppcSelfTest_messages = ["", "Hello", "one two", "this is a fairly long message that should wrap across more than one line of the bubble", "  spaced   out\twords\nand  more  ", "éé éé éé éé éé éé éé éé éé éé éé éé éé éé éé éé éé éé éé éé"]
+    ppcSelfTest_expected = [" __\n<  >\n --\n" + ppcSelfTest_art, " _______\n< Hello >\n -------\n" + ppcSelfTest_art, " _________\n< one two >\n ---------\n" + ppcSelfTest_art, " __________________________________________\n/ this is a fairly long message that       \\\n| should wrap across more than one line of |\n\\ the bubble                               /\n ------------------------------------------\n" + ppcSelfTest_art, " ___________________________\n< spaced out words and more >\n ---------------------------\n" + ppcSelfTest_art, " _________________________________________\n/ éé éé éé éé éé éé éé éé                 \\\n| éé éé éé éé éé éé éé éé                 |\n\\ éé éé éé éé                             /\n -----------------------------------------\n" + ppcSelfTest_art]
+    ppcSelfTest_i = 0
+    while ppcSelfTest_i < ppcSelfTest_messages.length()
+        ppcSelfTest_actual = ppcSelfTest_cow.render(ppcSelfTest_messages[ppcSelfTest_i])
+        assert(ppcSelfTest_actual == ppcSelfTest_expected[ppcSelfTest_i], "render mismatch for cow sample " + toString(ppcSelfTest_i) + ": " + jsonEncode(ppcSelfTest_actual) + " != " + jsonEncode(ppcSelfTest_expected[ppcSelfTest_i]))
+        ppcSelfTest_i += 1
+    end
 end
 if os.env("EM_SELFTEST", "") == "1"
     import project

@@ -121,6 +121,15 @@ static const char *em_type_name(EmValueType type)
     return "unknown";
 }
 
+/* The article that goes before a type name: "an array", "a number", "null". */
+static const char *em_type_article(const char *name)
+{
+    if (strcmp(name, "null") == 0) return "";
+    if (name[0] == 'a' || name[0] == 'e' || name[0] == 'i' || name[0] == 'o' || name[0] == 'u')
+        return "an ";
+    return "a ";
+}
+
 /* ------------------------------------------------------------------------- */
 /* VM lifecycle, errors and registers                                        */
 /* ------------------------------------------------------------------------- */
@@ -520,8 +529,9 @@ static EmValue *get_property(EmValue *base, const char *name, char **err)
         *err = em_format("Unknown property '%s'", name);
         return NULL;
     }
-    *err = em_format("Cannot access property '%s' on a %s",
-                     name, em_type_name(emv_type(base)));
+    *err = em_format("Cannot access property '%s' on %s%s",
+                     name, em_type_article(em_type_name(emv_type(base))),
+                     em_type_name(emv_type(base)));
     return NULL;
 }
 
@@ -593,14 +603,18 @@ static EmValue *get_index(EmValue *base, EmValue *index, char **err)
         }
         return emv_string_len(s + start, item_len);
     }
-    *err = em_format("Cannot index into a %s", em_type_name(emv_type(base)));
+    *err = em_format("Cannot index into %s%s",
+                         em_type_article(em_type_name(emv_type(base))),
+                         em_type_name(emv_type(base)));
     return NULL;
 }
 
 static bool set_index(EmValue *base, EmValue *index, EmValue *value, char **err)
 {
     if (!emv_is_array(base)) {
-        *err = em_format("Cannot index into a %s", em_type_name(emv_type(base)));
+        *err = em_format("Cannot index into %s%s",
+                         em_type_article(em_type_name(emv_type(base))),
+                         em_type_name(emv_type(base)));
         return false;
     }
     size_t at = 0;
@@ -1160,17 +1174,58 @@ static int execute(EmVm *vm)
         case OP_ITER_SETUP: {
             EmValue *iterable = stack_pop(vm);
             if (!iterable) FAILS(STACK_UNDERFLOW);
-            if (!emv_is_array(iterable)) {
-                char *msg = em_format("Cannot iterate over a %s",
-                                      em_type_name(emv_type(iterable)));
+            EmValue *items = NULL;
+            if (emv_is_array(iterable)) {
+                items = emv_array();
+                size_t n = emv_array_len(iterable);
+                for (size_t i = 0; i < n; i++) emv_array_push(items, emv_array_get(iterable, i));
+            } else if (emv_is_string(iterable)) {
+                /* Characters: split on UTF-8 sequence boundaries. */
+                items = emv_array();
+                const char *text = emv_as_cstr(iterable);
+                size_t len = emv_strlen(iterable);
+                size_t at = 0;
+                while (at < len) {
+                    size_t width = 1;
+                    while (at + width < len && (((unsigned char)text[at + width]) & 0xC0) == 0x80)
+                        width++;
+                    EmValue *ch = emv_string_len(text + at, width);
+                    emv_array_push(items, ch);
+                    emv_release(ch);
+                    at += width;
+                }
+            } else if (emv_is_object(iterable)) {
+                /* Keys, in the object's sorted key order. */
+                items = emv_array();
+                size_t count = 0;
+                char **keys = emv_object_keys(iterable, &count);
+                for (size_t i = 0; i < count; i++) {
+                    EmValue *key = emv_string(keys[i]);
+                    emv_array_push(items, key);
+                    emv_release(key);
+                    free(keys[i]);
+                }
+                free(keys);
+            } else {
+                const char *type = em_type_name(emv_type(iterable));
+                char *msg = em_format("Cannot iterate over %s%s", em_type_article(type), type);
                 emv_release(iterable);
+                if (vm->nhandlers > 0) {
+                    EmValue *errv = emv_error(msg, NULL, ins.line, ins.col);
+                    free(msg);
+                    EmHandler h = vm->handlers[vm->nhandlers - 1];
+                    vm->nhandlers--;
+                    while (vm->stack_len > h.stack_len) {
+                        emv_release(stack_pop(vm));
+                    }
+                    stack_push(vm, errv);
+                    frame->ip = h.catch_ip;
+                    break;
+                }
                 em_vm_error(vm, ins.line, ins.col, msg);
                 free(msg);
                 goto fail;
             }
-            EmValue *items = emv_array();
-            size_t n = emv_array_len(iterable);
-            for (size_t i = 0; i < n; i++) emv_array_push(items, emv_array_get(iterable, i));
             emv_release(iterable);
             stack_push(vm, items);
             stack_push(vm, emv_number(0.0));

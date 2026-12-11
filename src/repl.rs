@@ -4,6 +4,7 @@
 //! input behaves exactly as it would inside a program. Globals live in the VM
 //! and persist between inputs; only `:clear` starts a fresh one.
 
+use crate::ast::{Assignable, Expr, Stmt};
 use crate::compiler;
 use crate::environment::Environment;
 use crate::lexer::tokenize;
@@ -19,6 +20,9 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 const REPL_NAME: &str = "repl";
 /// Variable used by `:type` inside a scratch scope, never in the session VM.
 const TYPE_PROBE: &str = "__repl_type_probe";
+/// Variable that briefly holds the value of a trailing bare expression so the
+/// REPL and `em eval` can show it. It is removed again straight after the run.
+const ECHO_PROBE: &str = "__repl_echo_probe";
 /// Guard against accidentally running a huge `:repeat` loop.
 const MAX_REPEAT: usize = 1000;
 
@@ -26,7 +30,10 @@ const MAX_REPEAT: usize = 1000;
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Command {
     Help,
-    Vars,
+    /// `:vars` lists user globals; `:vars all` includes the builtins.
+    Vars {
+        all: bool,
+    },
     Clear,
     History,
     Quit,
@@ -99,7 +106,9 @@ impl Repl {
                     return;
                 }
                 let source = std::mem::take(&mut self.buffer);
-                self.execute_source(&source, REPL_NAME, true);
+                if self.execute_source_echo(&source, REPL_NAME, true, true) {
+                    self.echo_last_value();
+                }
             }
         }
     }
@@ -107,6 +116,16 @@ impl Repl {
     /// Execute a snippet in the session VM. `record` controls whether it also
     /// becomes part of the source written by `:save`.
     fn execute_source(&mut self, source: &str, filename: &str, record: bool) -> bool {
+        self.execute_source_echo(source, filename, record, false)
+    }
+
+    fn execute_source_echo(
+        &mut self,
+        source: &str,
+        filename: &str,
+        record: bool,
+        echo: bool,
+    ) -> bool {
         if source.trim().is_empty() {
             return false;
         }
@@ -117,7 +136,15 @@ impl Repl {
                 self.session_source.push('\n');
             }
         }
-        run_snippet(&mut self.vm, source, filename)
+        run_snippet_with_echo(&mut self.vm, source, filename, echo)
+    }
+
+    /// Show the value of a trailing bare expression, like `x * 2`. Calls that
+    /// return `null` (including `say(...)`) print nothing extra.
+    fn echo_last_value(&mut self) {
+        if let Some(value) = take_echo_value(&self.vm) {
+            println!("{}", value.debug_display());
+        }
     }
 
     /// `:again` re-runs the last snippet without adding it to `:save` output.
@@ -143,7 +170,7 @@ impl Repl {
     fn run_command(&mut self, command: Command) {
         match command {
             Command::Help => print_lines(&help_lines()),
-            Command::Vars => print_lines(&var_lines(&self.vm.globals)),
+            Command::Vars { all } => print_lines(&var_lines(&self.vm.globals, all)),
             Command::Clear => {
                 self.vm = Vm::new();
                 self.buffer.clear();
@@ -315,7 +342,11 @@ fn classify_input(line: &str, continuing: bool) -> Input {
         let (name, argument) = split_command(body);
         let command = match name.to_ascii_lowercase().as_str() {
             "help" => no_argument(name, argument, Command::Help),
-            "vars" => no_argument(name, argument, Command::Vars),
+            "vars" => match argument.trim() {
+                "" => Command::Vars { all: false },
+                "all" => Command::Vars { all: true },
+                _ => Command::Invalid("':vars' takes no argument or 'all'".to_string()),
+            },
             "clear" => no_argument(name, argument, Command::Clear),
             "history" => no_argument(name, argument, Command::History),
             "quit" | "exit" => no_argument(name, argument, Command::Quit),
@@ -347,7 +378,16 @@ fn classify_input(line: &str, continuing: bool) -> Input {
 }
 
 fn needs_more_input(source: &str) -> bool {
-    let openers = ["if ", "function ", "repeat ", "for "];
+    let openers = [
+        "if ",
+        "function ",
+        "repeat ",
+        "for ",
+        "while ",
+        "class ",
+        "test ",
+        "try ",
+    ];
     let mut depth: i32 = 0;
     for raw_line in source.lines() {
         let line = raw_line.trim();
@@ -381,7 +421,8 @@ fn help_lines() -> Vec<String> {
     vec![
         "REPL commands:".to_string(),
         "  :help            Show this list".to_string(),
-        "  :vars            List globals with their values and types".to_string(),
+        "  :vars [all]      List your globals with values and types ('all' adds builtins)"
+            .to_string(),
         "  :clear           Clear all globals (start a fresh VM)".to_string(),
         "  :history         Show commands entered in this session".to_string(),
         "  :quit, :exit     Leave the REPL (or type 'quit')".to_string(),
@@ -408,8 +449,20 @@ fn about_lines() -> Vec<String> {
     ]
 }
 
-fn var_lines(globals: &Environment) -> Vec<String> {
-    let mut names = globals.names();
+fn var_lines(globals: &Environment, all: bool) -> Vec<String> {
+    // Builtins are globals too, but listing ~90 natives buries the variables
+    // the user actually made. Unless `all` is asked for, show a builtin name
+    // only once it has been reassigned.
+    let builtin_names = crate::builtins::globals();
+    let mut names: Vec<String> = globals
+        .names()
+        .into_iter()
+        .filter(|name| name != ECHO_PROBE && name != TYPE_PROBE)
+        .filter(|name| {
+            all || !builtin_names.contains_key(name)
+                || !matches!(globals.get(name), Some(crate::value::Value::Native(_)))
+        })
+        .collect();
     names.sort();
     names.dedup();
     if names.is_empty() {
@@ -554,8 +607,47 @@ fn type_expression(vm: &Vm, expression: &str) {
     }
 }
 
+/// Rewrite a trailing bare expression statement into an assignment to a probe
+/// variable, so its value can be shown after the program runs. `say(...)` and
+/// `x++`/`x--` are left alone: they are statements in spirit. Returns whether
+/// the program was rewritten.
+pub fn capture_trailing_expression(program: &mut [Stmt]) -> bool {
+    let Some(last) = program.last_mut() else {
+        return false;
+    };
+    let Stmt::ExprStmt(expr, span) = last else {
+        return false;
+    };
+    let is_say = matches!(expr, Expr::Call(callee, _)
+        if matches!(callee.as_ref(), Expr::Variable(name) if name == "say"));
+    if is_say || matches!(expr, Expr::Postfix(..)) {
+        return false;
+    }
+    let span = *span;
+    let expr = std::mem::replace(expr, Expr::Null);
+    *last = Stmt::Assign(Assignable::Variable(ECHO_PROBE.to_string()), expr, span);
+    true
+}
+
+/// Remove the probe left by [`capture_trailing_expression`] and return its
+/// value when it is worth showing (anything but `null`).
+pub fn take_echo_value(vm: &Vm) -> Option<crate::value::Value> {
+    let value = vm.globals.remove(ECHO_PROBE)?;
+    if matches!(value, crate::value::Value::Null) {
+        None
+    } else {
+        Some(value)
+    }
+}
+
 /// Compile and run a snippet in the REPL's VM. Returns whether it succeeded.
 fn run_snippet(vm: &mut Vm, source: &str, filename: &str) -> bool {
+    run_snippet_with_echo(vm, source, filename, false)
+}
+
+/// Like [`run_snippet`], but with `echo` a trailing bare expression's value is
+/// kept for [`take_echo_value`].
+fn run_snippet_with_echo(vm: &mut Vm, source: &str, filename: &str, echo: bool) -> bool {
     let tokens = match tokenize(source) {
         Ok(tokens) => tokens,
         Err(error) => {
@@ -563,13 +655,16 @@ fn run_snippet(vm: &mut Vm, source: &str, filename: &str) -> bool {
             return false;
         }
     };
-    let program = match parse(tokens) {
+    let mut program = match parse(tokens) {
         Ok(program) => program,
         Err(error) => {
             println!("{}", error.render(filename, source));
             return false;
         }
     };
+    if echo {
+        capture_trailing_expression(&mut program);
+    }
     let chunk = match compiler::compile(&program) {
         Ok(chunk) => chunk,
         Err(error) => {
@@ -613,7 +708,8 @@ mod tests {
     #[test]
     fn every_command_is_recognized() {
         assert_eq!(command(":help"), Command::Help);
-        assert_eq!(command(":vars"), Command::Vars);
+        assert_eq!(command(":vars"), Command::Vars { all: false });
+        assert_eq!(command(":vars all"), Command::Vars { all: true });
         assert_eq!(command(":clear"), Command::Clear);
         assert_eq!(command(":history"), Command::History);
         assert_eq!(command(":quit"), Command::Quit);
@@ -652,7 +748,7 @@ mod tests {
     fn commands_ignore_case_and_extra_spaces() {
         assert_eq!(command("  :HELP   "), Command::Help);
         assert_eq!(command(":  help  "), Command::Help);
-        assert_eq!(command(":\tvars"), Command::Vars);
+        assert_eq!(command(":\tvars"), Command::Vars { all: false });
         assert_eq!(
             command(":Load   \"my program.enm\"  "),
             Command::Load("my program.enm".to_string())
@@ -697,7 +793,10 @@ mod tests {
             matches!(command(":time"), Command::Invalid(message) if message.contains("needs an expression"))
         );
         assert!(
-            matches!(command(":vars extra"), Command::Invalid(message) if message.contains("takes no arguments"))
+            matches!(command(":history extra"), Command::Invalid(message) if message.contains("takes no arguments"))
+        );
+        assert!(
+            matches!(command(":vars extra"), Command::Invalid(message) if message.contains("'all'"))
         );
         assert!(
             matches!(command(":echo"), Command::Invalid(message) if message.contains("needs some text"))
@@ -802,6 +901,41 @@ mod tests {
         assert!(needs_more_input("if true\n  if false\n    say(1)\n"));
         assert!(!needs_more_input("if true\n  say(1)\nend\n"));
         assert!(!needs_more_input("say(1)\n"));
+        assert!(needs_more_input("while x < 3\n"));
+        assert!(needs_more_input("try\n  raise \"a\"\n"));
+        assert!(needs_more_input("try\n  say(1)\ncatch e\n"));
+        assert!(needs_more_input("class Point\n  field x = 0\n"));
+        assert!(needs_more_input("test \"adds\"\n"));
+        assert!(!needs_more_input("while x < 3\n  x += 1\nend\n"));
+        assert!(!needs_more_input("try\n  say(1)\ncatch e\n  say(e)\nend\n"));
+    }
+
+    #[test]
+    fn trailing_expressions_are_echoed() {
+        let mut vm = Vm::new();
+        assert!(run_snippet_with_echo(
+            &mut vm,
+            "x = 5\nx * 2\n",
+            REPL_NAME,
+            true
+        ));
+        assert_eq!(
+            take_echo_value(&vm).map(|v| v.display()),
+            Some("10".to_string())
+        );
+        assert!(vm.globals.get(ECHO_PROBE).is_none(), "the probe is removed");
+
+        // `say(...)`, assignments and null results print nothing extra.
+        assert!(run_snippet_with_echo(&mut vm, "say(1)\n", REPL_NAME, true));
+        assert!(take_echo_value(&vm).is_none());
+        assert!(run_snippet_with_echo(&mut vm, "y = 1\n", REPL_NAME, true));
+        assert!(take_echo_value(&vm).is_none());
+        assert!(run_snippet_with_echo(&mut vm, "null\n", REPL_NAME, true));
+        assert!(take_echo_value(&vm).is_none());
+
+        // Without echo the program is left untouched.
+        assert!(run_snippet(&mut vm, "x + 1\n", REPL_NAME));
+        assert!(take_echo_value(&vm).is_none());
     }
 
     #[test]
@@ -820,7 +954,7 @@ mod tests {
         environment.define("b", Value::Number(2.0));
         environment.define("a", Value::String("hello".to_string()));
         environment.define("flag", Value::Bool(true));
-        let lines = var_lines(&environment);
+        let lines = var_lines(&environment, false);
         assert_eq!(lines.first().map(String::as_str), Some("Globals:"));
         let a = lines
             .iter()
@@ -838,8 +972,28 @@ mod tests {
     }
 
     #[test]
+    fn builtin_globals_are_hidden_unless_all_is_asked_for() {
+        let globals = Environment::new();
+        assert_eq!(
+            var_lines(&globals, false),
+            vec!["No globals defined yet.".to_string()]
+        );
+        globals.define("print", crate::value::Value::Number(1.0));
+        globals.define("mine", crate::value::Value::Number(2.0));
+        assert_eq!(
+            var_lines(&globals, false),
+            vec![
+                "Globals:".to_string(),
+                "  mine = 2 (number)".to_string(),
+                "  print = 1 (number)".to_string()
+            ],
+            "a reassigned builtin name is the user's variable"
+        );
+    }
+
+    #[test]
     fn builtin_globals_are_listed() {
-        let lines = var_lines(&Environment::new());
+        let lines = var_lines(&Environment::new(), true);
         assert_eq!(lines.first().map(String::as_str), Some("Globals:"));
         assert!(
             lines.iter().any(|line| line.starts_with("  print = ")),

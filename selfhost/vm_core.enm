@@ -227,116 +227,116 @@ function vmValidateChunk(vmValidateChunk_chunk, vmValidateChunk_depth, vmValidat
     end
     vmValidateChunk_i = 0
     while vmValidateChunk_i < len(vmValidateChunk_constants)
-    vmValidateChunk_constant = vmValidateChunk_constants[vmValidateChunk_i]
-    if not isObject(vmValidateChunk_constant)
-        vmRaise("validation", vmValidateChunk_path + ".constants[" + toString(vmValidateChunk_i) + "] must be an object", "", 1, 1)
-        return false
+        vmValidateChunk_constant = vmValidateChunk_constants[vmValidateChunk_i]
+        if not isObject(vmValidateChunk_constant)
+            vmRaise("validation", vmValidateChunk_path + ".constants[" + toString(vmValidateChunk_i) + "] must be an object", "", 1, 1)
+            return false
+        end
+        vmValidateChunk_tag = vmValidateChunk_constant.get("tag", "")
+        if vmValidateChunk_tag == "number" and not isNumber(vmValidateChunk_constant.get("value", null))
+            vmRaise("validation", vmValidateChunk_path + ".constants[" + toString(vmValidateChunk_i) + "] needs a number value", "", 1, 1)
+            return false
+        end
+        if vmValidateChunk_tag == "string" and not isString(vmValidateChunk_constant.get("value", null))
+            vmRaise("validation", vmValidateChunk_path + ".constants[" + toString(vmValidateChunk_i) + "] needs a string value", "", 1, 1)
+            return false
+        end
+        if vmValidateChunk_tag == "bool" and not isBool(vmValidateChunk_constant.get("value", null))
+            vmRaise("validation", vmValidateChunk_path + ".constants[" + toString(vmValidateChunk_i) + "] needs a boolean value", "", 1, 1)
+            return false
+        end
+        if vmValidateChunk_tag != "number" and vmValidateChunk_tag != "string" and vmValidateChunk_tag != "bool" and vmValidateChunk_tag != "null"
+            vmRaise("validation", vmValidateChunk_path + ".constants[" + toString(vmValidateChunk_i) + "]: unknown constant tag '" + toString(vmValidateChunk_tag) + "'", "", 1, 1)
+            return false
+        end
+        vmValidateChunk_i += 1
     end
-    vmValidateChunk_tag = vmValidateChunk_constant.get("tag", "")
-    if vmValidateChunk_tag == "number" and not isNumber(vmValidateChunk_constant.get("value", null))
-        vmRaise("validation", vmValidateChunk_path + ".constants[" + toString(vmValidateChunk_i) + "] needs a number value", "", 1, 1)
-        return false
+    vmValidateChunk_supported = vmSupportedOps()
+    vmValidateChunk_i = 0
+    while vmValidateChunk_i < len(vmValidateChunk_code)
+        vmValidateChunk_instr = vmValidateChunk_code[vmValidateChunk_i]
+        vmValidateChunk_path_i = vmValidateChunk_path + ".code[" + toString(vmValidateChunk_i) + "]"
+        if not isObject(vmValidateChunk_instr)
+            vmRaise("validation", vmValidateChunk_path_i + " must be an object", "", 1, 1)
+            return false
+        end
+        vmValidateChunk_op = vmValidateChunk_instr.get("op", "")
+        if not isString(vmValidateChunk_op) or not vmIsOp(vmValidateChunk_op, vmValidateChunk_supported)
+            vmRaise("validation", vmValidateChunk_path_i + ": unknown opcode '" + toString(vmValidateChunk_op) + "'", "", 1, 1)
+            return false
+        end
+        if not vmValidateOperand(vmValidateChunk_instr, "a", vmValidateChunk_op, vmValidateChunk_path_i)
+            return false
+        end
+        if not vmValidateOperand(vmValidateChunk_instr, "b", vmValidateChunk_op, vmValidateChunk_path_i)
+            return false
+        end
+        if not vmValidateOperand(vmValidateChunk_instr, "line", vmValidateChunk_op, vmValidateChunk_path_i)
+            return false
+        end
+        if not vmValidateOperand(vmValidateChunk_instr, "col", vmValidateChunk_op, vmValidateChunk_path_i)
+            return false
+        end
+        if vmValidateChunk_op == "LoadConst"
+            if not vmValidateConstantIndex(vmValidateChunk_chunk, vmValidateChunk_instr.get("a", 0), vmValidateChunk_instr, vmValidateChunk_path_i)
+                return false
+            end
+        end
+        if vmValidateChunk_op == "MakeClosure"
+            if not vmValidateFunctionIndex(vmValidateChunk_chunk, vmValidateChunk_instr.get("a", 0), vmValidateChunk_instr, vmValidateChunk_path_i)
+                return false
+            end
+        end
+        vmValidateChunk_nameKey = vmNameOperandKey(vmValidateChunk_op)
+        if vmValidateChunk_nameKey != ""
+            if not vmValidateNameIndex(vmValidateChunk_chunk, vmValidateChunk_instr.get(vmValidateChunk_nameKey, 0), vmValidateChunk_instr, vmValidateChunk_path_i)
+                return false
+            end
+        end
+        vmValidateChunk_jumpKey = vmJumpOperandKey(vmValidateChunk_op)
+        if vmValidateChunk_jumpKey != ""
+            if vmValidateChunk_instr.get(vmValidateChunk_jumpKey, 0) > len(vmValidateChunk_code)
+                vmRaiseAt("validation", vmValidateChunk_path_i + ": jump target out of range", vmValidateChunk_instr)
+                return false
+            end
+        end
+        if vmValidateChunk_op == "Rotate" and vmValidateChunk_instr.get("a", 0) > 16
+            vmRaiseAt("validation", vmValidateChunk_path_i + ": rotate count out of range", vmValidateChunk_instr)
+            return false
+        end
+        vmValidateChunk_i += 1
     end
-    if vmValidateChunk_tag == "string" and not isString(vmValidateChunk_constant.get("value", null))
-        vmRaise("validation", vmValidateChunk_path + ".constants[" + toString(vmValidateChunk_i) + "] needs a string value", "", 1, 1)
-        return false
+    vmValidateChunk_i = 0
+    while vmValidateChunk_i < len(vmValidateChunk_functions)
+        vmValidateChunk_function = vmValidateChunk_functions[vmValidateChunk_i]
+        vmValidateChunk_functionPath = vmValidateChunk_path + ".functions[" + toString(vmValidateChunk_i) + "]"
+        if not isObject(vmValidateChunk_function)
+            vmRaise("validation", vmValidateChunk_functionPath + " must be an object", "", 1, 1)
+            return false
+        end
+        if not isString(vmValidateChunk_function.get("name", ""))
+            vmRaise("validation", vmValidateChunk_functionPath + ".name must be a string", "", 1, 1)
+            return false
+        end
+        vmValidateChunk_params = vmValidateChunk_function.get("params", null)
+        if not isArray(vmValidateChunk_params)
+            vmRaise("validation", vmValidateChunk_functionPath + ".params must be an array", "", 1, 1)
+            return false
+        end
+        vmValidateChunk_j = 0
+        while vmValidateChunk_j < len(vmValidateChunk_params)
+            if not isString(vmValidateChunk_params[vmValidateChunk_j])
+                vmRaise("validation", vmValidateChunk_functionPath + ".params[" + toString(vmValidateChunk_j) + "] must be a string", "", 1, 1)
+                return false
+            end
+            vmValidateChunk_j += 1
+        end
+        if not vmValidateChunk(vmValidateChunk_function.get("chunk", null), vmValidateChunk_depth + 1, false, vmValidateChunk_functionPath + ".chunk")
+            return false
+        end
+        vmValidateChunk_i += 1
     end
-    if vmValidateChunk_tag == "bool" and not isBool(vmValidateChunk_constant.get("value", null))
-        vmRaise("validation", vmValidateChunk_path + ".constants[" + toString(vmValidateChunk_i) + "] needs a boolean value", "", 1, 1)
-        return false
-    end
-    if vmValidateChunk_tag != "number" and vmValidateChunk_tag != "string" and vmValidateChunk_tag != "bool" and vmValidateChunk_tag != "null"
-        vmRaise("validation", vmValidateChunk_path + ".constants[" + toString(vmValidateChunk_i) + "]: unknown constant tag '" + toString(vmValidateChunk_tag) + "'", "", 1, 1)
-        return false
-    end
-    vmValidateChunk_i += 1
-end
-vmValidateChunk_supported = vmSupportedOps()
-vmValidateChunk_i = 0
-while vmValidateChunk_i < len(vmValidateChunk_code)
-vmValidateChunk_instr = vmValidateChunk_code[vmValidateChunk_i]
-vmValidateChunk_path_i = vmValidateChunk_path + ".code[" + toString(vmValidateChunk_i) + "]"
-if not isObject(vmValidateChunk_instr)
-    vmRaise("validation", vmValidateChunk_path_i + " must be an object", "", 1, 1)
-    return false
-end
-vmValidateChunk_op = vmValidateChunk_instr.get("op", "")
-if not isString(vmValidateChunk_op) or not vmIsOp(vmValidateChunk_op, vmValidateChunk_supported)
-    vmRaise("validation", vmValidateChunk_path_i + ": unknown opcode '" + toString(vmValidateChunk_op) + "'", "", 1, 1)
-    return false
-end
-if not vmValidateOperand(vmValidateChunk_instr, "a", vmValidateChunk_op, vmValidateChunk_path_i)
-    return false
-end
-if not vmValidateOperand(vmValidateChunk_instr, "b", vmValidateChunk_op, vmValidateChunk_path_i)
-    return false
-end
-if not vmValidateOperand(vmValidateChunk_instr, "line", vmValidateChunk_op, vmValidateChunk_path_i)
-    return false
-end
-if not vmValidateOperand(vmValidateChunk_instr, "col", vmValidateChunk_op, vmValidateChunk_path_i)
-    return false
-end
-if vmValidateChunk_op == "LoadConst"
-    if not vmValidateConstantIndex(vmValidateChunk_chunk, vmValidateChunk_instr.get("a", 0), vmValidateChunk_instr, vmValidateChunk_path_i)
-        return false
-    end
-end
-if vmValidateChunk_op == "MakeClosure"
-    if not vmValidateFunctionIndex(vmValidateChunk_chunk, vmValidateChunk_instr.get("a", 0), vmValidateChunk_instr, vmValidateChunk_path_i)
-        return false
-    end
-end
-vmValidateChunk_nameKey = vmNameOperandKey(vmValidateChunk_op)
-if vmValidateChunk_nameKey != ""
-    if not vmValidateNameIndex(vmValidateChunk_chunk, vmValidateChunk_instr.get(vmValidateChunk_nameKey, 0), vmValidateChunk_instr, vmValidateChunk_path_i)
-        return false
-    end
-end
-vmValidateChunk_jumpKey = vmJumpOperandKey(vmValidateChunk_op)
-if vmValidateChunk_jumpKey != ""
-    if vmValidateChunk_instr.get(vmValidateChunk_jumpKey, 0) > len(vmValidateChunk_code)
-        vmRaiseAt("validation", vmValidateChunk_path_i + ": jump target out of range", vmValidateChunk_instr)
-        return false
-    end
-end
-if vmValidateChunk_op == "Rotate" and vmValidateChunk_instr.get("a", 0) > 16
-    vmRaiseAt("validation", vmValidateChunk_path_i + ": rotate count out of range", vmValidateChunk_instr)
-    return false
-end
-vmValidateChunk_i += 1
-end
-vmValidateChunk_i = 0
-while vmValidateChunk_i < len(vmValidateChunk_functions)
-vmValidateChunk_function = vmValidateChunk_functions[vmValidateChunk_i]
-vmValidateChunk_functionPath = vmValidateChunk_path + ".functions[" + toString(vmValidateChunk_i) + "]"
-if not isObject(vmValidateChunk_function)
-    vmRaise("validation", vmValidateChunk_functionPath + " must be an object", "", 1, 1)
-    return false
-end
-if not isString(vmValidateChunk_function.get("name", ""))
-    vmRaise("validation", vmValidateChunk_functionPath + ".name must be a string", "", 1, 1)
-    return false
-end
-vmValidateChunk_params = vmValidateChunk_function.get("params", null)
-if not isArray(vmValidateChunk_params)
-    vmRaise("validation", vmValidateChunk_functionPath + ".params must be an array", "", 1, 1)
-    return false
-end
-vmValidateChunk_j = 0
-while vmValidateChunk_j < len(vmValidateChunk_params)
-if not isString(vmValidateChunk_params[vmValidateChunk_j])
-    vmRaise("validation", vmValidateChunk_functionPath + ".params[" + toString(vmValidateChunk_j) + "] must be a string", "", 1, 1)
-    return false
-end
-vmValidateChunk_j += 1
-end
-if not vmValidateChunk(vmValidateChunk_function.get("chunk", null), vmValidateChunk_depth + 1, false, vmValidateChunk_functionPath + ".chunk")
-    return false
-end
-vmValidateChunk_i += 1
-end
-return true
+    return true
 end
 function vmValidate(vmValidate_ir)
     return vmValidateChunk(vmValidate_ir, 0, true, "ir")
@@ -398,15 +398,15 @@ function vmDrain(vmDrain_count, vmDrain_instr)
     vmDrain_values = []
     vmDrain_i = 0
     while vmDrain_i < vmDrain_count
-    vmDrain_values.add(vmStack[vmDrain_start + vmDrain_i])
-    vmDrain_i += 1
-end
-vmDrain_i = 0
-while vmDrain_i < vmDrain_count
-vmStack.pop()
-vmDrain_i += 1
-end
-return vmDrain_values
+        vmDrain_values.add(vmStack[vmDrain_start + vmDrain_i])
+        vmDrain_i += 1
+    end
+    vmDrain_i = 0
+    while vmDrain_i < vmDrain_count
+        vmStack.pop()
+        vmDrain_i += 1
+    end
+    return vmDrain_values
 end
 function vmRequireNumber(vmRequireNumber_value, vmRequireNumber_context, vmRequireNumber_instr)
     if not isNumber(vmRequireNumber_value)
@@ -429,22 +429,22 @@ end
 function vmScopeHas(vmScopeHas_scope, vmScopeHas_name)
     vmScopeHas_cursor = vmScopeHas_scope
     while vmScopeHas_cursor != null
-    if vmScopeHas_cursor.vars.has(vmScopeHas_name)
-        return true
+        if vmScopeHas_cursor.vars.has(vmScopeHas_name)
+            return true
+        end
+        vmScopeHas_cursor = vmScopeHas_cursor.parent
     end
-    vmScopeHas_cursor = vmScopeHas_cursor.parent
-end
-return false
+    return false
 end
 function vmScopeGet(vmScopeGet_scope, vmScopeGet_name)
     vmScopeGet_cursor = vmScopeGet_scope
     while vmScopeGet_cursor != null
-    if vmScopeGet_cursor.vars.has(vmScopeGet_name)
-        return vmScopeGet_cursor.vars.get(vmScopeGet_name, null)
+        if vmScopeGet_cursor.vars.has(vmScopeGet_name)
+            return vmScopeGet_cursor.vars.get(vmScopeGet_name, null)
+        end
+        vmScopeGet_cursor = vmScopeGet_cursor.parent
     end
-    vmScopeGet_cursor = vmScopeGet_cursor.parent
-end
-return null
+    return null
 end
 function vmScopeDefine(vmScopeDefine_scope, vmScopeDefine_name, vmScopeDefine_value)
     vmScopeDefine_scope.vars.set(vmScopeDefine_name, vmScopeDefine_value)
@@ -452,13 +452,13 @@ end
 function vmScopeAssign(vmScopeAssign_scope, vmScopeAssign_name, vmScopeAssign_value)
     vmScopeAssign_cursor = vmScopeAssign_scope
     while vmScopeAssign_cursor != null
-    if vmScopeAssign_cursor.vars.has(vmScopeAssign_name)
-        vmScopeAssign_cursor.vars.set(vmScopeAssign_name, vmScopeAssign_value)
-        return
+        if vmScopeAssign_cursor.vars.has(vmScopeAssign_name)
+            vmScopeAssign_cursor.vars.set(vmScopeAssign_name, vmScopeAssign_value)
+            return
+        end
+        vmScopeAssign_cursor = vmScopeAssign_cursor.parent
     end
-    vmScopeAssign_cursor = vmScopeAssign_cursor.parent
-end
-vmScopeDefine(vmScopeAssign_scope, vmScopeAssign_name, vmScopeAssign_value)
+    vmScopeDefine(vmScopeAssign_scope, vmScopeAssign_name, vmScopeAssign_value)
 end
 function vmGetProperty(vmGetProperty_base, vmGetProperty_name, vmGetProperty_instr)
     if isObject(vmGetProperty_base)
@@ -679,26 +679,26 @@ function vmCallValue(vmCallValue_callee, vmCallValue_args, vmCallValue_name, vmC
         vmCallValue_scope = {vars: {}, parent: vmCallValue_callee.get("scope", null)}
         vmCallValue_i = 0
         while vmCallValue_i < len(vmCallValue_params)
-        vmScopeDefine(vmCallValue_scope, toString(vmCallValue_params[vmCallValue_i]), vmCallValue_args[vmCallValue_i])
-        vmCallValue_i += 1
-    end
-    vmFrames.add({chunk: vmCallValue_proto.get("chunk", null), ip: 0, scope: vmCallValue_scope, base: len(vmStack)})
-    vmCallPushedFrame = true
-    return null
-end
-if vmCallHook != null
-    vmCallValue_result = vmCallHook(vmCallValue_callee, vmCallValue_name, vmCallValue_args)
-    if vmIsError(vmCallValue_result)
-        if len(vmHandlers) > 0 and len(vmFrames) > 0
-            vmUnwindToHandler(vmMakeErrorValue(vmCallValue_result.get("error", "unknown error"), null, vmCallValue_result.get("line", vmCallValue_instr.get("line", 1)), vmCallValue_result.get("col", vmCallValue_instr.get("col", 1))))
-            return null
+            vmScopeDefine(vmCallValue_scope, toString(vmCallValue_params[vmCallValue_i]), vmCallValue_args[vmCallValue_i])
+            vmCallValue_i += 1
         end
-        vmError = vmCallValue_result
+        vmFrames.add({chunk: vmCallValue_proto.get("chunk", null), ip: 0, scope: vmCallValue_scope, base: len(vmStack)})
+        vmCallPushedFrame = true
         return null
     end
-    return vmCallValue_result
-end
-return vmRaiseAt("runtime", "'" + vmCallValue_name + "' is not callable by the VM core (found " + type(vmCallValue_callee) + ")", vmCallValue_instr)
+    if vmCallHook != null
+        vmCallValue_result = vmCallHook(vmCallValue_callee, vmCallValue_name, vmCallValue_args)
+        if vmIsError(vmCallValue_result)
+            if len(vmHandlers) > 0 and len(vmFrames) > 0
+                vmUnwindToHandler(vmMakeErrorValue(vmCallValue_result.get("error", "unknown error"), null, vmCallValue_result.get("line", vmCallValue_instr.get("line", 1)), vmCallValue_result.get("col", vmCallValue_instr.get("col", 1))))
+                return null
+            end
+            vmError = vmCallValue_result
+            return null
+        end
+        return vmCallValue_result
+    end
+    return vmRaiseAt("runtime", "'" + vmCallValue_name + "' is not callable by the VM core (found " + type(vmCallValue_callee) + ")", vmCallValue_instr)
 end
 function vmMethodCall(vmMethodCall_receiver, vmMethodCall_method, vmMethodCall_args, vmMethodCall_instr)
     if isObject(vmMethodCall_receiver) and vmMethodCall_receiver.has(vmMethodCall_method)
@@ -913,279 +913,284 @@ function vmExec(vmExec_instr)
         vmExec_object = {}
         vmExec_i = 0
         while vmExec_i < len(vmExec_flat)
-        vmExec_object.set(toString(vmExec_flat[vmExec_i]), vmExec_flat[vmExec_i + 1])
-        vmExec_i += 2
-    end
-    vmPush(vmExec_object)
-    return
-end
-if vmExec_op == "MakeClosure"
-    vmExec_functions = vmExec_chunk.get("functions", [])
-    if vmExec_a < 0 or vmExec_a >= len(vmExec_functions)
-        vmRaiseAt("runtime", "function index " + toString(vmExec_a) + " out of range", vmExec_instr)
+            vmExec_object.set(toString(vmExec_flat[vmExec_i]), vmExec_flat[vmExec_i + 1])
+            vmExec_i += 2
+        end
+        vmPush(vmExec_object)
         return
     end
-    vmPush({__vmClosure: true, proto: vmExec_functions[vmExec_a], scope: vmExec_frame.scope})
-    return
-end
-if vmExec_op == "Call"
-    vmExec_name = vmName(vmExec_chunk, vmExec_b, vmExec_instr)
-    if vmError != null
+    if vmExec_op == "MakeClosure"
+        vmExec_functions = vmExec_chunk.get("functions", [])
+        if vmExec_a < 0 or vmExec_a >= len(vmExec_functions)
+            vmRaiseAt("runtime", "function index " + toString(vmExec_a) + " out of range", vmExec_instr)
+            return
+        end
+        vmPush({__vmClosure: true, proto: vmExec_functions[vmExec_a], scope: vmExec_frame.scope})
         return
     end
-    vmExec_args = vmDrain(vmExec_a, vmExec_instr)
-    if vmError != null
+    if vmExec_op == "Call"
+        vmExec_name = vmName(vmExec_chunk, vmExec_b, vmExec_instr)
+        if vmError != null
+            return
+        end
+        vmExec_args = vmDrain(vmExec_a, vmExec_instr)
+        if vmError != null
+            return
+        end
+        vmExec_callee = vmPop(vmExec_instr)
+        if vmError != null
+            return
+        end
+        vmExec_result = vmCallValue(vmExec_callee, vmExec_args, vmExec_name, vmExec_instr)
+        if vmError != null or vmCallPushedFrame
+            return
+        end
+        vmPush(vmExec_result)
         return
     end
-    vmExec_callee = vmPop(vmExec_instr)
-    if vmError != null
+    if vmExec_op == "MethodCall"
+        vmExec_name = vmName(vmExec_chunk, vmExec_a, vmExec_instr)
+        if vmError != null
+            return
+        end
+        vmExec_args = vmDrain(vmExec_b, vmExec_instr)
+        if vmError != null
+            return
+        end
+        vmExec_receiver = vmPop(vmExec_instr)
+        if vmError != null
+            return
+        end
+        vmExec_result = vmMethodCall(vmExec_receiver, vmExec_name, vmExec_args, vmExec_instr)
+        if vmError != null or vmCallPushedFrame
+            return
+        end
+        vmPush(vmExec_result)
         return
     end
-    vmExec_result = vmCallValue(vmExec_callee, vmExec_args, vmExec_name, vmExec_instr)
-    if vmError != null or vmCallPushedFrame
+    if vmExec_op == "Say"
+        vmExec_values = vmDrain(vmExec_a, vmExec_instr)
+        if vmError != null
+            return
+        end
+        vmExec_i = 0
+        while vmExec_i < len(vmExec_values)
+            vmOutput.add(vmExec_values[vmExec_i])
+            vmExec_i += 1
+        end
+        vmPush(null)
         return
     end
-    vmPush(vmExec_result)
-    return
-end
-if vmExec_op == "MethodCall"
-    vmExec_name = vmName(vmExec_chunk, vmExec_a, vmExec_instr)
-    if vmError != null
+    if vmExec_op == "Add" or vmExec_op == "Sub" or vmExec_op == "Mul" or vmExec_op == "Div" or vmExec_op == "Mod" or vmExec_op == "FloorDiv" or vmExec_op == "Pow" or vmExec_op == "BitAnd" or vmExec_op == "BitOr" or vmExec_op == "BitXor" or vmExec_op == "Shl" or vmExec_op == "Shr" or vmExec_op == "Eq" or vmExec_op == "NotEq" or vmExec_op == "Gt" or vmExec_op == "Lt" or vmExec_op == "GtEq" or vmExec_op == "LtEq"
+        vmExec_right = vmPop(vmExec_instr)
+        if vmError != null
+            return
+        end
+        vmExec_left = vmPop(vmExec_instr)
+        if vmError != null
+            return
+        end
+        vmPush(vmBinary(vmExec_op, vmExec_left, vmExec_right, vmExec_instr))
         return
     end
-    vmExec_args = vmDrain(vmExec_b, vmExec_instr)
-    if vmError != null
+    if vmExec_op == "Neg" or vmExec_op == "Not" or vmExec_op == "BitNot" or vmExec_op == "ToBool"
+        vmExec_value = vmPop(vmExec_instr)
+        if vmError != null
+            return
+        end
+        vmPush(vmUnary(vmExec_op, vmExec_value, vmExec_instr))
         return
     end
-    vmExec_receiver = vmPop(vmExec_instr)
-    if vmError != null
+    if vmExec_op == "Dup"
+        vmPush(vmPeek(vmExec_instr))
         return
     end
-    vmExec_result = vmMethodCall(vmExec_receiver, vmExec_name, vmExec_args, vmExec_instr)
-    if vmError != null or vmCallPushedFrame
+    if vmExec_op == "Rotate"
+        vmExec_count = vmExec_a + 1
+        if vmExec_count > len(vmStack)
+            vmRaiseAt("runtime", "value stack underflow", vmExec_instr)
+            return
+        end
+        vmExec_split = len(vmStack) - vmExec_count
+        vmExec_top = vmPop(vmExec_instr)
+        if vmError != null
+            return
+        end
+        vmStack.insert(vmExec_split, vmExec_top)
         return
     end
-    vmPush(vmExec_result)
-    return
-end
-if vmExec_op == "Say"
-    vmExec_values = vmDrain(vmExec_a, vmExec_instr)
-    if vmError != null
+    if vmExec_op == "GetPropKeep"
+        vmExec_name = vmName(vmExec_chunk, vmExec_a, vmExec_instr)
+        if vmError != null
+            return
+        end
+        vmExec_value = vmGetProperty(vmPeek(vmExec_instr), vmExec_name, vmExec_instr)
+        if vmError != null
+            return
+        end
+        vmPush(vmExec_value)
         return
     end
-    vmExec_i = 0
-    while vmExec_i < len(vmExec_values)
-    vmOutput.add(vmExec_values[vmExec_i])
-    vmExec_i += 1
-end
-vmPush(null)
-return
-end
-if vmExec_op == "Add" or vmExec_op == "Sub" or vmExec_op == "Mul" or vmExec_op == "Div" or vmExec_op == "Mod" or vmExec_op == "FloorDiv" or vmExec_op == "Pow" or vmExec_op == "BitAnd" or vmExec_op == "BitOr" or vmExec_op == "BitXor" or vmExec_op == "Shl" or vmExec_op == "Shr" or vmExec_op == "Eq" or vmExec_op == "NotEq" or vmExec_op == "Gt" or vmExec_op == "Lt" or vmExec_op == "GtEq" or vmExec_op == "LtEq"
-    vmExec_right = vmPop(vmExec_instr)
-    if vmError != null
-        return
-    end
-    vmExec_left = vmPop(vmExec_instr)
-    if vmError != null
-        return
-    end
-    vmPush(vmBinary(vmExec_op, vmExec_left, vmExec_right, vmExec_instr))
-    return
-end
-if vmExec_op == "Neg" or vmExec_op == "Not" or vmExec_op == "BitNot" or vmExec_op == "ToBool"
-    vmExec_value = vmPop(vmExec_instr)
-    if vmError != null
-        return
-    end
-    vmPush(vmUnary(vmExec_op, vmExec_value, vmExec_instr))
-    return
-end
-if vmExec_op == "Dup"
-    vmPush(vmPeek(vmExec_instr))
-    return
-end
-if vmExec_op == "Rotate"
-    vmExec_count = vmExec_a + 1
-    if vmExec_count > len(vmStack)
-        vmRaiseAt("runtime", "value stack underflow", vmExec_instr)
-        return
-    end
-    vmExec_split = len(vmStack) - vmExec_count
-    vmExec_top = vmPop(vmExec_instr)
-    if vmError != null
-        return
-    end
-    vmStack.insert(vmExec_split, vmExec_top)
-    return
-end
-if vmExec_op == "GetPropKeep"
-    vmExec_name = vmName(vmExec_chunk, vmExec_a, vmExec_instr)
-    if vmError != null
-        return
-    end
-    vmExec_value = vmGetProperty(vmPeek(vmExec_instr), vmExec_name, vmExec_instr)
-    if vmError != null
-        return
-    end
-    vmPush(vmExec_value)
-    return
-end
-if vmExec_op == "Jump"
-    vmJump(vmExec_a, vmExec_instr)
-    return
-end
-if vmExec_op == "JumpIfFalse"
-    vmExec_value = vmPop(vmExec_instr)
-    if vmError != null
-        return
-    end
-    if not toBool(vmExec_value)
+    if vmExec_op == "Jump"
         vmJump(vmExec_a, vmExec_instr)
-    end
-    return
-end
-if vmExec_op == "JumpIfFalsePeek"
-    if not toBool(vmPeek(vmExec_instr))
-        vmJump(vmExec_a, vmExec_instr)
-    end
-    return
-end
-if vmExec_op == "JumpIfTruePeek"
-    if toBool(vmPeek(vmExec_instr))
-        vmJump(vmExec_a, vmExec_instr)
-    end
-    return
-end
-if vmExec_op == "JumpIfNullPeek"
-    if isNull(vmPeek(vmExec_instr))
-        vmJump(vmExec_a, vmExec_instr)
-    end
-    return
-end
-if vmExec_op == "RepeatSetup"
-    vmExec_value = vmPop(vmExec_instr)
-    if vmError != null
         return
     end
-    vmExec_n = vmRequireNumber(vmExec_value, "as a repeat count", vmExec_instr)
-    if vmError != null
+    if vmExec_op == "JumpIfFalse"
+        vmExec_value = vmPop(vmExec_instr)
+        if vmError != null
+            return
+        end
+        if not toBool(vmExec_value)
+            vmJump(vmExec_a, vmExec_instr)
+        end
         return
     end
-    if vmExec_n < 0 or isNaN(vmExec_n)
-        vmRaiseAt("runtime", "repeat count must not be negative", vmExec_instr)
+    if vmExec_op == "JumpIfFalsePeek"
+        if not toBool(vmPeek(vmExec_instr))
+            vmJump(vmExec_a, vmExec_instr)
+        end
         return
     end
-    vmPush(floor(vmExec_n))
-    return
-end
-if vmExec_op == "RepeatNext"
-    vmExec_remaining = vmPeek(vmExec_instr)
-    if vmError != null
+    if vmExec_op == "JumpIfTruePeek"
+        if toBool(vmPeek(vmExec_instr))
+            vmJump(vmExec_a, vmExec_instr)
+        end
         return
     end
-    if not isNumber(vmExec_remaining)
-        vmRaiseAt("runtime", "corrupt repeat counter", vmExec_instr)
+    if vmExec_op == "JumpIfNullPeek"
+        if isNull(vmPeek(vmExec_instr))
+            vmJump(vmExec_a, vmExec_instr)
+        end
         return
     end
-    if vmExec_remaining <= 0
-        vmStack.pop()
-        vmJump(vmExec_a, vmExec_instr)
-    else
-        vmStack[len(vmStack) - 1] = vmExec_remaining - 1
-    end
-    return
-end
-if vmExec_op == "IterSetup"
-    vmExec_iterable = vmPop(vmExec_instr)
-    if vmError != null
+    if vmExec_op == "RepeatSetup"
+        vmExec_value = vmPop(vmExec_instr)
+        if vmError != null
+            return
+        end
+        vmExec_n = vmRequireNumber(vmExec_value, "as a repeat count", vmExec_instr)
+        if vmError != null
+            return
+        end
+        if vmExec_n < 0 or isNaN(vmExec_n)
+            vmRaiseAt("runtime", "repeat count must not be negative", vmExec_instr)
+            return
+        end
+        vmPush(floor(vmExec_n))
         return
     end
-    if not isArray(vmExec_iterable)
-        vmRaiseAt("runtime", "cannot iterate over a " + type(vmExec_iterable) + "; 'for ... in' expects an array", vmExec_instr)
+    if vmExec_op == "RepeatNext"
+        vmExec_remaining = vmPeek(vmExec_instr)
+        if vmError != null
+            return
+        end
+        if not isNumber(vmExec_remaining)
+            vmRaiseAt("runtime", "corrupt repeat counter", vmExec_instr)
+            return
+        end
+        if vmExec_remaining <= 0
+            vmStack.pop()
+            vmJump(vmExec_a, vmExec_instr)
+        else
+            vmStack[len(vmStack) - 1] = vmExec_remaining - 1
+        end
         return
     end
-    vmPush(vmExec_iterable.copy())
-    vmPush(0)
-    return
-end
-if vmExec_op == "IterNext"
-    vmExec_name = vmName(vmExec_chunk, vmExec_a, vmExec_instr)
-    if vmError != null
+    if vmExec_op == "IterSetup"
+        vmExec_iterable = vmPop(vmExec_instr)
+        if vmError != null
+            return
+        end
+        if isString(vmExec_iterable)
+            vmPush(vmExec_iterable.chars())
+        else if isObject(vmExec_iterable) and vmExec_iterable.get("__vmClosure", false) != true
+            vmPush(keys(vmExec_iterable))
+        else if isArray(vmExec_iterable)
+            vmPush(vmExec_iterable.copy())
+        else
+            vmRaiseAt("runtime", "cannot iterate over a " + type(vmExec_iterable) + "; 'for ... in' expects an array, a string or an object", vmExec_instr)
+            return
+        end
+        vmPush(0)
         return
     end
-    if len(vmStack) < 2
-        vmRaiseAt("runtime", "value stack underflow", vmExec_instr)
+    if vmExec_op == "IterNext"
+        vmExec_name = vmName(vmExec_chunk, vmExec_a, vmExec_instr)
+        if vmError != null
+            return
+        end
+        if len(vmStack) < 2
+            vmRaiseAt("runtime", "value stack underflow", vmExec_instr)
+            return
+        end
+        vmExec_cursor = vmStack[len(vmStack) - 1]
+        vmExec_items = vmStack[len(vmStack) - 2]
+        if not isNumber(vmExec_cursor) or not isArray(vmExec_items)
+            vmRaiseAt("runtime", "corrupt iterator state", vmExec_instr)
+            return
+        end
+        if vmExec_cursor < len(vmExec_items)
+            vmScopeDefine(vmExec_frame.scope, vmExec_name, vmExec_items[vmExec_cursor])
+            vmStack[len(vmStack) - 1] = vmExec_cursor + 1
+        else
+            vmStack.pop()
+            vmStack.pop()
+            vmJump(vmExec_b, vmExec_instr)
+        end
         return
     end
-    vmExec_cursor = vmStack[len(vmStack) - 1]
-    vmExec_items = vmStack[len(vmStack) - 2]
-    if not isNumber(vmExec_cursor) or not isArray(vmExec_items)
-        vmRaiseAt("runtime", "corrupt iterator state", vmExec_instr)
+    if vmExec_op == "Return"
+        vmExec_value = vmPop(vmExec_instr)
+        if vmError != null
+            return
+        end
+        vmPopFrame(vmExec_value)
         return
     end
-    if vmExec_cursor < len(vmExec_items)
-        vmScopeDefine(vmExec_frame.scope, vmExec_name, vmExec_items[vmExec_cursor])
-        vmStack[len(vmStack) - 1] = vmExec_cursor + 1
-    else
-        vmStack.pop()
-        vmStack.pop()
-        vmJump(vmExec_b, vmExec_instr)
-    end
-    return
-end
-if vmExec_op == "Return"
-    vmExec_value = vmPop(vmExec_instr)
-    if vmError != null
+    if vmExec_op == "ReturnNull"
+        vmPopFrame(null)
         return
     end
-    vmPopFrame(vmExec_value)
-    return
-end
-if vmExec_op == "ReturnNull"
-    vmPopFrame(null)
-    return
-end
-if vmExec_op == "Import"
-    vmExec_name = vmName(vmExec_chunk, vmExec_a, vmExec_instr)
-    if vmError != null
+    if vmExec_op == "Import"
+        vmExec_name = vmName(vmExec_chunk, vmExec_a, vmExec_instr)
+        if vmError != null
+            return
+        end
+        vmExec_value = vmImport(vmExec_name, vmExec_instr)
+        if vmError != null
+            return
+        end
+        vmScopeDefine(vmExec_frame.scope, vmExec_name, vmExec_value)
         return
     end
-    vmExec_value = vmImport(vmExec_name, vmExec_instr)
-    if vmError != null
+    if vmExec_op == "PushHandler"
+        vmHandlers.add({catchIp: vmExec_a, stackLen: len(vmStack), frameCount: len(vmFrames)})
         return
     end
-    vmScopeDefine(vmExec_frame.scope, vmExec_name, vmExec_value)
-    return
-end
-if vmExec_op == "PushHandler"
-    vmHandlers.add({catchIp: vmExec_a, stackLen: len(vmStack), frameCount: len(vmFrames)})
-    return
-end
-if vmExec_op == "PopHandler"
-    if len(vmHandlers) > 0
-        vmHandlers.pop()
-    end
-    return
-end
-if vmExec_op == "Raise"
-    vmExec_value = vmPop(vmExec_instr)
-    if vmError != null
+    if vmExec_op == "PopHandler"
+        if len(vmHandlers) > 0
+            vmHandlers.pop()
+        end
         return
     end
-    vmExec_err = vmExec_value
-    if not vmIsErrorValue(vmExec_err)
-        vmExec_err = vmMakeErrorValue(toString(vmExec_value), null, vmExec_instr.get("line", 1), vmExec_instr.get("col", 1))
+    if vmExec_op == "Raise"
+        vmExec_value = vmPop(vmExec_instr)
+        if vmError != null
+            return
+        end
+        vmExec_err = vmExec_value
+        if not vmIsErrorValue(vmExec_err)
+            vmExec_err = vmMakeErrorValue(toString(vmExec_value), null, vmExec_instr.get("line", 1), vmExec_instr.get("col", 1))
+        end
+        if not vmUnwindToHandler(vmExec_err)
+            vmExec_msg = vmErrorValueMessage(vmExec_err)
+            vmExec_line = vmErrorValueLine(vmExec_err, vmExec_instr.get("line", 1))
+            vmExec_col = vmErrorValueCol(vmExec_err, vmExec_instr.get("col", 1))
+            vmError = vmErr("runtime", vmExec_msg, vmExec_op, vmExec_line, vmExec_col)
+        end
+        return
     end
-    if not vmUnwindToHandler(vmExec_err)
-        vmExec_msg = vmErrorValueMessage(vmExec_err)
-        vmExec_line = vmErrorValueLine(vmExec_err, vmExec_instr.get("line", 1))
-        vmExec_col = vmErrorValueCol(vmExec_err, vmExec_instr.get("col", 1))
-        vmError = vmErr("runtime", vmExec_msg, vmExec_op, vmExec_line, vmExec_col)
-    end
-    return
-end
-vmRaiseAt("runtime", "unsupported opcode '" + vmExec_op + "'", vmExec_instr)
+    vmRaiseAt("runtime", "unsupported opcode '" + vmExec_op + "'", vmExec_instr)
 end
 function vmStep()
     vmStep_frame = vmFrame()
@@ -1215,12 +1220,12 @@ function vmRun(vmRun_ir)
     vmLastScope = vmRun_scope
     vmFrames.add({chunk: vmRun_ir, ip: 0, scope: vmRun_scope, base: 0})
     while len(vmFrames) > 0 and vmError == null
-    vmStep()
-end
-if vmError != null
-    return vmError
-end
-return vmOutput
+        vmStep()
+    end
+    if vmError != null
+        return vmError
+    end
+    return vmOutput
 end
 $- ---------------------------------------------------------------------------
    Self-tests. Every fixture is built by hand; no native emb/VM calls are used
@@ -1250,12 +1255,12 @@ function vmTestArrayEq(vmTestArrayEq_actual, vmTestArrayEq_expected)
     end
     vmTestArrayEq_i = 0
     while vmTestArrayEq_i < len(vmTestArrayEq_actual)
-    if vmTestArrayEq_actual[vmTestArrayEq_i] != vmTestArrayEq_expected[vmTestArrayEq_i]
-        return false
+        if vmTestArrayEq_actual[vmTestArrayEq_i] != vmTestArrayEq_expected[vmTestArrayEq_i]
+            return false
+        end
+        vmTestArrayEq_i += 1
     end
-    vmTestArrayEq_i += 1
-end
-return true
+    return true
 end
 function vmTestOutput(vmTestOutput_ir, vmTestOutput_expected, vmTestOutput_label)
     vmTestOutput_result = vmRun(vmTestOutput_ir)

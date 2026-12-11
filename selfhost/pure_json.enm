@@ -63,56 +63,56 @@ function pjsNumericText(pjsNumericText_source)
     pjsNumericText_after = 0
     pjsNumericText_dot = false
     while pjsNumericText_pos < pjsNumericText_size
-    pjsNumericText_char = pjsNumericText_chars[pjsNumericText_pos]
-    if pjsAsciiDigit(pjsNumericText_char)
-        if pjsNumericText_dot
-            pjsNumericText_after += 1
-        else
-            pjsNumericText_before += 1
+        pjsNumericText_char = pjsNumericText_chars[pjsNumericText_pos]
+        if pjsAsciiDigit(pjsNumericText_char)
+            if pjsNumericText_dot
+                pjsNumericText_after += 1
+            else
+                pjsNumericText_before += 1
+            end
+            pjsNumericText_pos += 1
+            continue
         end
-        pjsNumericText_pos += 1
-        continue
-    end
-    if pjsNumericText_char == "." and not pjsNumericText_dot
-        pjsNumericText_dot = true
-        pjsNumericText_pos += 1
-        continue
-    end
-    if pjsNumericText_char == "e" or pjsNumericText_char == "E"
-        pjsNumericText_pos += 1
-        if pjsNumericText_pos < pjsNumericText_size
-            if pjsNumericText_chars[pjsNumericText_pos] == "+" or pjsNumericText_chars[pjsNumericText_pos] == "-"
+        if pjsNumericText_char == "." and not pjsNumericText_dot
+            pjsNumericText_dot = true
+            pjsNumericText_pos += 1
+            continue
+        end
+        if pjsNumericText_char == "e" or pjsNumericText_char == "E"
+            pjsNumericText_pos += 1
+            if pjsNumericText_pos < pjsNumericText_size
+                if pjsNumericText_chars[pjsNumericText_pos] == "+" or pjsNumericText_chars[pjsNumericText_pos] == "-"
+                    pjsNumericText_pos += 1
+                end
+            end
+            pjsNumericText_exp = 0
+            while pjsNumericText_pos < pjsNumericText_size
+                if not pjsAsciiDigit(pjsNumericText_chars[pjsNumericText_pos])
+                    return false
+                end
+                pjsNumericText_exp += 1
                 pjsNumericText_pos += 1
             end
+            if pjsNumericText_exp == 0
+                return false
+            end
+            break
         end
-        pjsNumericText_exp = 0
-        while pjsNumericText_pos < pjsNumericText_size
-        if not pjsAsciiDigit(pjsNumericText_chars[pjsNumericText_pos])
-            return false
-        end
-        pjsNumericText_exp += 1
-        pjsNumericText_pos += 1
-    end
-    if pjsNumericText_exp == 0
         return false
     end
-    break
-end
-return false
-end
-if pjsNumericText_before + pjsNumericText_after == 0
-    return false
-end
-return pjsNumericText_pos == pjsNumericText_size
+    if pjsNumericText_before + pjsNumericText_after == 0
+        return false
+    end
+    return pjsNumericText_pos == pjsNumericText_size
 end
 function pjsRepeatText(pjsRepeatText_source, pjsRepeatText_count)
     pjsRepeatText_out = ""
     pjsRepeatText_i = 0
     while pjsRepeatText_i < pjsRepeatText_count
-    pjsRepeatText_out += pjsRepeatText_source
-    pjsRepeatText_i += 1
-end
-return pjsRepeatText_out
+        pjsRepeatText_out += pjsRepeatText_source
+        pjsRepeatText_i += 1
+    end
+    return pjsRepeatText_out
 end
 $- ---------------------------------------------------------------------------
    JSON encoding
@@ -128,39 +128,39 @@ function pjsJsonHex4(pjsJsonHex4_n)
     pjsJsonHex4_out = ""
     pjsJsonHex4_i = 3
     while pjsJsonHex4_i >= 0
-    pjsJsonHex4_out += pjsJsonHexDigit(floor(pjsJsonHex4_n / pow(16, pjsJsonHex4_i)) % 16)
-    pjsJsonHex4_i -= 1
-end
-return pjsJsonHex4_out
+        pjsJsonHex4_out += pjsJsonHexDigit(floor(pjsJsonHex4_n / pow(16, pjsJsonHex4_i)) % 16)
+        pjsJsonHex4_i -= 1
+    end
+    return pjsJsonHex4_out
 end
 function pjsJsonQuote(pjsJsonQuote_source)
     pjsJsonQuote_chars = pjsChars(pjsText(pjsJsonQuote_source))
     pjsJsonQuote_out = "\""
     pjsJsonQuote_i = 0
     while pjsJsonQuote_i < len(pjsJsonQuote_chars)
-    pjsJsonQuote_char = pjsJsonQuote_chars[pjsJsonQuote_i]
-    if pjsJsonQuote_char == "\""
-        pjsJsonQuote_out += "\\\""
-    else if pjsJsonQuote_char == "\\"
-        pjsJsonQuote_out += "\\\\"
-    else if pjsJsonQuote_char == "\n"
-        pjsJsonQuote_out += "\\n"
-    else if pjsJsonQuote_char == ""
-        pjsJsonQuote_out += "\\r"
-    else if pjsJsonQuote_char == "\t"
-        pjsJsonQuote_out += "\\t"
-    else if pjsJsonQuote_char == ""
-        pjsJsonQuote_out += "\\b"
-    else if pjsJsonQuote_char == ""
-        pjsJsonQuote_out += "\\f"
-    else if charCode(pjsJsonQuote_char) < 32
-        pjsJsonQuote_out += "\\u" + pjsJsonHex4(charCode(pjsJsonQuote_char))
-    else
-        pjsJsonQuote_out += pjsJsonQuote_char
+        pjsJsonQuote_char = pjsJsonQuote_chars[pjsJsonQuote_i]
+        if pjsJsonQuote_char == "\""
+            pjsJsonQuote_out += "\\\""
+        else if pjsJsonQuote_char == "\\"
+            pjsJsonQuote_out += "\\\\"
+        else if pjsJsonQuote_char == "\n"
+            pjsJsonQuote_out += "\\n"
+        else if pjsJsonQuote_char == ""
+            pjsJsonQuote_out += "\\r"
+        else if pjsJsonQuote_char == "\t"
+            pjsJsonQuote_out += "\\t"
+        else if pjsJsonQuote_char == ""
+            pjsJsonQuote_out += "\\b"
+        else if pjsJsonQuote_char == ""
+            pjsJsonQuote_out += "\\f"
+        else if charCode(pjsJsonQuote_char) < 32
+            pjsJsonQuote_out += "\\u" + pjsJsonHex4(charCode(pjsJsonQuote_char))
+        else
+            pjsJsonQuote_out += pjsJsonQuote_char
+        end
+        pjsJsonQuote_i += 1
     end
-    pjsJsonQuote_i += 1
-end
-return pjsJsonQuote_out + "\""
+    return pjsJsonQuote_out + "\""
 end
 function pjsJsonEncodeInner(pjsJsonEncodeInner_value, pjsJsonEncodeInner_depth)
     if pjsJsonEncodeInner_depth > 100
@@ -187,30 +187,30 @@ function pjsJsonEncodeInner(pjsJsonEncodeInner_value, pjsJsonEncodeInner_depth)
         pjsJsonEncodeInner_out = "["
         pjsJsonEncodeInner_i = 0
         while pjsJsonEncodeInner_i < len(pjsJsonEncodeInner_value)
-        if pjsJsonEncodeInner_i > 0
-            pjsJsonEncodeInner_out += ","
+            if pjsJsonEncodeInner_i > 0
+                pjsJsonEncodeInner_out += ","
+            end
+            pjsJsonEncodeInner_out += pjsJsonEncodeInner(pjsJsonEncodeInner_value[pjsJsonEncodeInner_i], pjsJsonEncodeInner_depth + 1)
+            pjsJsonEncodeInner_i += 1
         end
-        pjsJsonEncodeInner_out += pjsJsonEncodeInner(pjsJsonEncodeInner_value[pjsJsonEncodeInner_i], pjsJsonEncodeInner_depth + 1)
-        pjsJsonEncodeInner_i += 1
+        return pjsJsonEncodeInner_out + "]"
     end
-    return pjsJsonEncodeInner_out + "]"
-end
-if pjsJsonEncodeInner_type == "object"
-    pjsJsonEncodeInner_out = "\{"
-    pjsJsonEncodeInner_keys = pjsKeys(pjsJsonEncodeInner_value)
-    pjsJsonEncodeInner_i = 0
-    while pjsJsonEncodeInner_i < len(pjsJsonEncodeInner_keys)
-    if pjsJsonEncodeInner_i > 0
-        pjsJsonEncodeInner_out += ","
+    if pjsJsonEncodeInner_type == "object"
+        pjsJsonEncodeInner_out = "\{"
+        pjsJsonEncodeInner_keys = pjsKeys(pjsJsonEncodeInner_value)
+        pjsJsonEncodeInner_i = 0
+        while pjsJsonEncodeInner_i < len(pjsJsonEncodeInner_keys)
+            if pjsJsonEncodeInner_i > 0
+                pjsJsonEncodeInner_out += ","
+            end
+            pjsJsonEncodeInner_key = pjsJsonEncodeInner_keys[pjsJsonEncodeInner_i]
+            pjsJsonEncodeInner_out += pjsJsonQuote(pjsJsonEncodeInner_key) + ":"
+            pjsJsonEncodeInner_out += pjsJsonEncodeInner(pjsJsonEncodeInner_value.get(pjsJsonEncodeInner_key), pjsJsonEncodeInner_depth + 1)
+            pjsJsonEncodeInner_i += 1
+        end
+        return pjsJsonEncodeInner_out + "\}"
     end
-    pjsJsonEncodeInner_key = pjsJsonEncodeInner_keys[pjsJsonEncodeInner_i]
-    pjsJsonEncodeInner_out += pjsJsonQuote(pjsJsonEncodeInner_key) + ":"
-    pjsJsonEncodeInner_out += pjsJsonEncodeInner(pjsJsonEncodeInner_value.get(pjsJsonEncodeInner_key), pjsJsonEncodeInner_depth + 1)
-    pjsJsonEncodeInner_i += 1
-end
-return pjsJsonEncodeInner_out + "\}"
-end
-assert(false, "Cannot encode a " + pjsJsonEncodeInner_type + " as JSON")
+    assert(false, "Cannot encode a " + pjsJsonEncodeInner_type + " as JSON")
 end
 function pjsJsonEncode(pjsJsonEncode_value)
     return pjsJsonEncodeInner(pjsJsonEncode_value, 0)
@@ -230,21 +230,21 @@ function pjsJsonFail(pjsJsonFail_state, pjsJsonFail_message)
 end
 function pjsJsonSkipWs(pjsJsonSkipWs_state)
     while pjsJsonSkipWs_state.pos < len(pjsJsonSkipWs_state.chars)
-    pjsJsonSkipWs_char = pjsJsonSkipWs_state.chars[pjsJsonSkipWs_state.pos]
-    if pjsJsonSkipWs_char != " " and pjsJsonSkipWs_char != "\t" and pjsJsonSkipWs_char != "\n" and pjsJsonSkipWs_char != ""
-        break
+        pjsJsonSkipWs_char = pjsJsonSkipWs_state.chars[pjsJsonSkipWs_state.pos]
+        if pjsJsonSkipWs_char != " " and pjsJsonSkipWs_char != "\t" and pjsJsonSkipWs_char != "\n" and pjsJsonSkipWs_char != ""
+            break
+        end
+        pjsJsonSkipWs_state.pos += 1
     end
-    pjsJsonSkipWs_state.pos += 1
-end
 end
 function pjsJsonTail(pjsJsonTail_state)
     pjsJsonTail_out = ""
     pjsJsonTail_i = pjsJsonTail_state.pos
     while pjsJsonTail_i < len(pjsJsonTail_state.chars)
-    pjsJsonTail_out += pjsJsonTail_state.chars[pjsJsonTail_i]
-    pjsJsonTail_i += 1
-end
-return pjsJsonTail_out
+        pjsJsonTail_out += pjsJsonTail_state.chars[pjsJsonTail_i]
+        pjsJsonTail_i += 1
+    end
+    return pjsJsonTail_out
 end
 function pjsJsonConsumeLiteral(pjsJsonConsumeLiteral_state, pjsJsonConsumeLiteral_literal)
     if startsWith(pjsJsonTail(pjsJsonConsumeLiteral_state), pjsJsonConsumeLiteral_literal)
@@ -257,15 +257,15 @@ function pjsJsonHexValue(pjsJsonHexValue_char)
     pjsJsonHexValue_digits = "0123456789abcdefABCDEF"
     pjsJsonHexValue_i = 0
     while pjsJsonHexValue_i < len(pjsJsonHexValue_digits)
-    if pjsJsonHexValue_digits[pjsJsonHexValue_i] == pjsJsonHexValue_char
-        if pjsJsonHexValue_i < 16
-            return pjsJsonHexValue_i
+        if pjsJsonHexValue_digits[pjsJsonHexValue_i] == pjsJsonHexValue_char
+            if pjsJsonHexValue_i < 16
+                return pjsJsonHexValue_i
+            end
+            return pjsJsonHexValue_i - 6
         end
-        return pjsJsonHexValue_i - 6
+        pjsJsonHexValue_i += 1
     end
-    pjsJsonHexValue_i += 1
-end
-return -1
+    return -1
 end
 function pjsJsonParseHex4(pjsJsonParseHex4_state)
     if pjsJsonParseHex4_state.pos + 4 > len(pjsJsonParseHex4_state.chars)
@@ -274,85 +274,85 @@ function pjsJsonParseHex4(pjsJsonParseHex4_state)
     pjsJsonParseHex4_value = 0
     pjsJsonParseHex4_i = 0
     while pjsJsonParseHex4_i < 4
-    pjsJsonParseHex4_digit = pjsJsonHexValue(pjsJsonParseHex4_state.chars[pjsJsonParseHex4_state.pos])
-    if pjsJsonParseHex4_digit < 0
-        return pjsJsonFail(pjsJsonParseHex4_state, "Invalid Unicode escape in JSON string")
+        pjsJsonParseHex4_digit = pjsJsonHexValue(pjsJsonParseHex4_state.chars[pjsJsonParseHex4_state.pos])
+        if pjsJsonParseHex4_digit < 0
+            return pjsJsonFail(pjsJsonParseHex4_state, "Invalid Unicode escape in JSON string")
+        end
+        pjsJsonParseHex4_value = pjsJsonParseHex4_value * 16 + pjsJsonParseHex4_digit
+        pjsJsonParseHex4_state.pos += 1
+        pjsJsonParseHex4_i += 1
     end
-    pjsJsonParseHex4_value = pjsJsonParseHex4_value * 16 + pjsJsonParseHex4_digit
-    pjsJsonParseHex4_state.pos += 1
-    pjsJsonParseHex4_i += 1
-end
-return pjsJsonParseHex4_value
+    return pjsJsonParseHex4_value
 end
 function pjsJsonParseString(pjsJsonParseString_state)
     pjsJsonParseString_state.pos += 1
     pjsJsonParseString_out = ""
     while true
-    if pjsJsonParseString_state.pos >= len(pjsJsonParseString_state.chars)
-        return pjsJsonFail(pjsJsonParseString_state, "Unterminated JSON string")
-    end
-    pjsJsonParseString_char = pjsJsonParseString_state.chars[pjsJsonParseString_state.pos]
-    pjsJsonParseString_state.pos += 1
-    if pjsJsonParseString_char == "\""
-        return pjsJsonParseString_out
-    end
-    if pjsJsonParseString_char == "\\"
         if pjsJsonParseString_state.pos >= len(pjsJsonParseString_state.chars)
-            return pjsJsonFail(pjsJsonParseString_state, "Unterminated JSON escape sequence")
+            return pjsJsonFail(pjsJsonParseString_state, "Unterminated JSON string")
         end
-        pjsJsonParseString_escape = pjsJsonParseString_state.chars[pjsJsonParseString_state.pos]
+        pjsJsonParseString_char = pjsJsonParseString_state.chars[pjsJsonParseString_state.pos]
         pjsJsonParseString_state.pos += 1
-        if pjsJsonParseString_escape == "\""
-            pjsJsonParseString_out += "\""
-        else if pjsJsonParseString_escape == "\\"
-            pjsJsonParseString_out += "\\"
-        else if pjsJsonParseString_escape == "/"
-            pjsJsonParseString_out += "/"
-        else if pjsJsonParseString_escape == "b"
-            pjsJsonParseString_out += ""
-        else if pjsJsonParseString_escape == "f"
-            pjsJsonParseString_out += ""
-        else if pjsJsonParseString_escape == "n"
-            pjsJsonParseString_out += "\n"
-        else if pjsJsonParseString_escape == "r"
-            pjsJsonParseString_out += ""
-        else if pjsJsonParseString_escape == "t"
-            pjsJsonParseString_out += "\t"
-        else if pjsJsonParseString_escape == "u"
-            pjsJsonParseString_code = pjsJsonParseHex4(pjsJsonParseString_state)
-            if pjsJsonParseString_state.error != ""
-                return null
+        if pjsJsonParseString_char == "\""
+            return pjsJsonParseString_out
+        end
+        if pjsJsonParseString_char == "\\"
+            if pjsJsonParseString_state.pos >= len(pjsJsonParseString_state.chars)
+                return pjsJsonFail(pjsJsonParseString_state, "Unterminated JSON escape sequence")
             end
-            if pjsJsonParseString_code >= 55296 and pjsJsonParseString_code <= 57343
-                if pjsJsonParseString_code > 56319
-                    return pjsJsonFail(pjsJsonParseString_state, "Expected a high surrogate in JSON string")
-                end
-                if pjsJsonParseString_state.pos + 1 >= len(pjsJsonParseString_state.chars) or pjsJsonParseString_state.chars[pjsJsonParseString_state.pos] != "\\" or pjsJsonParseString_state.chars[pjsJsonParseString_state.pos + 1] != "u"
-                    return pjsJsonFail(pjsJsonParseString_state, "Expected a low surrogate in JSON string")
-                end
-                pjsJsonParseString_state.pos += 2
-                pjsJsonParseString_low = pjsJsonParseHex4(pjsJsonParseString_state)
+            pjsJsonParseString_escape = pjsJsonParseString_state.chars[pjsJsonParseString_state.pos]
+            pjsJsonParseString_state.pos += 1
+            if pjsJsonParseString_escape == "\""
+                pjsJsonParseString_out += "\""
+            else if pjsJsonParseString_escape == "\\"
+                pjsJsonParseString_out += "\\"
+            else if pjsJsonParseString_escape == "/"
+                pjsJsonParseString_out += "/"
+            else if pjsJsonParseString_escape == "b"
+                pjsJsonParseString_out += ""
+            else if pjsJsonParseString_escape == "f"
+                pjsJsonParseString_out += ""
+            else if pjsJsonParseString_escape == "n"
+                pjsJsonParseString_out += "\n"
+            else if pjsJsonParseString_escape == "r"
+                pjsJsonParseString_out += ""
+            else if pjsJsonParseString_escape == "t"
+                pjsJsonParseString_out += "\t"
+            else if pjsJsonParseString_escape == "u"
+                pjsJsonParseString_code = pjsJsonParseHex4(pjsJsonParseString_state)
                 if pjsJsonParseString_state.error != ""
                     return null
                 end
-                if pjsJsonParseString_low < 56320 or pjsJsonParseString_low > 57343
-                    return pjsJsonFail(pjsJsonParseString_state, "Invalid low surrogate in JSON string")
+                if pjsJsonParseString_code >= 55296 and pjsJsonParseString_code <= 57343
+                    if pjsJsonParseString_code > 56319
+                        return pjsJsonFail(pjsJsonParseString_state, "Expected a high surrogate in JSON string")
+                    end
+                    if pjsJsonParseString_state.pos + 1 >= len(pjsJsonParseString_state.chars) or pjsJsonParseString_state.chars[pjsJsonParseString_state.pos] != "\\" or pjsJsonParseString_state.chars[pjsJsonParseString_state.pos + 1] != "u"
+                        return pjsJsonFail(pjsJsonParseString_state, "Expected a low surrogate in JSON string")
+                    end
+                    pjsJsonParseString_state.pos += 2
+                    pjsJsonParseString_low = pjsJsonParseHex4(pjsJsonParseString_state)
+                    if pjsJsonParseString_state.error != ""
+                        return null
+                    end
+                    if pjsJsonParseString_low < 56320 or pjsJsonParseString_low > 57343
+                        return pjsJsonFail(pjsJsonParseString_state, "Invalid low surrogate in JSON string")
+                    end
+                    pjsJsonParseString_code = 65536 + (pjsJsonParseString_code - 55296) * 1024 + (pjsJsonParseString_low - 56320)
                 end
-                pjsJsonParseString_code = 65536 + (pjsJsonParseString_code - 55296) * 1024 + (pjsJsonParseString_low - 56320)
+                if pjsJsonParseString_code >= 55296 and pjsJsonParseString_code <= 57343
+                    return pjsJsonFail(pjsJsonParseString_state, "Invalid Unicode escape in JSON string")
+                end
+                pjsJsonParseString_out += fromCharCode(pjsJsonParseString_code)
+            else
+                return pjsJsonFail(pjsJsonParseString_state, "Invalid JSON escape sequence")
             end
-            if pjsJsonParseString_code >= 55296 and pjsJsonParseString_code <= 57343
-                return pjsJsonFail(pjsJsonParseString_state, "Invalid Unicode escape in JSON string")
-            end
-            pjsJsonParseString_out += fromCharCode(pjsJsonParseString_code)
+        else if charCode(pjsJsonParseString_char) < 32
+            return pjsJsonFail(pjsJsonParseString_state, "Control character in JSON string")
         else
-            return pjsJsonFail(pjsJsonParseString_state, "Invalid JSON escape sequence")
+            pjsJsonParseString_out += pjsJsonParseString_char
         end
-    else if charCode(pjsJsonParseString_char) < 32
-        return pjsJsonFail(pjsJsonParseString_state, "Control character in JSON string")
-    else
-        pjsJsonParseString_out += pjsJsonParseString_char
     end
-end
 end
 function pjsJsonValidNumber(pjsJsonValidNumber_text)
     pjsJsonValidNumber_chars = pjsChars(pjsJsonValidNumber_text)
@@ -374,55 +374,55 @@ function pjsJsonValidNumber(pjsJsonValidNumber_text)
         end
     else if pjsAsciiDigit(pjsJsonValidNumber_chars[pjsJsonValidNumber_pos])
         while pjsJsonValidNumber_pos < pjsJsonValidNumber_size and pjsAsciiDigit(pjsJsonValidNumber_chars[pjsJsonValidNumber_pos])
-        pjsJsonValidNumber_pos += 1
-    end
-else
-    return false
-end
-if pjsJsonValidNumber_pos < pjsJsonValidNumber_size and pjsJsonValidNumber_chars[pjsJsonValidNumber_pos] == "."
-    pjsJsonValidNumber_pos += 1
-    if pjsJsonValidNumber_pos >= pjsJsonValidNumber_size or not pjsAsciiDigit(pjsJsonValidNumber_chars[pjsJsonValidNumber_pos])
+            pjsJsonValidNumber_pos += 1
+        end
+    else
         return false
     end
-    while pjsJsonValidNumber_pos < pjsJsonValidNumber_size and pjsAsciiDigit(pjsJsonValidNumber_chars[pjsJsonValidNumber_pos])
-    pjsJsonValidNumber_pos += 1
-end
-end
-if pjsJsonValidNumber_pos < pjsJsonValidNumber_size
-    pjsJsonValidNumber_exp = pjsJsonValidNumber_chars[pjsJsonValidNumber_pos]
-    if pjsJsonValidNumber_exp == "e" or pjsJsonValidNumber_exp == "E"
+    if pjsJsonValidNumber_pos < pjsJsonValidNumber_size and pjsJsonValidNumber_chars[pjsJsonValidNumber_pos] == "."
         pjsJsonValidNumber_pos += 1
-        if pjsJsonValidNumber_pos < pjsJsonValidNumber_size
-            pjsJsonValidNumber_sign = pjsJsonValidNumber_chars[pjsJsonValidNumber_pos]
-            if pjsJsonValidNumber_sign == "+" or pjsJsonValidNumber_sign == "-"
-                pjsJsonValidNumber_pos += 1
-            end
-        end
         if pjsJsonValidNumber_pos >= pjsJsonValidNumber_size or not pjsAsciiDigit(pjsJsonValidNumber_chars[pjsJsonValidNumber_pos])
             return false
         end
         while pjsJsonValidNumber_pos < pjsJsonValidNumber_size and pjsAsciiDigit(pjsJsonValidNumber_chars[pjsJsonValidNumber_pos])
-        pjsJsonValidNumber_pos += 1
+            pjsJsonValidNumber_pos += 1
+        end
     end
-end
-end
-return pjsJsonValidNumber_pos == pjsJsonValidNumber_size
+    if pjsJsonValidNumber_pos < pjsJsonValidNumber_size
+        pjsJsonValidNumber_exp = pjsJsonValidNumber_chars[pjsJsonValidNumber_pos]
+        if pjsJsonValidNumber_exp == "e" or pjsJsonValidNumber_exp == "E"
+            pjsJsonValidNumber_pos += 1
+            if pjsJsonValidNumber_pos < pjsJsonValidNumber_size
+                pjsJsonValidNumber_sign = pjsJsonValidNumber_chars[pjsJsonValidNumber_pos]
+                if pjsJsonValidNumber_sign == "+" or pjsJsonValidNumber_sign == "-"
+                    pjsJsonValidNumber_pos += 1
+                end
+            end
+            if pjsJsonValidNumber_pos >= pjsJsonValidNumber_size or not pjsAsciiDigit(pjsJsonValidNumber_chars[pjsJsonValidNumber_pos])
+                return false
+            end
+            while pjsJsonValidNumber_pos < pjsJsonValidNumber_size and pjsAsciiDigit(pjsJsonValidNumber_chars[pjsJsonValidNumber_pos])
+                pjsJsonValidNumber_pos += 1
+            end
+        end
+    end
+    return pjsJsonValidNumber_pos == pjsJsonValidNumber_size
 end
 function pjsJsonParseNumber(pjsJsonParseNumber_state)
     pjsJsonParseNumber_start = pjsJsonParseNumber_state.pos
     while pjsJsonParseNumber_state.pos < len(pjsJsonParseNumber_state.chars)
-    pjsJsonParseNumber_char = pjsJsonParseNumber_state.chars[pjsJsonParseNumber_state.pos]
-    if pjsAsciiDigit(pjsJsonParseNumber_char) or pjsJsonParseNumber_char == "-" or pjsJsonParseNumber_char == "+" or pjsJsonParseNumber_char == "." or pjsJsonParseNumber_char == "e" or pjsJsonParseNumber_char == "E"
-        pjsJsonParseNumber_state.pos += 1
-        continue
+        pjsJsonParseNumber_char = pjsJsonParseNumber_state.chars[pjsJsonParseNumber_state.pos]
+        if pjsAsciiDigit(pjsJsonParseNumber_char) or pjsJsonParseNumber_char == "-" or pjsJsonParseNumber_char == "+" or pjsJsonParseNumber_char == "." or pjsJsonParseNumber_char == "e" or pjsJsonParseNumber_char == "E"
+            pjsJsonParseNumber_state.pos += 1
+            continue
+        end
+        break
     end
-    break
-end
-pjsJsonParseNumber_text = pjsJsonTailSlice(pjsJsonParseNumber_state, pjsJsonParseNumber_start, pjsJsonParseNumber_state.pos)
-if not pjsJsonValidNumber(pjsJsonParseNumber_text)
-    return pjsJsonFail(pjsJsonParseNumber_state, "Invalid JSON number '" + pjsJsonParseNumber_text + "'")
-end
-return parseFloat(pjsJsonParseNumber_text)
+    pjsJsonParseNumber_text = pjsJsonTailSlice(pjsJsonParseNumber_state, pjsJsonParseNumber_start, pjsJsonParseNumber_state.pos)
+    if not pjsJsonValidNumber(pjsJsonParseNumber_text)
+        return pjsJsonFail(pjsJsonParseNumber_state, "Invalid JSON number '" + pjsJsonParseNumber_text + "'")
+    end
+    return parseFloat(pjsJsonParseNumber_text)
 end
 function pjsJsonTailSlice(pjsJsonTailSlice_state, pjsJsonTailSlice_from, pjsJsonTailSlice_to)
     return join(slice(pjsJsonTailSlice_state.chars, pjsJsonTailSlice_from, pjsJsonTailSlice_to), "")
@@ -436,25 +436,25 @@ function pjsJsonParseArray(pjsJsonParseArray_state)
         return pjsJsonParseArray_items
     end
     while true
-    pjsJsonSkipWs(pjsJsonParseArray_state)
-    pjsJsonParseArray_value = pjsJsonParseValue(pjsJsonParseArray_state)
-    if pjsJsonParseArray_state.error != ""
-        return null
+        pjsJsonSkipWs(pjsJsonParseArray_state)
+        pjsJsonParseArray_value = pjsJsonParseValue(pjsJsonParseArray_state)
+        if pjsJsonParseArray_state.error != ""
+            return null
+        end
+        pjsJsonParseArray_items.add(pjsJsonParseArray_value)
+        pjsJsonSkipWs(pjsJsonParseArray_state)
+        if pjsJsonParseArray_state.pos >= len(pjsJsonParseArray_state.chars)
+            return pjsJsonFail(pjsJsonParseArray_state, "Expected ',' or ']' at position " + toString(pjsJsonParseArray_state.pos))
+        end
+        pjsJsonParseArray_char = pjsJsonParseArray_state.chars[pjsJsonParseArray_state.pos]
+        pjsJsonParseArray_state.pos += 1
+        if pjsJsonParseArray_char == "]"
+            return pjsJsonParseArray_items
+        end
+        if pjsJsonParseArray_char != ","
+            return pjsJsonFail(pjsJsonParseArray_state, "Expected ',' or ']' at position " + toString(pjsJsonParseArray_state.pos - 1))
+        end
     end
-    pjsJsonParseArray_items.add(pjsJsonParseArray_value)
-    pjsJsonSkipWs(pjsJsonParseArray_state)
-    if pjsJsonParseArray_state.pos >= len(pjsJsonParseArray_state.chars)
-        return pjsJsonFail(pjsJsonParseArray_state, "Expected ',' or ']' at position " + toString(pjsJsonParseArray_state.pos))
-    end
-    pjsJsonParseArray_char = pjsJsonParseArray_state.chars[pjsJsonParseArray_state.pos]
-    pjsJsonParseArray_state.pos += 1
-    if pjsJsonParseArray_char == "]"
-        return pjsJsonParseArray_items
-    end
-    if pjsJsonParseArray_char != ","
-        return pjsJsonFail(pjsJsonParseArray_state, "Expected ',' or ']' at position " + toString(pjsJsonParseArray_state.pos - 1))
-    end
-end
 end
 function pjsJsonParseObject(pjsJsonParseObject_state)
     pjsJsonParseObject_state.pos += 1
@@ -465,38 +465,38 @@ function pjsJsonParseObject(pjsJsonParseObject_state)
         return pjsJsonParseObject_fields
     end
     while true
-    pjsJsonSkipWs(pjsJsonParseObject_state)
-    if pjsJsonParseObject_state.pos >= len(pjsJsonParseObject_state.chars) or pjsJsonParseObject_state.chars[pjsJsonParseObject_state.pos] != "\""
-        return pjsJsonFail(pjsJsonParseObject_state, "Expected a string key at position " + toString(pjsJsonParseObject_state.pos))
+        pjsJsonSkipWs(pjsJsonParseObject_state)
+        if pjsJsonParseObject_state.pos >= len(pjsJsonParseObject_state.chars) or pjsJsonParseObject_state.chars[pjsJsonParseObject_state.pos] != "\""
+            return pjsJsonFail(pjsJsonParseObject_state, "Expected a string key at position " + toString(pjsJsonParseObject_state.pos))
+        end
+        pjsJsonParseObject_key = pjsJsonParseString(pjsJsonParseObject_state)
+        if pjsJsonParseObject_state.error != ""
+            return null
+        end
+        pjsJsonSkipWs(pjsJsonParseObject_state)
+        if pjsJsonParseObject_state.pos >= len(pjsJsonParseObject_state.chars) or pjsJsonParseObject_state.chars[pjsJsonParseObject_state.pos] != ":"
+            return pjsJsonFail(pjsJsonParseObject_state, "Expected ':' at position " + toString(pjsJsonParseObject_state.pos))
+        end
+        pjsJsonParseObject_state.pos += 1
+        pjsJsonSkipWs(pjsJsonParseObject_state)
+        pjsJsonParseObject_value = pjsJsonParseValue(pjsJsonParseObject_state)
+        if pjsJsonParseObject_state.error != ""
+            return null
+        end
+        pjsJsonParseObject_fields.set(pjsJsonParseObject_key, pjsJsonParseObject_value)
+        pjsJsonSkipWs(pjsJsonParseObject_state)
+        if pjsJsonParseObject_state.pos >= len(pjsJsonParseObject_state.chars)
+            return pjsJsonFail(pjsJsonParseObject_state, "Expected ',' or '\}' at position " + toString(pjsJsonParseObject_state.pos))
+        end
+        pjsJsonParseObject_char = pjsJsonParseObject_state.chars[pjsJsonParseObject_state.pos]
+        pjsJsonParseObject_state.pos += 1
+        if pjsJsonParseObject_char == "\}"
+            return pjsJsonParseObject_fields
+        end
+        if pjsJsonParseObject_char != ","
+            return pjsJsonFail(pjsJsonParseObject_state, "Expected ',' or '\}' at position " + toString(pjsJsonParseObject_state.pos - 1))
+        end
     end
-    pjsJsonParseObject_key = pjsJsonParseString(pjsJsonParseObject_state)
-    if pjsJsonParseObject_state.error != ""
-        return null
-    end
-    pjsJsonSkipWs(pjsJsonParseObject_state)
-    if pjsJsonParseObject_state.pos >= len(pjsJsonParseObject_state.chars) or pjsJsonParseObject_state.chars[pjsJsonParseObject_state.pos] != ":"
-        return pjsJsonFail(pjsJsonParseObject_state, "Expected ':' at position " + toString(pjsJsonParseObject_state.pos))
-    end
-    pjsJsonParseObject_state.pos += 1
-    pjsJsonSkipWs(pjsJsonParseObject_state)
-    pjsJsonParseObject_value = pjsJsonParseValue(pjsJsonParseObject_state)
-    if pjsJsonParseObject_state.error != ""
-        return null
-    end
-    pjsJsonParseObject_fields.set(pjsJsonParseObject_key, pjsJsonParseObject_value)
-    pjsJsonSkipWs(pjsJsonParseObject_state)
-    if pjsJsonParseObject_state.pos >= len(pjsJsonParseObject_state.chars)
-        return pjsJsonFail(pjsJsonParseObject_state, "Expected ',' or '\}' at position " + toString(pjsJsonParseObject_state.pos))
-    end
-    pjsJsonParseObject_char = pjsJsonParseObject_state.chars[pjsJsonParseObject_state.pos]
-    pjsJsonParseObject_state.pos += 1
-    if pjsJsonParseObject_char == "\}"
-        return pjsJsonParseObject_fields
-    end
-    if pjsJsonParseObject_char != ","
-        return pjsJsonFail(pjsJsonParseObject_state, "Expected ',' or '\}' at position " + toString(pjsJsonParseObject_state.pos - 1))
-    end
-end
 end
 function pjsJsonParseValue(pjsJsonParseValue_state)
     if pjsJsonParseValue_state.error != ""
@@ -577,37 +577,37 @@ function pjsJsonPrettyInner(pjsJsonPrettyInner_value, pjsJsonPrettyInner_level)
         pjsJsonPrettyInner_out = "[\n"
         pjsJsonPrettyInner_i = 0
         while pjsJsonPrettyInner_i < len(pjsJsonPrettyInner_value)
-        pjsJsonPrettyInner_out += pjsJsonIndent(pjsJsonPrettyInner_level + 1)
-        pjsJsonPrettyInner_out += pjsJsonPrettyInner(pjsJsonPrettyInner_value[pjsJsonPrettyInner_i], pjsJsonPrettyInner_level + 1)
-        if pjsJsonPrettyInner_i + 1 < len(pjsJsonPrettyInner_value)
-            pjsJsonPrettyInner_out += ","
+            pjsJsonPrettyInner_out += pjsJsonIndent(pjsJsonPrettyInner_level + 1)
+            pjsJsonPrettyInner_out += pjsJsonPrettyInner(pjsJsonPrettyInner_value[pjsJsonPrettyInner_i], pjsJsonPrettyInner_level + 1)
+            if pjsJsonPrettyInner_i + 1 < len(pjsJsonPrettyInner_value)
+                pjsJsonPrettyInner_out += ","
+            end
+            pjsJsonPrettyInner_out += "\n"
+            pjsJsonPrettyInner_i += 1
         end
-        pjsJsonPrettyInner_out += "\n"
-        pjsJsonPrettyInner_i += 1
+        return pjsJsonPrettyInner_out + pjsJsonIndent(pjsJsonPrettyInner_level) + "]"
     end
-    return pjsJsonPrettyInner_out + pjsJsonIndent(pjsJsonPrettyInner_level) + "]"
-end
-if pjsJsonPrettyInner_type == "object"
-    pjsJsonPrettyInner_keys = pjsKeys(pjsJsonPrettyInner_value)
-    if len(pjsJsonPrettyInner_keys) == 0
-        return "\{\}"
+    if pjsJsonPrettyInner_type == "object"
+        pjsJsonPrettyInner_keys = pjsKeys(pjsJsonPrettyInner_value)
+        if len(pjsJsonPrettyInner_keys) == 0
+            return "\{\}"
+        end
+        pjsJsonPrettyInner_out = "\{\n"
+        pjsJsonPrettyInner_i = 0
+        while pjsJsonPrettyInner_i < len(pjsJsonPrettyInner_keys)
+            pjsJsonPrettyInner_out += pjsJsonIndent(pjsJsonPrettyInner_level + 1)
+            pjsJsonPrettyInner_key = pjsJsonPrettyInner_keys[pjsJsonPrettyInner_i]
+            pjsJsonPrettyInner_out += pjsJsonQuote(pjsJsonPrettyInner_key) + ": "
+            pjsJsonPrettyInner_out += pjsJsonPrettyInner(pjsJsonPrettyInner_value.get(pjsJsonPrettyInner_key), pjsJsonPrettyInner_level + 1)
+            if pjsJsonPrettyInner_i + 1 < len(pjsJsonPrettyInner_keys)
+                pjsJsonPrettyInner_out += ","
+            end
+            pjsJsonPrettyInner_out += "\n"
+            pjsJsonPrettyInner_i += 1
+        end
+        return pjsJsonPrettyInner_out + pjsJsonIndent(pjsJsonPrettyInner_level) + "\}"
     end
-    pjsJsonPrettyInner_out = "\{\n"
-    pjsJsonPrettyInner_i = 0
-    while pjsJsonPrettyInner_i < len(pjsJsonPrettyInner_keys)
-    pjsJsonPrettyInner_out += pjsJsonIndent(pjsJsonPrettyInner_level + 1)
-    pjsJsonPrettyInner_key = pjsJsonPrettyInner_keys[pjsJsonPrettyInner_i]
-    pjsJsonPrettyInner_out += pjsJsonQuote(pjsJsonPrettyInner_key) + ": "
-    pjsJsonPrettyInner_out += pjsJsonPrettyInner(pjsJsonPrettyInner_value.get(pjsJsonPrettyInner_key), pjsJsonPrettyInner_level + 1)
-    if pjsJsonPrettyInner_i + 1 < len(pjsJsonPrettyInner_keys)
-        pjsJsonPrettyInner_out += ","
-    end
-    pjsJsonPrettyInner_out += "\n"
-    pjsJsonPrettyInner_i += 1
-end
-return pjsJsonPrettyInner_out + pjsJsonIndent(pjsJsonPrettyInner_level) + "\}"
-end
-return pjsJsonEncodeInner(pjsJsonPrettyInner_value, pjsJsonPrettyInner_level)
+    return pjsJsonEncodeInner(pjsJsonPrettyInner_value, pjsJsonPrettyInner_level)
 end
 function pjsJsonPretty(pjsJsonPretty_value)
     return pjsJsonPrettyInner(pjsJsonPretty_value, 0)
@@ -626,16 +626,16 @@ $- Rust uses `segment.parse::<usize>()`: an optional leading '+', then
         return -1
     end
     while pjsJsonArrayIndex_pos < pjsJsonArrayIndex_size
-    if not pjsAsciiDigit(pjsJsonArrayIndex_chars[pjsJsonArrayIndex_pos])
+        if not pjsAsciiDigit(pjsJsonArrayIndex_chars[pjsJsonArrayIndex_pos])
+            return -1
+        end
+        pjsJsonArrayIndex_pos += 1
+    end
+    pjsJsonArrayIndex_number = parseFloat(pjsJsonArrayIndex_segment)
+    if not pjsIndex(pjsJsonArrayIndex_number) or pjsJsonArrayIndex_number >= pow(2, 64)
         return -1
     end
-    pjsJsonArrayIndex_pos += 1
-end
-pjsJsonArrayIndex_number = parseFloat(pjsJsonArrayIndex_segment)
-if not pjsIndex(pjsJsonArrayIndex_number) or pjsJsonArrayIndex_number >= pow(2, 64)
-    return -1
-end
-return pjsJsonArrayIndex_number
+    return pjsJsonArrayIndex_number
 end
 function pjsJsonGet(pjsJsonGet_root, pjsJsonGet_path)
     assert(type(pjsJsonGet_path) == "string", "json.get expects a path string")
@@ -646,22 +646,22 @@ function pjsJsonGet(pjsJsonGet_root, pjsJsonGet_path)
     pjsJsonGet_current = pjsJsonGet_root
     pjsJsonGet_i = 0
     while pjsJsonGet_i < len(pjsJsonGet_segments)
-    pjsJsonGet_segment = pjsJsonGet_segments[pjsJsonGet_i]
-    if type(pjsJsonGet_current) == "object"
-        pjsJsonGet_current = pjsJsonGet_current.get(pjsJsonGet_segment, null)
-    else if type(pjsJsonGet_current) == "array"
-        pjsJsonGet_index = pjsJsonArrayIndex(pjsJsonGet_segment)
-        if pjsJsonGet_index < 0 or pjsJsonGet_index >= len(pjsJsonGet_current)
-            pjsJsonGet_current = null
+        pjsJsonGet_segment = pjsJsonGet_segments[pjsJsonGet_i]
+        if type(pjsJsonGet_current) == "object"
+            pjsJsonGet_current = pjsJsonGet_current.get(pjsJsonGet_segment, null)
+        else if type(pjsJsonGet_current) == "array"
+            pjsJsonGet_index = pjsJsonArrayIndex(pjsJsonGet_segment)
+            if pjsJsonGet_index < 0 or pjsJsonGet_index >= len(pjsJsonGet_current)
+                pjsJsonGet_current = null
+            else
+                pjsJsonGet_current = pjsJsonGet_current[pjsJsonGet_index]
+            end
         else
-            pjsJsonGet_current = pjsJsonGet_current[pjsJsonGet_index]
+            pjsJsonGet_current = null
         end
-    else
-        pjsJsonGet_current = null
+        pjsJsonGet_i += 1
     end
-    pjsJsonGet_i += 1
-end
-return pjsJsonGet_current
+    return pjsJsonGet_current
 end
 function pjsJsonSetAt(pjsJsonSetAt_container, pjsJsonSetAt_segments, pjsJsonSetAt_pos, pjsJsonSetAt_value)
     pjsJsonSetAt_segment = pjsJsonSetAt_segments[pjsJsonSetAt_pos]
@@ -737,41 +737,41 @@ if os.env("EM_SELFTEST", "") == "1"
         assert(len(pjsSelfSameArray_left) == len(pjsSelfSameArray_right), "self-test failed: " + pjsSelfSameArray_label + " length")
         pjsSelfSameArray_i = 0
         while pjsSelfSameArray_i < len(pjsSelfSameArray_left)
-        pjsSelfEqual(pjsSelfSameArray_left[pjsSelfSameArray_i], pjsSelfSameArray_right[pjsSelfSameArray_i], pjsSelfSameArray_label + "[" + toString(pjsSelfSameArray_i) + "]")
-        pjsSelfSameArray_i += 1
+            pjsSelfEqual(pjsSelfSameArray_left[pjsSelfSameArray_i], pjsSelfSameArray_right[pjsSelfSameArray_i], pjsSelfSameArray_label + "[" + toString(pjsSelfSameArray_i) + "]")
+            pjsSelfSameArray_i += 1
+        end
     end
-end
-pjsSelfJson = pjsJsonModule()
-pjsSelfSameArray(sorted(keys(pjsSelfJson)), ["decode", "encode", "get", "isValid", "pretty", "set"], "pjsJsonModule keys")
-pjsSelfValues = [null, true, false, 0, -1, 2.5, 0.0000001, 12345678901234, 1000000000000000, "", "plain", "quote \" slash \\ newline \n tab \t back  form  snowman ☃ emoji 🙂", [], [1, "two", false, null], [[1, 2], {b: 2, a: [true, null]}], {z: 1, a: {y: "yes", x: [3, 4]}, m: null}]
-for pjsSelfValue in pjsSelfValues
-    pjsSelfEqual(pjsSelfJson.encode(pjsSelfValue), json.encode(pjsSelfValue), "encode " + toString(pjsSelfValue))
-    pjsSelfEqual(pjsSelfJson.pretty(pjsSelfValue), json.pretty(pjsSelfValue), "pretty " + toString(pjsSelfValue))
-    pjsSelfEqual(pjsSelfJson.encode(pjsSelfJson.decode(json.encode(pjsSelfValue))), json.encode(pjsSelfValue), "round trip " + toString(pjsSelfValue))
-end
-pjsSelfTexts = ["null", "true", "false", "0", "-12.5e2", "\"\"", "\"a\\\"b\\\\c\\n\\r\\t\\b\\f\\/d\"", "\"\\u2603 \\uD83D\\uDE00\"", "[]", "\{\}", "[1, 2, \{\"a\": [3, null]\}]", " \{ \"a\" : 1 , \"b\" : [true, false] \} ", "\{\"a\":1,\"a\":2\}", "\"\\u0000\\u001f\\u001b\""]
-for pjsSelfText in pjsSelfTexts
-    pjsSelfEqual(pjsSelfJson.encode(pjsSelfJson.decode(pjsSelfText)), json.encode(json.decode(pjsSelfText)), "decode " + pjsSelfText)
-    pjsSelfEqual(pjsSelfJson.isValid(pjsSelfText), json.isValid(pjsSelfText), "isValid " + pjsSelfText)
-end
-pjsSelfEqual(pjsSelfJson.decode("1e400"), json.decode("1e400"), "decode 1e400")
-pjsSelfEqual(pjsSelfJson.isValid("1e400"), json.isValid("1e400"), "isValid 1e400")
-pjsSelfBadTexts = ["", "\{", "[1,]", "\{\"a\" 1\}", "01", "tru", "[1] extra", "'x'", "+1", "1.", "[1 2]", "\"\\uD800\"", "\"\\u00ZZ\""]
-for pjsSelfBadText in pjsSelfBadTexts
-    pjsSelfEqual(pjsSelfJson.isValid(pjsSelfBadText), json.isValid(pjsSelfBadText), "isValid bad " + pjsSelfBadText)
-end
-pjsSelfNativePath = json.decode("\{\"user\":\{\"name\":\"Ada\",\"age\":36\},\"items\":[10,20],\"flag\":true,\"nil\":null\}")
-pjsSelfPurePath = pjsSelfJson.decode("\{\"user\":\{\"name\":\"Ada\",\"age\":36\},\"items\":[10,20],\"flag\":true,\"nil\":null\}")
-for pjsSelfPath in ["", "user", "user.name", "user.age", "items.0", "items.1", "items.01", "items.+1", "items.1.0", "items.1e0", "items.-1", "flag", "nil", "missing.path", "items.9", "name.first"]
-    pjsSelfEqual(pjsSelfJson.encode(pjsSelfJson.get(pjsSelfPurePath, pjsSelfPath)), json.encode(json.get(pjsSelfNativePath, pjsSelfPath)), "get " + pjsSelfPath)
-end
-pjsSelfSetCases = [[{user: {name: "Ada"}}, "user.age", 36], [null, "a.b", true], [[1, 2], "1", 9], [[1, 2], "2", 3], [{}, "a.0.b", "deep"], [{items: [{name: "old"}]}, "items.0.name", "new"]]
-for pjsSelfCase in pjsSelfSetCases
-    pjsSelfPureRoot = pjsSelfCase[0]
-    pjsSelfNativeRoot = json.decode(json.encode(pjsSelfCase[0]))
-    pjsSelfPureSet = pjsSelfJson.set(pjsSelfPureRoot, pjsSelfCase[1], pjsSelfCase[2])
-    pjsSelfNativeSet = json.set(pjsSelfNativeRoot, pjsSelfCase[1], pjsSelfCase[2])
-    pjsSelfEqual(pjsSelfJson.encode(pjsSelfPureSet), json.encode(pjsSelfNativeSet), "set " + pjsSelfCase[1])
-end
-say("ok")
+    pjsSelfJson = pjsJsonModule()
+    pjsSelfSameArray(sorted(keys(pjsSelfJson)), ["decode", "encode", "get", "isValid", "pretty", "set"], "pjsJsonModule keys")
+    pjsSelfValues = [null, true, false, 0, -1, 2.5, 0.0000001, 12345678901234, 1000000000000000, "", "plain", "quote \" slash \\ newline \n tab \t back  form  snowman ☃ emoji 🙂", [], [1, "two", false, null], [[1, 2], {b: 2, a: [true, null]}], {z: 1, a: {y: "yes", x: [3, 4]}, m: null}]
+    for pjsSelfValue in pjsSelfValues
+        pjsSelfEqual(pjsSelfJson.encode(pjsSelfValue), json.encode(pjsSelfValue), "encode " + toString(pjsSelfValue))
+        pjsSelfEqual(pjsSelfJson.pretty(pjsSelfValue), json.pretty(pjsSelfValue), "pretty " + toString(pjsSelfValue))
+        pjsSelfEqual(pjsSelfJson.encode(pjsSelfJson.decode(json.encode(pjsSelfValue))), json.encode(pjsSelfValue), "round trip " + toString(pjsSelfValue))
+    end
+    pjsSelfTexts = ["null", "true", "false", "0", "-12.5e2", "\"\"", "\"a\\\"b\\\\c\\n\\r\\t\\b\\f\\/d\"", "\"\\u2603 \\uD83D\\uDE00\"", "[]", "\{\}", "[1, 2, \{\"a\": [3, null]\}]", " \{ \"a\" : 1 , \"b\" : [true, false] \} ", "\{\"a\":1,\"a\":2\}", "\"\\u0000\\u001f\\u001b\""]
+    for pjsSelfText in pjsSelfTexts
+        pjsSelfEqual(pjsSelfJson.encode(pjsSelfJson.decode(pjsSelfText)), json.encode(json.decode(pjsSelfText)), "decode " + pjsSelfText)
+        pjsSelfEqual(pjsSelfJson.isValid(pjsSelfText), json.isValid(pjsSelfText), "isValid " + pjsSelfText)
+    end
+    pjsSelfEqual(pjsSelfJson.decode("1e400"), json.decode("1e400"), "decode 1e400")
+    pjsSelfEqual(pjsSelfJson.isValid("1e400"), json.isValid("1e400"), "isValid 1e400")
+    pjsSelfBadTexts = ["", "\{", "[1,]", "\{\"a\" 1\}", "01", "tru", "[1] extra", "'x'", "+1", "1.", "[1 2]", "\"\\uD800\"", "\"\\u00ZZ\""]
+    for pjsSelfBadText in pjsSelfBadTexts
+        pjsSelfEqual(pjsSelfJson.isValid(pjsSelfBadText), json.isValid(pjsSelfBadText), "isValid bad " + pjsSelfBadText)
+    end
+    pjsSelfNativePath = json.decode("\{\"user\":\{\"name\":\"Ada\",\"age\":36\},\"items\":[10,20],\"flag\":true,\"nil\":null\}")
+    pjsSelfPurePath = pjsSelfJson.decode("\{\"user\":\{\"name\":\"Ada\",\"age\":36\},\"items\":[10,20],\"flag\":true,\"nil\":null\}")
+    for pjsSelfPath in ["", "user", "user.name", "user.age", "items.0", "items.1", "items.01", "items.+1", "items.1.0", "items.1e0", "items.-1", "flag", "nil", "missing.path", "items.9", "name.first"]
+        pjsSelfEqual(pjsSelfJson.encode(pjsSelfJson.get(pjsSelfPurePath, pjsSelfPath)), json.encode(json.get(pjsSelfNativePath, pjsSelfPath)), "get " + pjsSelfPath)
+    end
+    pjsSelfSetCases = [[{user: {name: "Ada"}}, "user.age", 36], [null, "a.b", true], [[1, 2], "1", 9], [[1, 2], "2", 3], [{}, "a.0.b", "deep"], [{items: [{name: "old"}]}, "items.0.name", "new"]]
+    for pjsSelfCase in pjsSelfSetCases
+        pjsSelfPureRoot = pjsSelfCase[0]
+        pjsSelfNativeRoot = json.decode(json.encode(pjsSelfCase[0]))
+        pjsSelfPureSet = pjsSelfJson.set(pjsSelfPureRoot, pjsSelfCase[1], pjsSelfCase[2])
+        pjsSelfNativeSet = json.set(pjsSelfNativeRoot, pjsSelfCase[1], pjsSelfCase[2])
+        pjsSelfEqual(pjsSelfJson.encode(pjsSelfPureSet), json.encode(pjsSelfNativeSet), "set " + pjsSelfCase[1])
+    end
+    say("ok")
 end

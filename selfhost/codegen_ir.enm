@@ -62,14 +62,14 @@ function cgIntern(cgIntern_ctx, cgIntern_constant)
     assert(type(cgIntern_constant) == "object", "cgCodegen: expected a constant object")
     cgIntern_i = 0
     while cgIntern_i < len(cgIntern_ctx.constants)
-    if cgConstEqual(cgIntern_ctx.constants[cgIntern_i], cgIntern_constant)
-        return cgIntern_i
+        if cgConstEqual(cgIntern_ctx.constants[cgIntern_i], cgIntern_constant)
+            return cgIntern_i
+        end
+        cgIntern_i += 1
     end
-    cgIntern_i += 1
-end
-cgIntern_index = len(cgIntern_ctx.constants)
-cgIntern_ctx.constants.add(cgIntern_constant)
-return cgIntern_index
+    cgIntern_index = len(cgIntern_ctx.constants)
+    cgIntern_ctx.constants.add(cgIntern_constant)
+    return cgIntern_index
 end
 function cgConst(cgConst_ctx, cgConst_tag, cgConst_value)
     if cgConst_tag == "null"
@@ -117,9 +117,9 @@ end
 function cgLeaveTries(cgLeaveTries_ctx, cgLeaveTries_targetDepth, cgLeaveTries_span)
     cgLeaveTries_i = cgLeaveTries_targetDepth
     while cgLeaveTries_i < cgLeaveTries_ctx.tryDepth
-    cgEmit(cgLeaveTries_ctx, "TryEnd", 0, 0, cgLeaveTries_span)
-    cgLeaveTries_i += 1
-end
+        cgEmit(cgLeaveTries_ctx, "TryEnd", 0, 0, cgLeaveTries_span)
+        cgLeaveTries_i += 1
+    end
 end
 function cgCloseLoop(cgCloseLoop_ctx, cgCloseLoop_span)
     assert(len(cgCloseLoop_ctx.heads) > 0, "cgCodegen: unmatched loop")
@@ -131,9 +131,9 @@ function cgCloseLoop(cgCloseLoop_ctx, cgCloseLoop_span)
     cgCloseLoop_endAddress = cgHere(cgCloseLoop_ctx)
     cgCloseLoop_i = 0
     while cgCloseLoop_i < len(cgCloseLoop_pending)
-    cgPatch(cgCloseLoop_ctx, cgCloseLoop_pending[cgCloseLoop_i], cgCloseLoop_endAddress)
-    cgCloseLoop_i += 1
-end
+        cgPatch(cgCloseLoop_ctx, cgCloseLoop_pending[cgCloseLoop_i], cgCloseLoop_endAddress)
+        cgCloseLoop_i += 1
+    end
 end
 $- Scalar operand for an eager binary operator. Logical operators are emitted
    as short-circuiting jump sequences instead. -$
@@ -409,92 +409,92 @@ function cgExpr(cgExpr_ctx, cgExpr_expr, cgExpr_inheritedSpan)
         cgExpr_items = cgExpectArray(cgNeed(cgExpr_expr, "items", "Array"), "Array items")
         cgExpr_i = 0
         while cgExpr_i < len(cgExpr_items)
-        cgExpr(cgExpr_ctx, cgExpr_items[cgExpr_i], cgExpr_span)
-        cgExpr_i += 1
+            cgExpr(cgExpr_ctx, cgExpr_items[cgExpr_i], cgExpr_span)
+            cgExpr_i += 1
+        end
+        cgEmit(cgExpr_ctx, "MakeArray", len(cgExpr_items), 0, cgExpr_span)
+        return null
     end
-    cgEmit(cgExpr_ctx, "MakeArray", len(cgExpr_items), 0, cgExpr_span)
-    return null
-end
-if cgExpr_kind == "Object"
-    cgExpr_fields = cgExpectArray(cgNeed(cgExpr_expr, "fields", "Object"), "Object fields")
-    cgExpr_i = 0
-    while cgExpr_i < len(cgExpr_fields)
-    cgExpr_field = cgExpr_fields[cgExpr_i]
-    assert(type(cgExpr_field) == "object", "cgCodegen: expected an object field entry")
-    cgExpr_key = cgExpectString(cgNeed(cgExpr_field, "name", "object field"), "object field name")
-    cgEmit(cgExpr_ctx, "LoadConst", cgConst(cgExpr_ctx, "string", cgExpr_key), 0, cgExpr_span)
-    cgExpr(cgExpr_ctx, cgNeed(cgExpr_field, "value", "object field"), cgExpr_span)
-    cgExpr_i += 1
-end
-cgEmit(cgExpr_ctx, "MakeObject", len(cgExpr_fields), 0, cgExpr_span)
-return null
-end
-if cgExpr_kind == "Call"
-    cgExpr_callee = cgNeed(cgExpr_expr, "callee", "Call")
-    cgExpr_args = cgExpectArray(cgNeed(cgExpr_expr, "args", "Call"), "Call arguments")
-    cgExpr_isSay = type(cgExpr_callee) == "object" and cgExpr_callee.get("kind", null) == "Variable" and cgExpr_callee.get("name", null) == "say"
-    if not cgExpr_isSay
-        cgExpr(cgExpr_ctx, cgExpr_callee, cgExpr_span)
+    if cgExpr_kind == "Object"
+        cgExpr_fields = cgExpectArray(cgNeed(cgExpr_expr, "fields", "Object"), "Object fields")
+        cgExpr_i = 0
+        while cgExpr_i < len(cgExpr_fields)
+            cgExpr_field = cgExpr_fields[cgExpr_i]
+            assert(type(cgExpr_field) == "object", "cgCodegen: expected an object field entry")
+            cgExpr_key = cgExpectString(cgNeed(cgExpr_field, "name", "object field"), "object field name")
+            cgEmit(cgExpr_ctx, "LoadConst", cgConst(cgExpr_ctx, "string", cgExpr_key), 0, cgExpr_span)
+            cgExpr(cgExpr_ctx, cgNeed(cgExpr_field, "value", "object field"), cgExpr_span)
+            cgExpr_i += 1
+        end
+        cgEmit(cgExpr_ctx, "MakeObject", len(cgExpr_fields), 0, cgExpr_span)
+        return null
     end
-    cgExpr_i = 0
-    while cgExpr_i < len(cgExpr_args)
-    cgExpr(cgExpr_ctx, cgExpr_args[cgExpr_i], cgExpr_span)
-    cgExpr_i += 1
-end
-if cgExpr_isSay
-    cgEmit(cgExpr_ctx, "Say", len(cgExpr_args), 0, cgExpr_span)
-else
-    cgEmit(cgExpr_ctx, "Call", len(cgExpr_args), cgName(cgExpr_ctx, cgDescribeCallee(cgExpr_callee)), cgExpr_span)
-end
-return null
-end
-if cgExpr_kind == "MethodCall"
-    cgExpr(cgExpr_ctx, cgNeed(cgExpr_expr, "receiver", "MethodCall"), cgExpr_span)
-    cgExpr_name = cgExpectString(cgNeed(cgExpr_expr, "name", "MethodCall"), "method name")
-    cgExpr_args = cgExpectArray(cgNeed(cgExpr_expr, "args", "MethodCall"), "MethodCall arguments")
-    cgExpr_i = 0
-    while cgExpr_i < len(cgExpr_args)
-    cgExpr(cgExpr_ctx, cgExpr_args[cgExpr_i], cgExpr_span)
-    cgExpr_i += 1
-end
-cgEmit(cgExpr_ctx, "MethodCall", cgName(cgExpr_ctx, cgExpr_name), len(cgExpr_args), cgExpr_span)
-return null
-end
-if cgExpr_kind == "Binary"
-    cgBinary(cgExpr_ctx, cgExpr_expr, cgExpr_span)
-    return null
-end
-if cgExpr_kind == "Unary"
-    cgExpr_op = cgExpectString(cgNeed(cgExpr_expr, "op", "Unary"), "unary operator")
-    cgExpr_instruction = ""
-    if cgExpr_op == "-"
-        cgExpr_instruction = "Neg"
-    else if cgExpr_op == "not"
-        cgExpr_instruction = "Not"
-    else if cgExpr_op == "~"
-        cgExpr_instruction = "BitNot"
-    else
-        assert(false, "cgCodegen: unsupported unary operator '" + cgExpr_op + "'")
+    if cgExpr_kind == "Call"
+        cgExpr_callee = cgNeed(cgExpr_expr, "callee", "Call")
+        cgExpr_args = cgExpectArray(cgNeed(cgExpr_expr, "args", "Call"), "Call arguments")
+        cgExpr_isSay = type(cgExpr_callee) == "object" and cgExpr_callee.get("kind", null) == "Variable" and cgExpr_callee.get("name", null) == "say"
+        if not cgExpr_isSay
+            cgExpr(cgExpr_ctx, cgExpr_callee, cgExpr_span)
+        end
+        cgExpr_i = 0
+        while cgExpr_i < len(cgExpr_args)
+            cgExpr(cgExpr_ctx, cgExpr_args[cgExpr_i], cgExpr_span)
+            cgExpr_i += 1
+        end
+        if cgExpr_isSay
+            cgEmit(cgExpr_ctx, "Say", len(cgExpr_args), 0, cgExpr_span)
+        else
+            cgEmit(cgExpr_ctx, "Call", len(cgExpr_args), cgName(cgExpr_ctx, cgDescribeCallee(cgExpr_callee)), cgExpr_span)
+        end
+        return null
     end
-    cgExpr(cgExpr_ctx, cgNeed(cgExpr_expr, "operand", "Unary"), cgExpr_span)
-    cgEmit(cgExpr_ctx, cgExpr_instruction, 0, 0, cgExpr_span)
-    return null
-end
-if cgExpr_kind == "Ternary"
-    cgExpr(cgExpr_ctx, cgNeed(cgExpr_expr, "condition", "Ternary"), cgExpr_span)
-    cgExpr_falseJump = cgEmit(cgExpr_ctx, "JumpIfFalse", 0, 0, cgExpr_span)
-    cgExpr(cgExpr_ctx, cgNeed(cgExpr_expr, "whenTrue", "Ternary"), cgExpr_span)
-    cgExpr_endJump = cgEmit(cgExpr_ctx, "Jump", 0, 0, cgExpr_span)
-    cgPatch(cgExpr_ctx, cgExpr_falseJump, cgHere(cgExpr_ctx))
-    cgExpr(cgExpr_ctx, cgNeed(cgExpr_expr, "whenFalse", "Ternary"), cgExpr_span)
-    cgPatch(cgExpr_ctx, cgExpr_endJump, cgHere(cgExpr_ctx))
-    return null
-end
-if cgExpr_kind == "Postfix"
-    cgPostfix(cgExpr_ctx, cgExpr_expr, cgExpr_span)
-    return null
-end
-assert(false, "cgCodegen: unsupported expression kind '" + toString(cgExpr_kind) + "'")
+    if cgExpr_kind == "MethodCall"
+        cgExpr(cgExpr_ctx, cgNeed(cgExpr_expr, "receiver", "MethodCall"), cgExpr_span)
+        cgExpr_name = cgExpectString(cgNeed(cgExpr_expr, "name", "MethodCall"), "method name")
+        cgExpr_args = cgExpectArray(cgNeed(cgExpr_expr, "args", "MethodCall"), "MethodCall arguments")
+        cgExpr_i = 0
+        while cgExpr_i < len(cgExpr_args)
+            cgExpr(cgExpr_ctx, cgExpr_args[cgExpr_i], cgExpr_span)
+            cgExpr_i += 1
+        end
+        cgEmit(cgExpr_ctx, "MethodCall", cgName(cgExpr_ctx, cgExpr_name), len(cgExpr_args), cgExpr_span)
+        return null
+    end
+    if cgExpr_kind == "Binary"
+        cgBinary(cgExpr_ctx, cgExpr_expr, cgExpr_span)
+        return null
+    end
+    if cgExpr_kind == "Unary"
+        cgExpr_op = cgExpectString(cgNeed(cgExpr_expr, "op", "Unary"), "unary operator")
+        cgExpr_instruction = ""
+        if cgExpr_op == "-"
+            cgExpr_instruction = "Neg"
+        else if cgExpr_op == "not"
+            cgExpr_instruction = "Not"
+        else if cgExpr_op == "~"
+            cgExpr_instruction = "BitNot"
+        else
+            assert(false, "cgCodegen: unsupported unary operator '" + cgExpr_op + "'")
+        end
+        cgExpr(cgExpr_ctx, cgNeed(cgExpr_expr, "operand", "Unary"), cgExpr_span)
+        cgEmit(cgExpr_ctx, cgExpr_instruction, 0, 0, cgExpr_span)
+        return null
+    end
+    if cgExpr_kind == "Ternary"
+        cgExpr(cgExpr_ctx, cgNeed(cgExpr_expr, "condition", "Ternary"), cgExpr_span)
+        cgExpr_falseJump = cgEmit(cgExpr_ctx, "JumpIfFalse", 0, 0, cgExpr_span)
+        cgExpr(cgExpr_ctx, cgNeed(cgExpr_expr, "whenTrue", "Ternary"), cgExpr_span)
+        cgExpr_endJump = cgEmit(cgExpr_ctx, "Jump", 0, 0, cgExpr_span)
+        cgPatch(cgExpr_ctx, cgExpr_falseJump, cgHere(cgExpr_ctx))
+        cgExpr(cgExpr_ctx, cgNeed(cgExpr_expr, "whenFalse", "Ternary"), cgExpr_span)
+        cgPatch(cgExpr_ctx, cgExpr_endJump, cgHere(cgExpr_ctx))
+        return null
+    end
+    if cgExpr_kind == "Postfix"
+        cgPostfix(cgExpr_ctx, cgExpr_expr, cgExpr_span)
+        return null
+    end
+    assert(false, "cgCodegen: unsupported expression kind '" + toString(cgExpr_kind) + "'")
 end
 $- Statements. Every statement lowers into the current chunk. -$
 function cgStmt(cgStmt_ctx, cgStmt_stmt, cgStmt_inheritedSpan)
@@ -522,160 +522,160 @@ function cgStmt(cgStmt_ctx, cgStmt_stmt, cgStmt_inheritedSpan)
         cgStmt_endJumps = []
         cgStmt_i = 0
         while cgStmt_i < len(cgStmt_branches)
-        cgStmt_branch = cgStmt_branches[cgStmt_i]
-        assert(type(cgStmt_branch) == "object", "cgCodegen: expected an If branch object")
-        cgExpr(cgStmt_ctx, cgNeed(cgStmt_branch, "condition", "If branch"), cgStmt_span)
-        cgStmt_skip = cgEmit(cgStmt_ctx, "JumpIfFalse", 0, 0, cgStmt_span)
-        cgBlock(cgStmt_ctx, cgExpectArray(cgNeed(cgStmt_branch, "body", "If branch"), "If branch body"), cgStmt_span)
-        cgStmt_endJumps.add(cgEmit(cgStmt_ctx, "Jump", 0, 0, cgStmt_span))
-        cgPatch(cgStmt_ctx, cgStmt_skip, cgHere(cgStmt_ctx))
-        cgStmt_i += 1
+            cgStmt_branch = cgStmt_branches[cgStmt_i]
+            assert(type(cgStmt_branch) == "object", "cgCodegen: expected an If branch object")
+            cgExpr(cgStmt_ctx, cgNeed(cgStmt_branch, "condition", "If branch"), cgStmt_span)
+            cgStmt_skip = cgEmit(cgStmt_ctx, "JumpIfFalse", 0, 0, cgStmt_span)
+            cgBlock(cgStmt_ctx, cgExpectArray(cgNeed(cgStmt_branch, "body", "If branch"), "If branch body"), cgStmt_span)
+            cgStmt_endJumps.add(cgEmit(cgStmt_ctx, "Jump", 0, 0, cgStmt_span))
+            cgPatch(cgStmt_ctx, cgStmt_skip, cgHere(cgStmt_ctx))
+            cgStmt_i += 1
+        end
+        cgStmt_elseBody = cgStmt_stmt.get("else", null)
+        if cgStmt_elseBody != null
+            cgBlock(cgStmt_ctx, cgExpectArray(cgStmt_elseBody, "If else body"), cgStmt_span)
+        end
+        cgStmt_endAddress = cgHere(cgStmt_ctx)
+        cgStmt_i = 0
+        while cgStmt_i < len(cgStmt_endJumps)
+            cgPatch(cgStmt_ctx, cgStmt_endJumps[cgStmt_i], cgStmt_endAddress)
+            cgStmt_i += 1
+        end
+        return null
     end
-    cgStmt_elseBody = cgStmt_stmt.get("else", null)
-    if cgStmt_elseBody != null
-        cgBlock(cgStmt_ctx, cgExpectArray(cgStmt_elseBody, "If else body"), cgStmt_span)
+    if cgStmt_kind == "FunctionDef"
+        cgStmt_name = cgExpectString(cgNeed(cgStmt_stmt, "name", "FunctionDef"), "function name")
+        cgStmt_params = cgExpectArray(cgNeed(cgStmt_stmt, "params", "FunctionDef"), "function parameters")
+        cgStmt_body = cgExpectArray(cgNeed(cgStmt_stmt, "body", "FunctionDef"), "function body")
+        cgStmt_copiedParams = []
+        cgStmt_i = 0
+        while cgStmt_i < len(cgStmt_params)
+            cgStmt_param = cgExpectString(cgStmt_params[cgStmt_i], "function parameter")
+            cgStmt_j = 0
+            while cgStmt_j < len(cgStmt_copiedParams)
+                assert(cgStmt_copiedParams[cgStmt_j] != cgStmt_param, "cgCodegen: function '" + cgStmt_name + "' has two parameters named '" + cgStmt_param + "'")
+                cgStmt_j += 1
+            end
+            cgStmt_copiedParams.add(cgStmt_param)
+            cgStmt_i += 1
+        end
+        cgStmt_inner = cgCtx()
+        cgBlock(cgStmt_inner, cgStmt_body, cgStmt_span)
+        cgEmit(cgStmt_inner, "ReturnNull", 0, 0, cgStmt_span)
+        cgStmt_prototype = {name: cgStmt_name, params: cgStmt_copiedParams, chunk: {constants: cgStmt_inner.constants, functions: cgStmt_inner.functions, code: cgStmt_inner.code}}
+        cgStmt_functionIndex = len(cgStmt_ctx.functions)
+        cgStmt_ctx.functions.add(cgStmt_prototype)
+        cgEmit(cgStmt_ctx, "MakeClosure", cgStmt_functionIndex, 0, cgStmt_span)
+        cgEmit(cgStmt_ctx, "DefineVar", cgName(cgStmt_ctx, cgStmt_name), 0, cgStmt_span)
+        return null
     end
-    cgStmt_endAddress = cgHere(cgStmt_ctx)
-    cgStmt_i = 0
-    while cgStmt_i < len(cgStmt_endJumps)
-    cgPatch(cgStmt_ctx, cgStmt_endJumps[cgStmt_i], cgStmt_endAddress)
-    cgStmt_i += 1
-end
-return null
-end
-if cgStmt_kind == "FunctionDef"
-    cgStmt_name = cgExpectString(cgNeed(cgStmt_stmt, "name", "FunctionDef"), "function name")
-    cgStmt_params = cgExpectArray(cgNeed(cgStmt_stmt, "params", "FunctionDef"), "function parameters")
-    cgStmt_body = cgExpectArray(cgNeed(cgStmt_stmt, "body", "FunctionDef"), "function body")
-    cgStmt_copiedParams = []
-    cgStmt_i = 0
-    while cgStmt_i < len(cgStmt_params)
-    cgStmt_param = cgExpectString(cgStmt_params[cgStmt_i], "function parameter")
-    cgStmt_j = 0
-    while cgStmt_j < len(cgStmt_copiedParams)
-    assert(cgStmt_copiedParams[cgStmt_j] != cgStmt_param, "cgCodegen: function '" + cgStmt_name + "' has two parameters named '" + cgStmt_param + "'")
-    cgStmt_j += 1
-end
-cgStmt_copiedParams.add(cgStmt_param)
-cgStmt_i += 1
-end
-cgStmt_inner = cgCtx()
-cgBlock(cgStmt_inner, cgStmt_body, cgStmt_span)
-cgEmit(cgStmt_inner, "ReturnNull", 0, 0, cgStmt_span)
-cgStmt_prototype = {name: cgStmt_name, params: cgStmt_copiedParams, chunk: {constants: cgStmt_inner.constants, functions: cgStmt_inner.functions, code: cgStmt_inner.code}}
-cgStmt_functionIndex = len(cgStmt_ctx.functions)
-cgStmt_ctx.functions.add(cgStmt_prototype)
-cgEmit(cgStmt_ctx, "MakeClosure", cgStmt_functionIndex, 0, cgStmt_span)
-cgEmit(cgStmt_ctx, "DefineVar", cgName(cgStmt_ctx, cgStmt_name), 0, cgStmt_span)
-return null
-end
-if cgStmt_kind == "Return"
-    cgStmt_value = cgStmt_stmt.get("value", null)
-    if cgStmt_value == null
-        cgEmit(cgStmt_ctx, "ReturnNull", 0, 0, cgStmt_span)
-    else
-        cgExpr(cgStmt_ctx, cgStmt_value, cgStmt_span)
-        cgEmit(cgStmt_ctx, "Return", 0, 0, cgStmt_span)
+    if cgStmt_kind == "Return"
+        cgStmt_value = cgStmt_stmt.get("value", null)
+        if cgStmt_value == null
+            cgEmit(cgStmt_ctx, "ReturnNull", 0, 0, cgStmt_span)
+        else
+            cgExpr(cgStmt_ctx, cgStmt_value, cgStmt_span)
+            cgEmit(cgStmt_ctx, "Return", 0, 0, cgStmt_span)
+        end
+        return null
     end
-    return null
-end
-if cgStmt_kind == "While"
-    cgStmt_condition = cgNeed(cgStmt_stmt, "condition", "While")
-    cgStmt_body = cgExpectArray(cgNeed(cgStmt_stmt, "body", "While"), "While body")
-    cgStmt_head = cgHere(cgStmt_ctx)
-    cgExpr(cgStmt_ctx, cgStmt_condition, cgStmt_span)
-    cgStmt_exitIndex = cgEmit(cgStmt_ctx, "JumpIfFalse", 0, 0, cgStmt_span)
-    cgOpenLoop(cgStmt_ctx, cgStmt_head, 0, cgStmt_exitIndex)
-    cgBlock(cgStmt_ctx, cgStmt_body, cgStmt_span)
-    cgCloseLoop(cgStmt_ctx, cgStmt_span)
-    return null
-end
-if cgStmt_kind == "Repeat"
-    cgStmt_count = cgNeed(cgStmt_stmt, "count", "Repeat")
-    cgStmt_body = cgExpectArray(cgNeed(cgStmt_stmt, "body", "Repeat"), "Repeat body")
-    cgExpr(cgStmt_ctx, cgStmt_count, cgStmt_span)
-    cgEmit(cgStmt_ctx, "RepeatSetup", 0, 0, cgStmt_span)
-    cgStmt_head = cgHere(cgStmt_ctx)
-    cgStmt_exitIndex = cgEmit(cgStmt_ctx, "RepeatNext", 0, 0, cgStmt_span)
-    cgOpenLoop(cgStmt_ctx, cgStmt_head, 1, cgStmt_exitIndex)
-    cgBlock(cgStmt_ctx, cgStmt_body, cgStmt_span)
-    cgCloseLoop(cgStmt_ctx, cgStmt_span)
-    return null
-end
-if cgStmt_kind == "ForIn"
-    cgStmt_name = cgExpectString(cgNeed(cgStmt_stmt, "name", "ForIn"), "loop variable")
-    cgStmt_iterable = cgNeed(cgStmt_stmt, "iterable", "ForIn")
-    cgStmt_body = cgExpectArray(cgNeed(cgStmt_stmt, "body", "ForIn"), "ForIn body")
-    cgExpr(cgStmt_ctx, cgStmt_iterable, cgStmt_span)
-    cgEmit(cgStmt_ctx, "IterSetup", 0, 0, cgStmt_span)
-    cgStmt_nameIndex = cgName(cgStmt_ctx, cgStmt_name)
-    cgStmt_head = cgHere(cgStmt_ctx)
-    cgStmt_exitIndex = cgEmit(cgStmt_ctx, "IterNext", cgStmt_nameIndex, 0, cgStmt_span)
-    cgOpenLoop(cgStmt_ctx, cgStmt_head, 2, cgStmt_exitIndex)
-    cgBlock(cgStmt_ctx, cgStmt_body, cgStmt_span)
-    cgCloseLoop(cgStmt_ctx, cgStmt_span)
-    return null
-end
-if cgStmt_kind == "Break"
-    assert(len(cgStmt_ctx.heads) > 0, "cgCodegen: 'break' can only be used inside a loop")
-    cgLeaveTries(cgStmt_ctx, cgStmt_ctx.tryDepths[len(cgStmt_ctx.tryDepths) - 1], cgStmt_span)
-    cgStmt_pops = cgStmt_ctx.pops[len(cgStmt_ctx.pops) - 1]
-    cgStmt_i = 0
-    while cgStmt_i < cgStmt_pops
-    cgEmit(cgStmt_ctx, "Pop", 0, 0, cgStmt_span)
-    cgStmt_i += 1
-end
-cgStmt_jumpIndex = cgEmit(cgStmt_ctx, "Jump", 0, 0, cgStmt_span)
-cgStmt_breaks = cgStmt_ctx.breaks[len(cgStmt_ctx.breaks) - 1]
-cgStmt_breaks.add(cgStmt_jumpIndex)
-return null
-end
-if cgStmt_kind == "Continue"
-    assert(len(cgStmt_ctx.heads) > 0, "cgCodegen: 'continue' can only be used inside a loop")
-    cgLeaveTries(cgStmt_ctx, cgStmt_ctx.tryDepths[len(cgStmt_ctx.tryDepths) - 1], cgStmt_span)
-    cgEmit(cgStmt_ctx, "Jump", cgStmt_ctx.heads[len(cgStmt_ctx.heads) - 1], 0, cgStmt_span)
-    return null
-end
-if cgStmt_kind == "Import"
-    cgStmt_name = cgExpectString(cgNeed(cgStmt_stmt, "name", "Import"), "module name")
-    cgEmit(cgStmt_ctx, "Import", cgName(cgStmt_ctx, cgStmt_name), 0, cgStmt_span)
-    return null
-end
+    if cgStmt_kind == "While"
+        cgStmt_condition = cgNeed(cgStmt_stmt, "condition", "While")
+        cgStmt_body = cgExpectArray(cgNeed(cgStmt_stmt, "body", "While"), "While body")
+        cgStmt_head = cgHere(cgStmt_ctx)
+        cgExpr(cgStmt_ctx, cgStmt_condition, cgStmt_span)
+        cgStmt_exitIndex = cgEmit(cgStmt_ctx, "JumpIfFalse", 0, 0, cgStmt_span)
+        cgOpenLoop(cgStmt_ctx, cgStmt_head, 0, cgStmt_exitIndex)
+        cgBlock(cgStmt_ctx, cgStmt_body, cgStmt_span)
+        cgCloseLoop(cgStmt_ctx, cgStmt_span)
+        return null
+    end
+    if cgStmt_kind == "Repeat"
+        cgStmt_count = cgNeed(cgStmt_stmt, "count", "Repeat")
+        cgStmt_body = cgExpectArray(cgNeed(cgStmt_stmt, "body", "Repeat"), "Repeat body")
+        cgExpr(cgStmt_ctx, cgStmt_count, cgStmt_span)
+        cgEmit(cgStmt_ctx, "RepeatSetup", 0, 0, cgStmt_span)
+        cgStmt_head = cgHere(cgStmt_ctx)
+        cgStmt_exitIndex = cgEmit(cgStmt_ctx, "RepeatNext", 0, 0, cgStmt_span)
+        cgOpenLoop(cgStmt_ctx, cgStmt_head, 1, cgStmt_exitIndex)
+        cgBlock(cgStmt_ctx, cgStmt_body, cgStmt_span)
+        cgCloseLoop(cgStmt_ctx, cgStmt_span)
+        return null
+    end
+    if cgStmt_kind == "ForIn"
+        cgStmt_name = cgExpectString(cgNeed(cgStmt_stmt, "name", "ForIn"), "loop variable")
+        cgStmt_iterable = cgNeed(cgStmt_stmt, "iterable", "ForIn")
+        cgStmt_body = cgExpectArray(cgNeed(cgStmt_stmt, "body", "ForIn"), "ForIn body")
+        cgExpr(cgStmt_ctx, cgStmt_iterable, cgStmt_span)
+        cgEmit(cgStmt_ctx, "IterSetup", 0, 0, cgStmt_span)
+        cgStmt_nameIndex = cgName(cgStmt_ctx, cgStmt_name)
+        cgStmt_head = cgHere(cgStmt_ctx)
+        cgStmt_exitIndex = cgEmit(cgStmt_ctx, "IterNext", cgStmt_nameIndex, 0, cgStmt_span)
+        cgOpenLoop(cgStmt_ctx, cgStmt_head, 2, cgStmt_exitIndex)
+        cgBlock(cgStmt_ctx, cgStmt_body, cgStmt_span)
+        cgCloseLoop(cgStmt_ctx, cgStmt_span)
+        return null
+    end
+    if cgStmt_kind == "Break"
+        assert(len(cgStmt_ctx.heads) > 0, "cgCodegen: 'break' can only be used inside a loop")
+        cgLeaveTries(cgStmt_ctx, cgStmt_ctx.tryDepths[len(cgStmt_ctx.tryDepths) - 1], cgStmt_span)
+        cgStmt_pops = cgStmt_ctx.pops[len(cgStmt_ctx.pops) - 1]
+        cgStmt_i = 0
+        while cgStmt_i < cgStmt_pops
+            cgEmit(cgStmt_ctx, "Pop", 0, 0, cgStmt_span)
+            cgStmt_i += 1
+        end
+        cgStmt_jumpIndex = cgEmit(cgStmt_ctx, "Jump", 0, 0, cgStmt_span)
+        cgStmt_breaks = cgStmt_ctx.breaks[len(cgStmt_ctx.breaks) - 1]
+        cgStmt_breaks.add(cgStmt_jumpIndex)
+        return null
+    end
+    if cgStmt_kind == "Continue"
+        assert(len(cgStmt_ctx.heads) > 0, "cgCodegen: 'continue' can only be used inside a loop")
+        cgLeaveTries(cgStmt_ctx, cgStmt_ctx.tryDepths[len(cgStmt_ctx.tryDepths) - 1], cgStmt_span)
+        cgEmit(cgStmt_ctx, "Jump", cgStmt_ctx.heads[len(cgStmt_ctx.heads) - 1], 0, cgStmt_span)
+        return null
+    end
+    if cgStmt_kind == "Import"
+        cgStmt_name = cgExpectString(cgNeed(cgStmt_stmt, "name", "Import"), "module name")
+        cgEmit(cgStmt_ctx, "Import", cgName(cgStmt_ctx, cgStmt_name), 0, cgStmt_span)
+        return null
+    end
 $- `test` blocks are compiled only by the test runner. Normal programs skip
    them, so adding tests to a source file never changes its runtime output. -$
-if cgStmt_kind == "Test"
-    return null
-end
-if cgStmt_kind == "Raise"
-    cgExpr(cgStmt_ctx, cgNeed(cgStmt_stmt, "expr", "Raise"), cgStmt_span)
-    cgEmit(cgStmt_ctx, "Raise", 0, 0, cgStmt_span)
-    return null
-end
-if cgStmt_kind == "Try"
-    cgStmt_body = cgExpectArray(cgNeed(cgStmt_stmt, "body", "Try"), "Try body")
-    cgStmt_name = cgExpectString(cgNeed(cgStmt_stmt, "name", "Try"), "catch name")
-    cgStmt_handler = cgExpectArray(cgNeed(cgStmt_stmt, "handler", "Try"), "Try handler")
-    cgStmt_start = cgEmit(cgStmt_ctx, "TryStart", 0, 0, cgStmt_span)
-    cgStmt_ctx.tryDepth += 1
-    cgBlock(cgStmt_ctx, cgStmt_body, cgStmt_span)
-    cgStmt_ctx.tryDepth -= 1
-    cgEmit(cgStmt_ctx, "TryEnd", 0, 0, cgStmt_span)
-    cgStmt_endJump = cgEmit(cgStmt_ctx, "Jump", 0, 0, cgStmt_span)
-    cgPatch(cgStmt_ctx, cgStmt_start, cgHere(cgStmt_ctx))
-    cgEmit(cgStmt_ctx, "DefineVar", cgName(cgStmt_ctx, cgStmt_name), 0, cgStmt_span)
-    cgBlock(cgStmt_ctx, cgStmt_handler, cgStmt_span)
-    cgPatch(cgStmt_ctx, cgStmt_endJump, cgHere(cgStmt_ctx))
-    return null
-end
-assert(false, "cgCodegen: unsupported statement kind '" + toString(cgStmt_kind) + "'")
+    if cgStmt_kind == "Test"
+        return null
+    end
+    if cgStmt_kind == "Raise"
+        cgExpr(cgStmt_ctx, cgNeed(cgStmt_stmt, "expr", "Raise"), cgStmt_span)
+        cgEmit(cgStmt_ctx, "Raise", 0, 0, cgStmt_span)
+        return null
+    end
+    if cgStmt_kind == "Try"
+        cgStmt_body = cgExpectArray(cgNeed(cgStmt_stmt, "body", "Try"), "Try body")
+        cgStmt_name = cgExpectString(cgNeed(cgStmt_stmt, "name", "Try"), "catch name")
+        cgStmt_handler = cgExpectArray(cgNeed(cgStmt_stmt, "handler", "Try"), "Try handler")
+        cgStmt_start = cgEmit(cgStmt_ctx, "TryStart", 0, 0, cgStmt_span)
+        cgStmt_ctx.tryDepth += 1
+        cgBlock(cgStmt_ctx, cgStmt_body, cgStmt_span)
+        cgStmt_ctx.tryDepth -= 1
+        cgEmit(cgStmt_ctx, "TryEnd", 0, 0, cgStmt_span)
+        cgStmt_endJump = cgEmit(cgStmt_ctx, "Jump", 0, 0, cgStmt_span)
+        cgPatch(cgStmt_ctx, cgStmt_start, cgHere(cgStmt_ctx))
+        cgEmit(cgStmt_ctx, "DefineVar", cgName(cgStmt_ctx, cgStmt_name), 0, cgStmt_span)
+        cgBlock(cgStmt_ctx, cgStmt_handler, cgStmt_span)
+        cgPatch(cgStmt_ctx, cgStmt_endJump, cgHere(cgStmt_ctx))
+        return null
+    end
+    assert(false, "cgCodegen: unsupported statement kind '" + toString(cgStmt_kind) + "'")
 end
 function cgBlock(cgBlock_ctx, cgBlock_statements, cgBlock_inheritedSpan)
     cgExpectArray(cgBlock_statements, "statement block")
     cgBlock_i = 0
     while cgBlock_i < len(cgBlock_statements)
-    cgStmt(cgBlock_ctx, cgBlock_statements[cgBlock_i], cgBlock_inheritedSpan)
-    cgBlock_i += 1
-end
+        cgStmt(cgBlock_ctx, cgBlock_statements[cgBlock_i], cgBlock_inheritedSpan)
+        cgBlock_i += 1
+    end
 end
 $- Public entry point: AST envelope -> version 2 emb IR. -$
 function cgCodegen(cgCodegen_ast)
