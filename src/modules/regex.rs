@@ -723,6 +723,72 @@ pub fn module() -> Value {
         }),
     );
 
+    fields.insert(
+        "groups".to_string(),
+        native("regex.groups", |args| {
+            let pattern = text_arg(args, 0, "regex.groups")?;
+            let text = text_arg(args, 1, "regex.groups")?;
+            let flags = parse_flags(args.get(2))?;
+            let chars: Vec<char> = text.chars().collect();
+            let matches = find_all(&pattern, &text, flags)?;
+            let Some(first) = matches.first() else {
+                return Ok(Value::Null);
+            };
+            // Index 0 is the whole match, then one entry per capture group;
+            // a group that did not take part in the match is null.
+            let mut groups = vec![Value::String(slice(&chars, first.start, first.end))];
+            for pair in first.captures.chunks(2).skip(1) {
+                groups.push(
+                    match (
+                        pair.first().copied().flatten(),
+                        pair.get(1).copied().flatten(),
+                    ) {
+                        (Some(start), Some(end)) => Value::String(slice(&chars, start, end)),
+                        _ => Value::Null,
+                    },
+                );
+            }
+            Ok(Value::new_array(groups))
+        }),
+    );
+
+    fields.insert(
+        "split".to_string(),
+        native("regex.split", |args| {
+            let pattern = text_arg(args, 0, "regex.split")?;
+            let text = text_arg(args, 1, "regex.split")?;
+            let flags = parse_flags(args.get(2))?;
+            let chars: Vec<char> = text.chars().collect();
+            let mut pieces = Vec::new();
+            let mut cursor = 0;
+            for found in find_all(&pattern, &text, flags)? {
+                // An empty match at either end would only add empty pieces.
+                if found.start == found.end && (found.start == 0 || found.start >= chars.len()) {
+                    continue;
+                }
+                pieces.push(Value::String(slice(&chars, cursor, found.start)));
+                cursor = found.end;
+            }
+            pieces.push(Value::String(slice(&chars, cursor, chars.len())));
+            Ok(Value::new_array(pieces))
+        }),
+    );
+
+    fields.insert(
+        "escape".to_string(),
+        native("regex.escape", |args| {
+            let text = text_arg(args, 0, "regex.escape")?;
+            let mut out = String::with_capacity(text.len());
+            for ch in text.chars() {
+                if "\\.^$|?*+()[]{}".contains(ch) {
+                    out.push('\\');
+                }
+                out.push(ch);
+            }
+            Ok(Value::String(out))
+        }),
+    );
+
     Value::new_object(fields)
 }
 
@@ -810,6 +876,46 @@ mod tests {
         assert_eq!(result.display(), "dog dog");
         let result = call("replace", &[text("a"), text("aaa"), text("$$")]).unwrap();
         assert_eq!(result.display(), "$$$");
+    }
+
+    #[test]
+    fn groups_split_and_escape() {
+        assert_eq!(
+            call(
+                "groups",
+                &[text("(\\d+)-(\\d+)(x)?"), text("a 12-34 b 5-6")]
+            )
+            .unwrap()
+            .display(),
+            r#"["12-34", "12", "34", null]"#
+        );
+        assert!(matches!(
+            call("groups", &[text("z"), text("abc")]),
+            Ok(Value::Null)
+        ));
+        assert_eq!(
+            call("split", &[text(",\\s*"), text("a, b,c,  d")])
+                .unwrap()
+                .display(),
+            r#"["a", "b", "c", "d"]"#
+        );
+        assert_eq!(
+            call("split", &[text(""), text("abc")]).unwrap().display(),
+            r#"["a", "b", "c"]"#
+        );
+        assert_eq!(
+            call("split", &[text("x"), text("")]).unwrap().display(),
+            r#"[""]"#
+        );
+        let escaped = call("escape", &[text("a.b*(c)")]).unwrap().display();
+        assert_eq!(escaped, "a\\.b\\*\\(c\\)");
+        assert_eq!(
+            call("test", &[text(&escaped), text("xa.b*(c)y")])
+                .unwrap()
+                .display(),
+            "true"
+        );
+        assert!(call("split", &[text("("), text("a")]).is_err());
     }
 
     #[test]

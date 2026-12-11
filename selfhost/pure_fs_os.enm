@@ -125,20 +125,20 @@ function pfoPhysicalPath(pfoPhysicalPath_path)
     pfoPhysicalPath_dirs = keys(pfoRegistry)
     pfoPhysicalPath_i = 0
     while pfoPhysicalPath_i < len(pfoPhysicalPath_dirs)
-    pfoPhysicalPath_dir = pfoPhysicalPath_dirs[pfoPhysicalPath_i]
-    if pfoRegistryGet(pfoPhysicalPath_dir) == "dir"
-        if startsWith(pfoPhysicalPath_path, pfoPhysicalPath_dir + "/")
-            pfoPhysicalPath_real = pfoFsStatResult(pfoPhysicalPath_dir)
-            if pfoPhysicalPath_real == null or pfoPhysicalPath_real.get("isDir", false) != true
-                pfoPhysicalPath_flat = replace(pfoPhysicalPath_path, "_", "_5f_")
-                pfoPhysicalPath_flat = replace(pfoPhysicalPath_flat, "/", "_2f_")
-                return pfoPhysicalPath_host.tempDir() + "/pfo_vfs/" + pfoPhysicalPath_flat
+        pfoPhysicalPath_dir = pfoPhysicalPath_dirs[pfoPhysicalPath_i]
+        if pfoRegistryGet(pfoPhysicalPath_dir) == "dir"
+            if startsWith(pfoPhysicalPath_path, pfoPhysicalPath_dir + "/")
+                pfoPhysicalPath_real = pfoFsStatResult(pfoPhysicalPath_dir)
+                if pfoPhysicalPath_real == null or pfoPhysicalPath_real.get("isDir", false) != true
+                    pfoPhysicalPath_flat = replace(pfoPhysicalPath_path, "_", "_5f_")
+                    pfoPhysicalPath_flat = replace(pfoPhysicalPath_flat, "/", "_2f_")
+                    return pfoPhysicalPath_host.tempDir() + "/pfo_vfs/" + pfoPhysicalPath_flat
+                end
             end
         end
+        pfoPhysicalPath_i += 1
     end
-    pfoPhysicalPath_i += 1
-end
-return pfoPhysicalPath_path
+    return pfoPhysicalPath_path
 end
 $- ---------------------------------------------------------------------------
    fs module
@@ -399,18 +399,18 @@ function pfoFsList(pfoFsList_path)
     pfoFsList_keys = keys(pfoRegistry)
     pfoFsList_i = 0
     while pfoFsList_i < len(pfoFsList_keys)
-    pfoFsList_key = pfoFsList_keys[pfoFsList_i]
-    if startsWith(pfoFsList_key, pfoFsList_prefix)
-        pfoFsList_rest = slice(pfoFsList_key, len(pfoFsList_prefix), len(pfoFsList_key))
-        if not contains(pfoFsList_rest, "/")
-            if pfoRegistryGet(pfoFsList_key) != "removed"
-                pfoFsList_names.add(pfoFsList_rest)
+        pfoFsList_key = pfoFsList_keys[pfoFsList_i]
+        if startsWith(pfoFsList_key, pfoFsList_prefix)
+            pfoFsList_rest = slice(pfoFsList_key, len(pfoFsList_prefix), len(pfoFsList_key))
+            if not contains(pfoFsList_rest, "/")
+                if pfoRegistryGet(pfoFsList_key) != "removed"
+                    pfoFsList_names.add(pfoFsList_rest)
+                end
             end
         end
+        pfoFsList_i += 1
     end
-    pfoFsList_i += 1
-end
-return sorted(pfoFsList_names)
+    return sorted(pfoFsList_names)
 end
 function pfoFsMkdir(pfoFsMkdir_path)
     pfoFsMkdir_path = pfoPath(pfoFsMkdir_path, "as the path for fs.mkdir")
@@ -428,21 +428,21 @@ function pfoFsMkdir(pfoFsMkdir_path)
     pfoFsMkdir_prefix = ""
     pfoFsMkdir_i = 0
     while pfoFsMkdir_i < len(pfoFsMkdir_parts)
-    pfoFsMkdir_part = pfoFsMkdir_parts[pfoFsMkdir_i]
-    if pfoFsMkdir_part != ""
-        if pfoFsMkdir_prefix == ""
-            pfoFsMkdir_prefix = pfoFsMkdir_part
-        else
-            pfoFsMkdir_prefix = pfoFsMkdir_prefix + "/" + pfoFsMkdir_part
+        pfoFsMkdir_part = pfoFsMkdir_parts[pfoFsMkdir_i]
+        if pfoFsMkdir_part != ""
+            if pfoFsMkdir_prefix == ""
+                pfoFsMkdir_prefix = pfoFsMkdir_part
+            else
+                pfoFsMkdir_prefix = pfoFsMkdir_prefix + "/" + pfoFsMkdir_part
+            end
+            if pfoRegistryGet(pfoFsMkdir_prefix) == ""
+                pfoRegistrySet(pfoFsMkdir_prefix, "dir")
+            end
         end
-        if pfoRegistryGet(pfoFsMkdir_prefix) == ""
-            pfoRegistrySet(pfoFsMkdir_prefix, "dir")
-        end
+        pfoFsMkdir_i += 1
     end
-    pfoFsMkdir_i += 1
-end
-pfoRegistrySet(pfoFsMkdir_path, "dir")
-return not pfoFsMkdir_existed
+    pfoRegistrySet(pfoFsMkdir_path, "dir")
+    return not pfoFsMkdir_existed
 end
 function pfoFsCwd()
     return pfoHost().cwd()

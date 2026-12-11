@@ -366,7 +366,109 @@ pub fn module() -> Value {
         }),
     );
 
+    fields.insert(
+        "frequencies".to_string(),
+        native("collections.frequencies", |args| {
+            let items = array_items(
+                args.get(0).unwrap_or(&Value::Null),
+                "for collections.frequencies",
+            )?;
+            let mut counts: BTreeMap<String, Value> = BTreeMap::new();
+            for item in items {
+                let key = item.display();
+                let next = match counts.get(&key) {
+                    Some(Value::Number(n)) => n + 1.0,
+                    _ => 1.0,
+                };
+                counts.insert(key, Value::Number(next));
+            }
+            Ok(Value::new_object(counts))
+        }),
+    );
+
+    fields.insert(
+        "windows".to_string(),
+        native("collections.windows", |args| {
+            let items = array_items(
+                args.get(0).unwrap_or(&Value::Null),
+                "for collections.windows",
+            )?;
+            let size = as_usize(
+                args.get(1).unwrap_or(&Value::Null),
+                "as the window size for collections.windows",
+            )?;
+            if size == 0 {
+                return Err("collections.windows size must be greater than zero".to_string());
+            }
+            Ok(Value::new_array(
+                items
+                    .windows(size)
+                    .map(|window| Value::new_array(window.to_vec()))
+                    .collect(),
+            ))
+        }),
+    );
+
+    fields.insert(
+        "union".to_string(),
+        native("collections.union", |args| {
+            let (left, right) = two_arrays(args, "collections.union")?;
+            let mut out: Vec<Value> = Vec::new();
+            for item in left.into_iter().chain(right) {
+                if !out.iter().any(|seen| values_equal(seen, &item)) {
+                    out.push(item);
+                }
+            }
+            Ok(Value::new_array(out))
+        }),
+    );
+
+    fields.insert(
+        "intersection".to_string(),
+        native("collections.intersection", |args| {
+            let (left, right) = two_arrays(args, "collections.intersection")?;
+            let mut out: Vec<Value> = Vec::new();
+            for item in left {
+                if right.iter().any(|other| values_equal(other, &item))
+                    && !out.iter().any(|seen| values_equal(seen, &item))
+                {
+                    out.push(item);
+                }
+            }
+            Ok(Value::new_array(out))
+        }),
+    );
+
+    fields.insert(
+        "difference".to_string(),
+        native("collections.difference", |args| {
+            let (left, right) = two_arrays(args, "collections.difference")?;
+            let mut out: Vec<Value> = Vec::new();
+            for item in left {
+                if !right.iter().any(|other| values_equal(other, &item))
+                    && !out.iter().any(|seen| values_equal(seen, &item))
+                {
+                    out.push(item);
+                }
+            }
+            Ok(Value::new_array(out))
+        }),
+    );
+
     Value::new_object(fields)
+}
+
+/// Read the two array arguments of a set operation, in order.
+fn two_arrays(args: &[Value], function: &str) -> Result<(Vec<Value>, Vec<Value>), String> {
+    if args.len() != 2 {
+        return Err(format!(
+            "{function} expects two arrays, got {} argument(s)",
+            args.len()
+        ));
+    }
+    let left = array_items(&args[0], &format!("as the first argument for {function}"))?;
+    let right = array_items(&args[1], &format!("as the second argument for {function}"))?;
+    Ok((left, right))
 }
 
 /// Deep-copy arrays and objects so `merge` and `copy` do not alias the input.
@@ -407,6 +509,55 @@ mod tests {
 
     fn numbers(values: &[f64]) -> Value {
         Value::new_array(values.iter().map(|n| Value::Number(*n)).collect())
+    }
+
+    #[test]
+    fn frequencies_and_windows() {
+        let words = Value::new_array(
+            ["a", "b", "a", "c", "a"]
+                .iter()
+                .map(|w| Value::String(w.to_string()))
+                .collect(),
+        );
+        assert_eq!(
+            call("frequencies", &[words]).unwrap().display(),
+            "{a: 3, b: 1, c: 1}"
+        );
+        assert_eq!(
+            call("windows", &[numbers(&[1.0, 2.0, 3.0]), Value::Number(2.0)])
+                .unwrap()
+                .display(),
+            "[[1, 2], [2, 3]]"
+        );
+        assert_eq!(
+            call("windows", &[numbers(&[1.0]), Value::Number(3.0)])
+                .unwrap()
+                .display(),
+            "[]"
+        );
+        assert!(call("windows", &[numbers(&[1.0]), Value::Number(0.0)]).is_err());
+        assert!(call("frequencies", &[Value::Null]).is_err());
+    }
+
+    #[test]
+    fn set_operations_keep_first_order_without_duplicates() {
+        let a = numbers(&[1.0, 2.0, 2.0, 3.0]);
+        let b = numbers(&[3.0, 4.0, 1.0]);
+        assert_eq!(
+            call("union", &[a.clone(), b.clone()]).unwrap().display(),
+            "[1, 2, 3, 4]"
+        );
+        assert_eq!(
+            call("intersection", &[a.clone(), b.clone()])
+                .unwrap()
+                .display(),
+            "[1, 3]"
+        );
+        assert_eq!(
+            call("difference", &[a.clone(), b]).unwrap().display(),
+            "[2]"
+        );
+        assert!(call("union", &[a]).is_err());
     }
 
     #[test]

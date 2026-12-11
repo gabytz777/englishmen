@@ -76,44 +76,44 @@ function endsExpression(type)
 end
 function skipToEndOfLine(st)
     while true
-    c = peek(st, 0)
-    if c == "" or c == "\n"
-        return
+        c = peek(st, 0)
+        if c == "" or c == "\n"
+            return
+        end
+        advance(st)
     end
-    advance(st)
-end
 end
 function skipWhitespace(st)
     while true
-    c = peek(st, 0)
-    if c == " " or c == "\t" or c == ""
-        advance(st)
-    else if c == "$" and peek(st, 1) == "-"
-        startLine = st.line
-        startCol = st.col
-        advance(st)
-        advance(st)
-        closed = false
-        while true
-        next = peek(st, 0)
-        if next == ""
-            break
-        end
-        if next == "-" and peek(st, 1) == "$"
+        c = peek(st, 0)
+        if c == " " or c == "\t" or c == ""
+            advance(st)
+        else if c == "$" and peek(st, 1) == "-"
+            startLine = st.line
+            startCol = st.col
             advance(st)
             advance(st)
-            closed = true
-            break
+            closed = false
+            while true
+                next = peek(st, 0)
+                if next == ""
+                    break
+                end
+                if next == "-" and peek(st, 1) == "$"
+                    advance(st)
+                    advance(st)
+                    closed = true
+                    break
+                end
+                advance(st)
+            end
+            if not closed
+                return fail(st, "Unterminated comment", startLine, startCol)
+            end
+        else
+            return
         end
-        advance(st)
     end
-    if not closed
-        return fail(st, "Unterminated comment", startLine, startCol)
-    end
-else
-    return
-end
-end
 end
 function readNumber(st, line, col)
     first = peek(st, 0)
@@ -129,328 +129,328 @@ function readNumber(st, line, col)
         advance(st)
         digits = ""
         while true
+            c = peek(st, 0)
+            if c == ""
+                break
+            end
+            if c == "_"
+                advance(st)
+            else
+                d = hexValue(c)
+                if d >= 0 and d < radix
+                    digits += c
+                    advance(st)
+                else
+                    break
+                end
+            end
+        end
+        if digits == ""
+            return fail(st, "Invalid numeric literal", st.line, st.col)
+        end
+        value = 0
+        for digit in digits.chars()
+            value = value * radix + hexValue(digit)
+        end
+        return token("Number", value, line, col)
+    end
+    s = ""
+    lastWasDigit = false
+    while true
         c = peek(st, 0)
-        if c == ""
+        if isDigit(c)
+            s += c
+            advance(st)
+            lastWasDigit = true
+        else if c == "_" and lastWasDigit and isDigit(peek(st, 1))
+            advance(st)
+            lastWasDigit = false
+        else
             break
         end
-        if c == "_"
-            advance(st)
-        else
-            d = hexValue(c)
-            if d >= 0 and d < radix
-                digits += c
+    end
+    if peek(st, 0) == "." and isDigit(peek(st, 1))
+        s += "."
+        advance(st)
+        previous = "."
+        while true
+            c = peek(st, 0)
+            if isDigit(c)
+                s += c
+                advance(st)
+                previous = c
+            else if c == "_" and isDigit(previous) and isDigit(peek(st, 1))
                 advance(st)
             else
                 break
             end
         end
     end
-    if digits == ""
-        return fail(st, "Invalid numeric literal", st.line, st.col)
+    current = peek(st, 0)
+    if current == "e" or current == "E"
+        exponentLine = st.line
+        exponentCol = st.col
+        advance(st)
+        exponent = ""
+        current = peek(st, 0)
+        if current == "+" or current == "-"
+            exponent += current
+            advance(st)
+        end
+        sawDigit = false
+        while true
+            c = peek(st, 0)
+            if isDigit(c)
+                exponent += c
+                advance(st)
+                sawDigit = true
+            else if c == "_" and sawDigit and isDigit(peek(st, 1))
+                advance(st)
+            else
+                break
+            end
+        end
+        if not sawDigit
+            return fail(st, "Invalid exponent in numeric literal", exponentLine, exponentCol)
+        end
+        s += "e"
+        s += exponent
     end
-    value = 0
-    for digit in digits.chars()
-        value = value * radix + hexValue(digit)
+    value = s.toNumber()
+    if value == null
+        value = 0
     end
     return token("Number", value, line, col)
-end
-s = ""
-lastWasDigit = false
-while true
-c = peek(st, 0)
-if isDigit(c)
-    s += c
-    advance(st)
-    lastWasDigit = true
-else if c == "_" and lastWasDigit and isDigit(peek(st, 1))
-    advance(st)
-    lastWasDigit = false
-else
-    break
-end
-end
-if peek(st, 0) == "." and isDigit(peek(st, 1))
-    s += "."
-    advance(st)
-    previous = "."
-    while true
-    c = peek(st, 0)
-    if isDigit(c)
-        s += c
-        advance(st)
-        previous = c
-    else if c == "_" and isDigit(previous) and isDigit(peek(st, 1))
-        advance(st)
-    else
-        break
-    end
-end
-end
-current = peek(st, 0)
-if current == "e" or current == "E"
-    exponentLine = st.line
-    exponentCol = st.col
-    advance(st)
-    exponent = ""
-    current = peek(st, 0)
-    if current == "+" or current == "-"
-        exponent += current
-        advance(st)
-    end
-    sawDigit = false
-    while true
-    c = peek(st, 0)
-    if isDigit(c)
-        exponent += c
-        advance(st)
-        sawDigit = true
-    else if c == "_" and sawDigit and isDigit(peek(st, 1))
-        advance(st)
-    else
-        break
-    end
-end
-if not sawDigit
-    return fail(st, "Invalid exponent in numeric literal", exponentLine, exponentCol)
-end
-s += "e"
-s += exponent
-end
-value = s.toNumber()
-if value == null
-    value = 0
-end
-return token("Number", value, line, col)
 end
 function readInterpolation(st, stringLine, stringCol, exprLine, exprCol)
     raw = ""
     depth = 0
     while true
-    c = peek(st, 0)
-    if c == ""
-        return fail(st, "Unclosed interpolation", exprLine, exprCol)
-    end
-    if c == "\\"
-        raw += c
-        advance(st)
-        escaped = advance(st)
-        if escaped != ""
-            raw += escaped
+        c = peek(st, 0)
+        if c == ""
+            return fail(st, "Unclosed interpolation", exprLine, exprCol)
         end
-    else if c == "\""
-        raw += c
-        advance(st)
-        while true
-        quoted = advance(st)
-        if quoted == ""
-            return fail(st, "Unterminated string literal", stringLine, stringCol)
-        end
-        raw += quoted
-        if quoted == "\""
-            break
-        end
-        if quoted == "\\"
+        if c == "\\"
+            raw += c
+            advance(st)
             escaped = advance(st)
             if escaped != ""
                 raw += escaped
             end
+        else if c == "\""
+            raw += c
+            advance(st)
+            while true
+                quoted = advance(st)
+                if quoted == ""
+                    return fail(st, "Unterminated string literal", stringLine, stringCol)
+                end
+                raw += quoted
+                if quoted == "\""
+                    break
+                end
+                if quoted == "\\"
+                    escaped = advance(st)
+                    if escaped != ""
+                        raw += escaped
+                    end
+                end
+            end
+        else if c == "$" and peek(st, 1) == "-"
+            raw += "$"
+            raw += "-"
+            advance(st)
+            advance(st)
+            while true
+                commented = advance(st)
+                if commented == ""
+                    break
+                end
+                raw += commented
+                if commented == "-" and peek(st, 0) == "$"
+                    raw += "$"
+                    advance(st)
+                    break
+                end
+            end
+        else if c == "\{"
+            depth += 1
+            raw += c
+            advance(st)
+        else if c == "\}"
+            advance(st)
+            if depth == 0
+                break
+            end
+            depth -= 1
+            raw += "\}"
+        else
+            raw += c
+            advance(st)
         end
     end
-else if c == "$" and peek(st, 1) == "-"
-    raw += "$"
-    raw += "-"
-    advance(st)
-    advance(st)
-    while true
-    commented = advance(st)
-    if commented == ""
-        break
+    fragment = state(raw, exprLine, exprCol)
+    tokens = scan(fragment)
+    if fragment.error != null
+        st.error = fragment.error
+        return null
     end
-    raw += commented
-    if commented == "-" and peek(st, 0) == "$"
-        raw += "$"
-        advance(st)
-        break
-    end
-end
-else if c == "\{"
-depth += 1
-raw += c
-advance(st)
-else if c == "\}"
-advance(st)
-if depth == 0
-    break
-end
-depth -= 1
-raw += "\}"
-else
-    raw += c
-    advance(st)
-end
-end
-fragment = state(raw, exprLine, exprCol)
-tokens = scan(fragment)
-if fragment.error != null
-    st.error = fragment.error
-    return null
-end
-return tokens
+    return tokens
 end
 function readString(st, line, col)
     advance(st)
     literal = ""
     parts = []
     while true
-    c = advance(st)
-    if c == ""
-        return fail(st, "Unterminated string literal", line, col)
-    end
-    if c == "\""
-        break
-    end
-    if c == "\\"
-        escaped = advance(st)
-        if escaped == ""
+        c = advance(st)
+        if c == ""
             return fail(st, "Unterminated string literal", line, col)
         end
-        if escaped == "n"
-            literal += "\n"
-        else if escaped == "t"
-            literal += "\t"
-        else if escaped == "r"
-            literal += ""
-        else if escaped == "0"
-            literal += fromCharCode(0)
-        else if escaped == "u"
-            if peek(st, 0) != "\{"
-                return fail(st, "Invalid unicode escape", line, col)
-            end
-            advance(st)
-            hex = ""
-            closed = false
-            while true
-            h = advance(st)
-            if h == ""
-                break
-            end
-            if h == "\}"
-                closed = true
-                break
-            end
-            hex += h
+        if c == "\""
+            break
         end
-        code = -1
-        if hex != ""
-            code = 0
-            for h in hex.chars()
-                digit = hexValue(h)
-                if digit < 0
-                    code = -1
-                    break
+        if c == "\\"
+            escaped = advance(st)
+            if escaped == ""
+                return fail(st, "Unterminated string literal", line, col)
+            end
+            if escaped == "n"
+                literal += "\n"
+            else if escaped == "t"
+                literal += "\t"
+            else if escaped == "r"
+                literal += ""
+            else if escaped == "0"
+                literal += fromCharCode(0)
+            else if escaped == "u"
+                if peek(st, 0) != "\{"
+                    return fail(st, "Invalid unicode escape", line, col)
                 end
-                code = code * 16 + digit
+                advance(st)
+                hex = ""
+                closed = false
+                while true
+                    h = advance(st)
+                    if h == ""
+                        break
+                    end
+                    if h == "\}"
+                        closed = true
+                        break
+                    end
+                    hex += h
+                end
+                code = -1
+                if hex != ""
+                    code = 0
+                    for h in hex.chars()
+                        digit = hexValue(h)
+                        if digit < 0
+                            code = -1
+                            break
+                        end
+                        code = code * 16 + digit
+                    end
+                end
+                if not closed or code < 0 or code > 1114111
+                    return fail(st, "Invalid unicode escape", line, col)
+                end
+                if code >= 55296 and code <= 57343
+                    return fail(st, "Invalid unicode escape", line, col)
+                end
+                literal += fromCharCode(code)
+            else
+                literal += escaped
             end
+        else if c == "\{"
+            if peek(st, 0) == "\{"
+                advance(st)
+                literal += "\{"
+            else
+                if literal != ""
+                    parts.add({type: "Literal", value: literal})
+                    literal = ""
+                end
+                exprLine = st.line
+                exprCol = st.col
+                tokens = readInterpolation(st, line, col, exprLine, exprCol)
+                if st.error != null
+                    return null
+                end
+                if tokens.length() == 0 or tokens[0].type == "Eof"
+                    return fail(st, "Empty interpolation", exprLine, exprCol)
+                end
+                parts.add({type: "Expr", value: tokens})
+            end
+        else if c == "\}"
+            if peek(st, 0) == "\}"
+                advance(st)
+            end
+            literal += "\}"
+        else
+            literal += c
         end
-        if not closed or code < 0 or code > 1114111
-            return fail(st, "Invalid unicode escape", line, col)
-        end
-        if code >= 55296 and code <= 57343
-            return fail(st, "Invalid unicode escape", line, col)
-        end
-        literal += fromCharCode(code)
-    else
-        literal += escaped
     end
-else if c == "\{"
-    if peek(st, 0) == "\{"
-        advance(st)
-        literal += "\{"
-    else
-        if literal != ""
+    if parts.length() == 0
+        return token("String", literal, line, col)
+    end
+    if literal != ""
         parts.add({type: "Literal", value: literal})
-        literal = ""
     end
-    exprLine = st.line
-    exprCol = st.col
-    tokens = readInterpolation(st, line, col, exprLine, exprCol)
-    if st.error != null
-        return null
-    end
-    if tokens.length() == 0 or tokens[0].type == "Eof"
-        return fail(st, "Empty interpolation", exprLine, exprCol)
-    end
-    parts.add({type: "Expr", value: tokens})
-end
-else if c == "\}"
-if peek(st, 0) == "\}"
-    advance(st)
-end
-literal += "\}"
-else
-    literal += c
-end
-end
-if parts.length() == 0
-    return token("String", literal, line, col)
-end
-if literal != ""
-    parts.add({type: "Literal", value: literal})
-end
-return token("Interpolated", parts, line, col)
+    return token("Interpolated", parts, line, col)
 end
 function readIdentifier(st, line, col)
     name = ""
     while true
-    c = peek(st, 0)
-    if c == "" or not (isAlpha(c) or isDigit(c) or c == "_")
-        break
+        c = peek(st, 0)
+        if c == "" or not (isAlpha(c) or isDigit(c) or c == "_")
+            break
+        end
+        name += c
+        advance(st)
     end
-    name += c
-    advance(st)
-end
-if name == "if"
-    return token("If", null, line, col)
-else if name == "else"
-    return token("Else", null, line, col)
-else if name == "end"
-    return token("End", null, line, col)
-else if name == "function"
-    return token("Function", null, line, col)
-else if name == "return"
-    return token("Return", null, line, col)
-else if name == "repeat"
-    return token("Repeat", null, line, col)
-else if name == "while"
-    return token("While", null, line, col)
-else if name == "for"
-    return token("For", null, line, col)
-else if name == "in"
-    return token("In", null, line, col)
-else if name == "import"
-    return token("Import", null, line, col)
-else if name == "test"
-    return token("Test", null, line, col)
-else if name == "and"
-    return token("And", null, line, col)
-else if name == "or"
-    return token("Or", null, line, col)
-else if name == "not"
-    return token("Not", null, line, col)
-else if name == "break"
-    return token("Break", null, line, col)
-else if name == "continue"
-    return token("Continue", null, line, col)
-else if name == "div"
-    return token("Div", null, line, col)
-else if name == "true"
-    return token("True", null, line, col)
-else if name == "false"
-    return token("False", null, line, col)
-else if name == "null"
-    return token("Null", null, line, col)
-end
-return token("Identifier", name, line, col)
+    if name == "if"
+        return token("If", null, line, col)
+    else if name == "else"
+        return token("Else", null, line, col)
+    else if name == "end"
+        return token("End", null, line, col)
+    else if name == "function"
+        return token("Function", null, line, col)
+    else if name == "return"
+        return token("Return", null, line, col)
+    else if name == "repeat"
+        return token("Repeat", null, line, col)
+    else if name == "while"
+        return token("While", null, line, col)
+    else if name == "for"
+        return token("For", null, line, col)
+    else if name == "in"
+        return token("In", null, line, col)
+    else if name == "import"
+        return token("Import", null, line, col)
+    else if name == "test"
+        return token("Test", null, line, col)
+    else if name == "and"
+        return token("And", null, line, col)
+    else if name == "or"
+        return token("Or", null, line, col)
+    else if name == "not"
+        return token("Not", null, line, col)
+    else if name == "break"
+        return token("Break", null, line, col)
+    else if name == "continue"
+        return token("Continue", null, line, col)
+    else if name == "div"
+        return token("Div", null, line, col)
+    else if name == "true"
+        return token("True", null, line, col)
+    else if name == "false"
+        return token("False", null, line, col)
+    else if name == "null"
+        return token("Null", null, line, col)
+    end
+    return token("Identifier", name, line, col)
 end
 function readSymbol(st, line, col)
     c = advance(st)
@@ -634,56 +634,56 @@ end
 function scan(st)
     tokens = st.tokens
     while true
-    skipWhitespace(st)
-    if st.error != null
-        return null
-    end
-    line = st.line
-    col = st.col
-    c = peek(st, 0)
-    if c == ""
-        tokens.add(token("Eof", null, line, col))
-        return tokens
-    end
-    if c == "\n"
-        advance(st)
-        tokens.add(token("Newline", null, line, col))
-    else if c == "#"
-        skipToEndOfLine(st)
-    else if c == "/" and peek(st, 1) == "/" and peek(st, 2) != "="
-        operator = false
-        if tokens.length() > 0
-            previous = tokens[tokens.length() - 1]
-            if endsExpression(previous.type) and previous.line == st.line
-                operator = true
-            end
-        end
-        if operator
-            slash = readSymbol(st, line, col)
-            if st.error != null
-                return null
-            end
-            tokens.add(slash)
-        else
-            skipToEndOfLine(st)
-        end
-    else
-        tok = null
-        if isDigit(c)
-            tok = readNumber(st, line, col)
-        else if c == "\""
-            tok = readString(st, line, col)
-        else if isAlpha(c) or c == "_"
-            tok = readIdentifier(st, line, col)
-        else
-            tok = readSymbol(st, line, col)
-        end
+        skipWhitespace(st)
         if st.error != null
             return null
         end
-        tokens.add(tok)
+        line = st.line
+        col = st.col
+        c = peek(st, 0)
+        if c == ""
+            tokens.add(token("Eof", null, line, col))
+            return tokens
+        end
+        if c == "\n"
+            advance(st)
+            tokens.add(token("Newline", null, line, col))
+        else if c == "#"
+            skipToEndOfLine(st)
+        else if c == "/" and peek(st, 1) == "/" and peek(st, 2) != "="
+            operator = false
+            if tokens.length() > 0
+                previous = tokens[tokens.length() - 1]
+                if endsExpression(previous.type) and previous.line == st.line
+                    operator = true
+                end
+            end
+            if operator
+                slash = readSymbol(st, line, col)
+                if st.error != null
+                    return null
+                end
+                tokens.add(slash)
+            else
+                skipToEndOfLine(st)
+            end
+        else
+            tok = null
+            if isDigit(c)
+                tok = readNumber(st, line, col)
+            else if c == "\""
+                tok = readString(st, line, col)
+            else if isAlpha(c) or c == "_"
+                tok = readIdentifier(st, line, col)
+            else
+                tok = readSymbol(st, line, col)
+            end
+            if st.error != null
+                return null
+            end
+            tokens.add(tok)
+        end
     end
-end
 end
 function lex(source)
     st = state(source, 1, 1)

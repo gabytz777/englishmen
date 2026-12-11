@@ -133,6 +133,30 @@ pub enum Stmt {
     Raise(Expr, Span),
 }
 
+impl Stmt {
+    /// The source position of the statement's first token.
+    pub fn span(&self) -> Span {
+        match self {
+            Stmt::Assign(_, _, span)
+            | Stmt::CompoundAssign(_, _, _, span)
+            | Stmt::ExprStmt(_, span)
+            | Stmt::If(_, _, span)
+            | Stmt::FunctionDef(_, _, _, span)
+            | Stmt::ClassDef(_, _, _, span)
+            | Stmt::Return(_, span)
+            | Stmt::Repeat(_, _, span)
+            | Stmt::While(_, _, span)
+            | Stmt::ForIn(_, _, _, span)
+            | Stmt::Break(span)
+            | Stmt::Continue(span)
+            | Stmt::Import(_, span)
+            | Stmt::Test(_, _, span)
+            | Stmt::Try(_, _, _, span)
+            | Stmt::Raise(_, span) => *span,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

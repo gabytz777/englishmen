@@ -61,19 +61,19 @@ function rtUnwindToHandler(rtUnwindToHandler_errorValue)
     end
     rtUnwindToHandler_handler = rtVm.handlers.pop()
     while len(rtVm.frames) > rtUnwindToHandler_handler.frameCount
-    rtVm.frames.pop()
-end
-while len(rtVm.handlers) > 0 and rtVm.handlers[len(rtVm.handlers) - 1].frameCount > len(rtVm.frames)
-rtVm.handlers.pop()
-end
-while len(rtVm.stack) > rtUnwindToHandler_handler.stackLen
-rtVm.stack.pop()
-end
-rtVm.stack.add(rtUnwindToHandler_errorValue)
-if len(rtVm.frames) > 0
-    rtVm.frames[len(rtVm.frames) - 1].rtIp = rtUnwindToHandler_handler.catchIp
-end
-return true
+        rtVm.frames.pop()
+    end
+    while len(rtVm.handlers) > 0 and rtVm.handlers[len(rtVm.handlers) - 1].frameCount > len(rtVm.frames)
+        rtVm.handlers.pop()
+    end
+    while len(rtVm.stack) > rtUnwindToHandler_handler.stackLen
+        rtVm.stack.pop()
+    end
+    rtVm.stack.add(rtUnwindToHandler_errorValue)
+    if len(rtVm.frames) > 0
+        rtVm.frames[len(rtVm.frames) - 1].rtIp = rtUnwindToHandler_handler.catchIp
+    end
+    return true
 end
 function rtError(message)
     if rtVm != null and len(rtVm.handlers) > 0
@@ -88,6 +88,16 @@ function rtArg(args, index, fallback)
         return args[index]
     end
     return fallback
+end
+function rtArticle(typeName)
+    if typeName == "null"
+        return "null"
+    end
+    first = typeName.charAt(0)
+    if first == "a" or first == "e" or first == "i" or first == "o" or first == "u"
+        return "an " + typeName
+    end
+    return "a " + typeName
 end
 function rtTypeName(value)
     if isObject(value)
@@ -243,27 +253,27 @@ function rtArrayCopy(array)
 end
 function rtArrayReplace(array, items)
     while len(array) > 0
-    array.pop()
-end
-for item in items
-    array.add(item)
-end
-return array
+        array.pop()
+    end
+    for item in items
+        array.add(item)
+    end
+    return array
 end
 function rtArrayInsert(array, index, value)
     out = []
     at = rtClampIndex(len(array), index)
     i = 0
     while i < at
-    out.add(array[i])
-    i += 1
-end
-out.add(value)
-while i < len(array)
-out.add(array[i])
-i += 1
-end
-return rtArrayReplace(array, out)
+        out.add(array[i])
+        i += 1
+    end
+    out.add(value)
+    while i < len(array)
+        out.add(array[i])
+        i += 1
+    end
+    return rtArrayReplace(array, out)
 end
 function rtArrayRemoveAt(array, index)
     at = rtTrunc(index)
@@ -273,22 +283,22 @@ function rtArrayRemoveAt(array, index)
     out = []
     i = 0
     while i < len(array)
-    if i != at
-        out.add(array[i])
+        if i != at
+            out.add(array[i])
+        end
+        i += 1
     end
-    i += 1
-end
-rtArrayReplace(array, out)
-return true
+    rtArrayReplace(array, out)
+    return true
 end
 function rtArraySlice(array, from, to)
     out = []
     i = from
     while i < to and i < len(array)
-    out.add(array[i])
-    i += 1
-end
-return out
+        out.add(array[i])
+        i += 1
+    end
+    return out
 end
 function rtCompareValues(left, right, numeric)
     if numeric and isNumber(left) and isNumber(right)
@@ -320,16 +330,16 @@ function rtArraySort(array)
     items = rtArrayCopy(array)
     i = 1
     while i < len(items)
-    key = items[i]
-    j = i - 1
-    while j >= 0 and rtCompareValues(items[j], key, numeric) > 0
-    items[j + 1] = items[j]
-    j -= 1
-end
-items[j + 1] = key
-i += 1
-end
-return rtArrayReplace(array, items)
+        key = items[i]
+        j = i - 1
+        while j >= 0 and rtCompareValues(items[j], key, numeric) > 0
+            items[j + 1] = items[j]
+            j -= 1
+        end
+        items[j + 1] = key
+        i += 1
+    end
+    return rtArrayReplace(array, items)
 end
 function rtObjectKeys(object)
     if not isObject(object)
@@ -358,12 +368,12 @@ function rtObjectGet(object, key, fallback)
     rtObjectGet_pairs = entries(object)
     rtObjectGet_i = 0
     while rtObjectGet_i < len(rtObjectGet_pairs)
-    if rtDisplay(rtObjectGet_pairs[rtObjectGet_i][0]) == key
-        return rtObjectGet_pairs[rtObjectGet_i][1]
+        if rtDisplay(rtObjectGet_pairs[rtObjectGet_i][0]) == key
+            return rtObjectGet_pairs[rtObjectGet_i][1]
+        end
+        rtObjectGet_i += 1
     end
-    rtObjectGet_i += 1
-end
-return fallback
+    return fallback
 end
 function rtObjectSet(object, key, value)
     object.set(key, value)
@@ -403,22 +413,22 @@ end
 function rtEnvHas(env, name)
     cursor = env
     while cursor != null
-    if rtObjectHas(cursor.rtVars, name)
-        return true
+        if rtObjectHas(cursor.rtVars, name)
+            return true
+        end
+        cursor = cursor.rtParent
     end
-    cursor = cursor.rtParent
-end
-return false
+    return false
 end
 function rtEnvGet(env, name)
     cursor = env
     while cursor != null
-    if rtObjectHas(cursor.rtVars, name)
-        return rtObjectGet(cursor.rtVars, name, null)
+        if rtObjectHas(cursor.rtVars, name)
+            return rtObjectGet(cursor.rtVars, name, null)
+        end
+        cursor = cursor.rtParent
     end
-    cursor = cursor.rtParent
-end
-rtError("Unknown variable '" + name + "'")
+    rtError("Unknown variable '" + name + "'")
 end
 function rtEnvDefine(env, name, value)
     env.rtVars.set(name, value)
@@ -427,13 +437,13 @@ end
 function rtEnvAssign(env, name, value)
     cursor = env
     while cursor != null
-    if rtObjectHas(cursor.rtVars, name)
-        cursor.rtVars.set(name, value)
-        return null
+        if rtObjectHas(cursor.rtVars, name)
+            cursor.rtVars.set(name, value)
+            return null
+        end
+        cursor = cursor.rtParent
     end
-    cursor = cursor.rtParent
-end
-return rtEnvDefine(env, name, value)
+    return rtEnvDefine(env, name, value)
 end
 $- Native builtins are represented as tagged objects so IR Call can find them. -$
 function rtNative(name)
@@ -549,16 +559,16 @@ function rtStackDrain(count)
     rtDrainReversed = []
     i = 0
     while i < count
-    rtDrainReversed.add(rtStackPop())
-    i += 1
-end
-out = []
-i = len(rtDrainReversed) - 1
-while i >= 0
-out.add(rtDrainReversed[i])
-i -= 1
-end
-return out
+        rtDrainReversed.add(rtStackPop())
+        i += 1
+    end
+    out = []
+    i = len(rtDrainReversed) - 1
+    while i >= 0
+        out.add(rtDrainReversed[i])
+        i -= 1
+    end
+    return out
 end
 $- Frames hold a unit, an instruction pointer, an environment and a stack base. -$
 function rtFrameNew(unit, ip, env, stackBase)
@@ -567,14 +577,14 @@ end
 function rtPopFrame(result)
     frame = rtVm.frames[len(rtVm.frames) - 1]
     while len(rtVm.stack) > frame.rtBase
-    rtStackPop()
-end
-rtVm.frames.pop()
-if len(rtVm.frames) == 0
-    return true
-end
-rtStackPush(result)
-return false
+        rtStackPop()
+    end
+    rtVm.frames.pop()
+    if len(rtVm.frames) == 0
+        return true
+    end
+    rtStackPush(result)
+    return false
 end
 function rtIsCallable(value)
     if isObject(value)
@@ -627,58 +637,58 @@ function rtInvoke(callee, args, hint)
         rtInvokeTargetArity = rtModuleArity(callee, hint)
         if rtInvokeTargetArity != null
             while len(args) < rtInvokeTargetArity
-            args.add(null)
+                args.add(null)
+            end
         end
+        rtInvokeArgCount = len(args)
+        if rtInvokeArgCount == 0
+            return {rtPushed: false, rtValue: callee()}
+        end
+        if rtInvokeArgCount == 1
+            return {rtPushed: false, rtValue: callee(args[0])}
+        end
+        if rtInvokeArgCount == 2
+            return {rtPushed: false, rtValue: callee(args[0], args[1])}
+        end
+        if rtInvokeArgCount == 3
+            return {rtPushed: false, rtValue: callee(args[0], args[1], args[2])}
+        end
+        if rtInvokeArgCount == 4
+            return {rtPushed: false, rtValue: callee(args[0], args[1], args[2], args[3])}
+        end
+        if rtInvokeArgCount == 5
+            return {rtPushed: false, rtValue: callee(args[0], args[1], args[2], args[3], args[4])}
+        end
+        if rtInvokeArgCount == 6
+            return {rtPushed: false, rtValue: callee(args[0], args[1], args[2], args[3], args[4], args[5])}
+        end
+        if rtInvokeArgCount == 7
+            return {rtPushed: false, rtValue: callee(args[0], args[1], args[2], args[3], args[4], args[5], args[6])}
+        end
+        if rtInvokeArgCount == 8
+            return {rtPushed: false, rtValue: callee(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7])}
+        end
+        rtError("host function '" + hint + "' with " + toString(rtInvokeArgCount) + " arguments cannot be called by the self-hosted VM")
     end
-    rtInvokeArgCount = len(args)
-    if rtInvokeArgCount == 0
-        return {rtPushed: false, rtValue: callee()}
+    kind = rtObjectGet(callee, "rtKind", "")
+    if kind == "native"
+        value = rtNativeCall(rtObjectGet(callee, "rtName", ""), args)
+        return {rtPushed: false, rtValue: value}
     end
-    if rtInvokeArgCount == 1
-        return {rtPushed: false, rtValue: callee(args[0])}
+    proto = rtObjectGet(callee, "rtProto", {})
+    params = rtObjectGet(proto, "params", [])
+    if len(args) != len(params)
+        rtError("Function '" + rtObjectGet(proto, "name", "?") + "' expects " + len(params) + " argument(s) but got " + len(args))
     end
-    if rtInvokeArgCount == 2
-        return {rtPushed: false, rtValue: callee(args[0], args[1])}
+    env = rtEnvNew(rtObjectGet(callee, "rtEnv", null))
+    i = 0
+    while i < len(params)
+        rtEnvDefine(env, params[i], args[i])
+        i += 1
     end
-    if rtInvokeArgCount == 3
-        return {rtPushed: false, rtValue: callee(args[0], args[1], args[2])}
-    end
-    if rtInvokeArgCount == 4
-        return {rtPushed: false, rtValue: callee(args[0], args[1], args[2], args[3])}
-    end
-    if rtInvokeArgCount == 5
-        return {rtPushed: false, rtValue: callee(args[0], args[1], args[2], args[3], args[4])}
-    end
-    if rtInvokeArgCount == 6
-        return {rtPushed: false, rtValue: callee(args[0], args[1], args[2], args[3], args[4], args[5])}
-    end
-    if rtInvokeArgCount == 7
-        return {rtPushed: false, rtValue: callee(args[0], args[1], args[2], args[3], args[4], args[5], args[6])}
-    end
-    if rtInvokeArgCount == 8
-        return {rtPushed: false, rtValue: callee(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7])}
-    end
-    rtError("host function '" + hint + "' with " + toString(rtInvokeArgCount) + " arguments cannot be called by the self-hosted VM")
-end
-kind = rtObjectGet(callee, "rtKind", "")
-if kind == "native"
-    value = rtNativeCall(rtObjectGet(callee, "rtName", ""), args)
-    return {rtPushed: false, rtValue: value}
-end
-proto = rtObjectGet(callee, "rtProto", {})
-params = rtObjectGet(proto, "params", [])
-if len(args) != len(params)
-    rtError("Function '" + rtObjectGet(proto, "name", "?") + "' expects " + len(params) + " argument(s) but got " + len(args))
-end
-env = rtEnvNew(rtObjectGet(callee, "rtEnv", null))
-i = 0
-while i < len(params)
-rtEnvDefine(env, params[i], args[i])
-i += 1
-end
-unit = {rtKind: "function", rtChunk: rtObjectGet(proto, "chunk", {})}
-rtVm.frames.add(rtFrameNew(unit, 0, env, len(rtVm.stack)))
-return {rtPushed: true, rtValue: null}
+    unit = {rtKind: "function", rtChunk: rtObjectGet(proto, "chunk", {})}
+    rtVm.frames.add(rtFrameNew(unit, 0, env, len(rtVm.stack)))
+    return {rtPushed: true, rtValue: null}
 end
 $- ---------------------------------------------------------------------------
    Numeric, string, array and object methods. Every global helper is `rt...`.
@@ -712,94 +722,94 @@ function rtNumberMethod(value, method, args)
         if digits > 0
             fractionText = toString(fraction)
             while len(fractionText) < digits
-            fractionText = "0" + fractionText
+                fractionText = "0" + fractionText
+            end
+            text += "." + fractionText
         end
-        text += "." + fractionText
+        if negative
+            return "-" + text
+        end
+        return text
     end
-    if negative
-        return "-" + text
+    if method == "clamp"
+        rtClampLower = rtExpectNumber(rtArg(args, 0, null), "as a minimum")
+        rtClampUpper = rtExpectNumber(rtArg(args, 1, null), "as a maximum")
+        if rtClampLower > rtClampUpper
+            rtError("clamp() expects minimum <= maximum")
+        end
+        if n < rtClampLower
+            return rtClampLower
+        end
+        if n > rtClampUpper
+            return rtClampUpper
+        end
+        return n
     end
-    return text
-end
-if method == "clamp"
-    rtClampLower = rtExpectNumber(rtArg(args, 0, null), "as a minimum")
-    rtClampUpper = rtExpectNumber(rtArg(args, 1, null), "as a maximum")
-    if rtClampLower > rtClampUpper
-        rtError("clamp() expects minimum <= maximum")
+    if method == "toHex" or method == "toBinary" or method == "toOctal"
+        if isNaN(n) or n >= 9223372036854776000 or n <= -9223372036854776000
+            rtError("toHex/toBinary/toOctal need a finite integer within range")
+        end
+        negative = n < 0
+        magnitude = abs(rtTrunc(n))
+        base = 16
+        digits = "0123456789abcdef"
+        if method == "toBinary"
+            base = 2
+        else if method == "toOctal"
+            base = 8
+        end
+        text = ""
+        if magnitude == 0
+            text = "0"
+        else
+            while magnitude > 0
+                digit = magnitude % base
+                text = digits.charAt(digit) + text
+                magnitude = floor(magnitude / base)
+            end
+        end
+        if negative and text != "0"
+            return "-" + text
+        end
+        return text
     end
-    if n < rtClampLower
-        return rtClampLower
+    if method == "sign"
+        if n > 0
+            return 1
+        end
+        if n < 0
+            return -1
+        end
+        return 0
     end
-    if n > rtClampUpper
-        return rtClampUpper
+    if method == "abs"
+        return abs(n)
     end
-    return n
-end
-if method == "toHex" or method == "toBinary" or method == "toOctal"
-    if isNaN(n) or n >= 9223372036854776000 or n <= -9223372036854776000
-        rtError("toHex/toBinary/toOctal need a finite integer within range")
+    if method == "floor"
+        return floor(n)
     end
-    negative = n < 0
-    magnitude = abs(rtTrunc(n))
-    base = 16
-    digits = "0123456789abcdef"
-    if method == "toBinary"
-        base = 2
-    else if method == "toOctal"
-        base = 8
+    if method == "ceil"
+        return ceil(n)
     end
-    text = ""
-    if magnitude == 0
-        text = "0"
-    else
-        while magnitude > 0
-        digit = magnitude % base
-        text = digits.charAt(digit) + text
-        magnitude = floor(magnitude / base)
+    if method == "round"
+        return round(n)
     end
-end
-if negative and text != "0"
-    return "-" + text
-end
-return text
-end
-if method == "sign"
-    if n > 0
-        return 1
+    if method == "sqrt"
+        if n < 0
+            rtError("sqrt() expects a non-negative number")
+        end
+        return sqrt(n)
     end
-    if n < 0
-        return -1
+    if method == "toDegrees"
+        return n * 180 / 3.141592653589793
     end
-    return 0
-end
-if method == "abs"
-    return abs(n)
-end
-if method == "floor"
-    return floor(n)
-end
-if method == "ceil"
-    return ceil(n)
-end
-if method == "round"
-    return round(n)
-end
-if method == "sqrt"
-    if n < 0
-        rtError("sqrt() expects a non-negative number")
+    if method == "reciprocal"
+        if n == 0
+            rtError("reciprocal() is undefined for zero")
+        end
+        return 1 / n
     end
-    return sqrt(n)
-end
-if method == "toDegrees"
-    return n * 180 / 3.141592653589793
-end
-if method == "reciprocal"
-    if n == 0
-        rtError("reciprocal() is undefined for zero")
-    end
-    return 1 / n
-end
-rtError("Number has no method '" + method + "'")
+    rtError("Number has no method '" + method + "'")
 end
 function rtStringChars(text)
     out = []
@@ -814,10 +824,10 @@ function rtStringSlice(text, start, finish)
     out = ""
     i = rtSliceBounds[0]
     while i < rtSliceBounds[1]
-    out += chars[i]
-    i += 1
-end
-return out
+        out += chars[i]
+        i += 1
+    end
+    return out
 end
 function rtStringIndexOf(text, needle)
     return indexOf(text, needle)
@@ -839,10 +849,10 @@ function rtStringRepeat(text, count)
     out = ""
     i = 0
     while i < n
-    out += text
-    i += 1
-end
-return out
+        out += text
+        i += 1
+    end
+    return out
 end
 function rtStringPad(text, width, padding, atStart)
     w = rtTrunc(width)
@@ -859,13 +869,13 @@ function rtStringPad(text, width, padding, atStart)
     end
     pad = ""
     while len(pad) < missing
-    pad += unit
-end
-pad = slice(pad, 0, missing)
-if atStart
-    return pad + text
-end
-return text + pad
+        pad += unit
+    end
+    pad = slice(pad, 0, missing)
+    if atStart
+        return pad + text
+    end
+    return text + pad
 end
 function rtStringNumeric(text)
     if text == ""
@@ -878,34 +888,34 @@ function rtStringNumeric(text)
     end
     digits = 0
     while i < len(chars) and chars[i] >= "0" and chars[i] <= "9"
-    digits += 1
-    i += 1
-end
-if i < len(chars) and chars[i] == "."
-    i += 1
-    while i < len(chars) and chars[i] >= "0" and chars[i] <= "9"
-    digits += 1
-    i += 1
-end
-end
-if digits == 0
-    return false
-end
-if i < len(chars) and (chars[i] == "e" or chars[i] == "E")
-    i += 1
-    if i < len(chars) and (chars[i] == "+" or chars[i] == "-")
+        digits += 1
         i += 1
     end
-    exponentDigits = 0
-    while i < len(chars) and chars[i] >= "0" and chars[i] <= "9"
-    exponentDigits += 1
-    i += 1
-end
-if exponentDigits == 0
-    return false
-end
-end
-return i == len(chars)
+    if i < len(chars) and chars[i] == "."
+        i += 1
+        while i < len(chars) and chars[i] >= "0" and chars[i] <= "9"
+            digits += 1
+            i += 1
+        end
+    end
+    if digits == 0
+        return false
+    end
+    if i < len(chars) and (chars[i] == "e" or chars[i] == "E")
+        i += 1
+        if i < len(chars) and (chars[i] == "+" or chars[i] == "-")
+            i += 1
+        end
+        exponentDigits = 0
+        while i < len(chars) and chars[i] >= "0" and chars[i] <= "9"
+            exponentDigits += 1
+            i += 1
+        end
+        if exponentDigits == 0
+            return false
+        end
+    end
+    return i == len(chars)
 end
 function rtStringReplace(text, old, replacement, all)
     if old == ""
@@ -921,20 +931,20 @@ function rtStringReplace(text, old, replacement, all)
     out = ""
     rest = text
     while true
-    at = rtStringIndexOf(rest, old)
-    if at < 0
-        out += rest
-        break
+        at = rtStringIndexOf(rest, old)
+        if at < 0
+            out += rest
+            break
+        end
+        out += rtStringSlice(rest, 0, at)
+        out += replacement
+        rest = rtStringSlice(rest, at + len(old), len(rest))
+        if not all
+            out += rest
+            break
+        end
     end
-    out += rtStringSlice(rest, 0, at)
-    out += replacement
-    rest = rtStringSlice(rest, at + len(old), len(rest))
-    if not all
-        out += rest
-        break
-    end
-end
-return out
+    return out
 end
 function rtStringMethod(text, method, args)
     if method == "length"
@@ -986,177 +996,177 @@ function rtStringMethod(text, method, args)
         out = ""
         i = from
         while i < to
-        out += chars[i]
-        i += 1
-    end
-    return out
-end
-if method == "indexOf"
-    return rtStringIndexOf(text, rtExpectString(rtArg(args, 0, null), "to search for"))
-end
-if method == "lastIndexOf"
-    return rtStringLastIndexOf(text, rtExpectString(rtArg(args, 0, null), "to search for"))
-end
-if method == "charAt"
-    chars = rtStringChars(text)
-    at = rtExactIndex(len(chars), rtArg(args, 0, null))
-    if at < 0
-        return ""
-    end
-    return chars[at]
-end
-if method == "toNumber"
-    trimmed = trim(text)
-    if not rtStringNumeric(trimmed)
-        return null
-    end
-    return toNumber(trimmed)
-end
-if method == "capitalize"
-    if text == ""
-        return ""
-    end
-    return upper(slice(text, 0, 1)) + slice(text, 1, len(text))
-end
-if method == "titleCase"
-    out = ""
-    start = true
-    for ch in text.chars()
-        if trim(ch) == ""
-            out += ch
-            start = true
-        else if start
-            out += upper(ch)
-            start = false
-        else
-            out += lower(ch)
+            out += chars[i]
+            i += 1
         end
+        return out
     end
-    return out
-end
-if method == "reverse"
-    chars = rtStringChars(text)
-    out = ""
-    i = len(chars) - 1
-    while i >= 0
-    out += chars[i]
-    i -= 1
-end
-return out
-end
-if method == "repeat"
-    return rtStringRepeat(text, rtArg(args, 0, null))
-end
-if method == "padLeft"
-    return rtStringPad(text, rtArg(args, 0, null), rtArg(args, 1, " "), true)
-end
-if method == "padRight"
-    return rtStringPad(text, rtArg(args, 0, null), rtArg(args, 1, " "), false)
-end
-if method == "isDigit"
-    if text == ""
-        return false
+    if method == "indexOf"
+        return rtStringIndexOf(text, rtExpectString(rtArg(args, 0, null), "to search for"))
     end
-    for ch in text.chars()
-        if not ch.isDigit()
+    if method == "lastIndexOf"
+        return rtStringLastIndexOf(text, rtExpectString(rtArg(args, 0, null), "to search for"))
+    end
+    if method == "charAt"
+        chars = rtStringChars(text)
+        at = rtExactIndex(len(chars), rtArg(args, 0, null))
+        if at < 0
+            return ""
+        end
+        return chars[at]
+    end
+    if method == "toNumber"
+        trimmed = trim(text)
+        if not rtStringNumeric(trimmed)
+            return null
+        end
+        return toNumber(trimmed)
+    end
+    if method == "capitalize"
+        if text == ""
+            return ""
+        end
+        return upper(slice(text, 0, 1)) + slice(text, 1, len(text))
+    end
+    if method == "titleCase"
+        out = ""
+        start = true
+        for ch in text.chars()
+            if trim(ch) == ""
+                out += ch
+                start = true
+            else if start
+                out += upper(ch)
+                start = false
+            else
+                out += lower(ch)
+            end
+        end
+        return out
+    end
+    if method == "reverse"
+        chars = rtStringChars(text)
+        out = ""
+        i = len(chars) - 1
+        while i >= 0
+            out += chars[i]
+            i -= 1
+        end
+        return out
+    end
+    if method == "repeat"
+        return rtStringRepeat(text, rtArg(args, 0, null))
+    end
+    if method == "padLeft"
+        return rtStringPad(text, rtArg(args, 0, null), rtArg(args, 1, " "), true)
+    end
+    if method == "padRight"
+        return rtStringPad(text, rtArg(args, 0, null), rtArg(args, 1, " "), false)
+    end
+    if method == "isDigit"
+        if text == ""
             return false
         end
+        for ch in text.chars()
+            if not ch.isDigit()
+                return false
+            end
+        end
+        return true
     end
-    return true
-end
-if method == "isAlpha"
-    if text == ""
-        return false
-    end
-    for ch in text.chars()
-        if not ch.isAlpha()
+    if method == "isAlpha"
+        if text == ""
             return false
         end
-    end
-    return true
-end
-if method == "lines"
-    out = text.split("\n")
-    if len(out) > 0 and out[len(out) - 1] == ""
-        out.pop()
-    end
-    result = []
-    for line in out
-        if len(line) > 0 and line[len(line) - 1] == "\n"
-            line = slice(line, 0, len(line) - 1)
+        for ch in text.chars()
+            if not ch.isAlpha()
+                return false
+            end
         end
-        result.add(line)
+        return true
     end
-    return result
-end
-if method == "chars"
-    return rtStringChars(text)
-end
-if method == "swapCase"
-    out = ""
-    for ch in text.chars()
-        high = upper(ch)
-        low = lower(ch)
-        if high == ch and low != ch
-            out += low
-        else if low == ch and high != ch
-            out += high
-        else
-            out += ch
+    if method == "lines"
+        out = text.split("\n")
+        if len(out) > 0 and out[len(out) - 1] == ""
+            out.pop()
         end
-    end
-    return out
-end
-if method == "isBlank"
-    for ch in text.chars()
-        if trim(ch) != ""
-            return false
+        result = []
+        for line in out
+            if len(line) > 0 and line[len(line) - 1] == "\n"
+                line = slice(line, 0, len(line) - 1)
+            end
+            result.add(line)
         end
+        return result
     end
-    return true
-end
-if method == "truncate"
-    width = rtTrunc(rtArg(args, 0, null))
-    if width < 0 or width > 100000
-        rtError("truncate() expects a non-negative whole width")
+    if method == "chars"
+        return rtStringChars(text)
     end
-    suffix = rtExpectString(rtArg(args, 1, "..."), "as a suffix")
-    chars = rtStringChars(text)
-    if len(chars) <= width
-        return text
+    if method == "swapCase"
+        out = ""
+        for ch in text.chars()
+            high = upper(ch)
+            low = lower(ch)
+            if high == ch and low != ch
+                out += low
+            else if low == ch and high != ch
+                out += high
+            else
+                out += ch
+            end
+        end
+        return out
     end
-    kept = width - len(suffix)
-    if kept < 0
-        kept = 0
+    if method == "isBlank"
+        for ch in text.chars()
+            if trim(ch) != ""
+                return false
+            end
+        end
+        return true
     end
-    out = ""
-    i = 0
-    while i < kept
-    out += chars[i]
-    i += 1
-end
-i = 0
-while i < len(suffix) and len(out) < width
-out += suffix[i]
-i += 1
-end
-return out
-end
-rtError("String has no method '" + method + "'")
+    if method == "truncate"
+        width = rtTrunc(rtArg(args, 0, null))
+        if width < 0 or width > 100000
+            rtError("truncate() expects a non-negative whole width")
+        end
+        suffix = rtExpectString(rtArg(args, 1, "..."), "as a suffix")
+        chars = rtStringChars(text)
+        if len(chars) <= width
+            return text
+        end
+        kept = width - len(suffix)
+        if kept < 0
+            kept = 0
+        end
+        out = ""
+        i = 0
+        while i < kept
+            out += chars[i]
+            i += 1
+        end
+        i = 0
+        while i < len(suffix) and len(out) < width
+            out += suffix[i]
+            i += 1
+        end
+        return out
+    end
+    rtError("String has no method '" + method + "'")
 end
 function rtArrayFind(array, target, last)
     found = -1
     i = 0
     while i < len(array)
-    if rtEquals(array[i], target)
-        found = i
-        if not last
-            return found
+        if rtEquals(array[i], target)
+            found = i
+            if not last
+                return found
+            end
         end
+        i += 1
     end
-    i += 1
-end
-return found
+    return found
 end
 function rtArrayMethod(array, method, args)
     if method == "add" or method == "push"
@@ -1197,176 +1207,176 @@ function rtArrayMethod(array, method, args)
     if method == "unshift"
         i = 0
         while i < len(args)
-        rtArrayInsert(array, i, args[i])
-        i += 1
-    end
-    return len(array)
-end
-if method == "insert"
-    index = rtExpectNumber(rtArg(args, 0, null), "as an index")
-    value = rtArg(args, 1, null)
-    if isNull(value) and len(args) < 2
-        rtError("insert() needs a value to insert")
-    end
-    rtArrayInsert(array, index, value)
-    return null
-end
-if method == "clear"
-    return rtArrayReplace(array, [])
-end
-if method == "reverse"
-    out = []
-    i = len(array) - 1
-    while i >= 0
-    out.add(array[i])
-    i -= 1
-end
-return rtArrayReplace(array, out)
-end
-if method == "sort"
-    return rtArraySort(array)
-end
-if method == "slice"
-    rtSliceBounds = rtSliceRange(len(array), rtArg(args, 0, 0), rtArg(args, 1, len(array)))
-    return rtArraySlice(array, rtSliceBounds[0], rtSliceBounds[1])
-end
-if method == "join"
-    separator = rtExpectString(rtArg(args, 0, ","), "as a separator")
-    parts = []
-    for item in array
-        parts.add(rtDisplay(item))
-    end
-    return join(parts, separator)
-end
-if method == "indexOf"
-    return rtArrayFind(array, rtArg(args, 0, null), false)
-end
-if method == "lastIndexOf"
-    return rtArrayFind(array, rtArg(args, 0, null), true)
-end
-if method == "count"
-    target = rtArg(args, 0, null)
-    total = 0
-    for item in array
-        if rtEquals(item, target)
-            total += 1
+            rtArrayInsert(array, i, args[i])
+            i += 1
         end
+        return len(array)
     end
-    return total
-end
-if method == "first"
-    if len(array) == 0
+    if method == "insert"
+        index = rtExpectNumber(rtArg(args, 0, null), "as an index")
+        value = rtArg(args, 1, null)
+        if isNull(value) and len(args) < 2
+            rtError("insert() needs a value to insert")
+        end
+        rtArrayInsert(array, index, value)
         return null
     end
-    return array[0]
-end
-if method == "last"
-    if len(array) == 0
-        return null
+    if method == "clear"
+        return rtArrayReplace(array, [])
     end
-    return array[len(array) - 1]
-end
-if method == "concat"
-    out = rtArrayCopy(array)
-    for value in args
-        if isArray(value)
-            for item in value
+    if method == "reverse"
+        out = []
+        i = len(array) - 1
+        while i >= 0
+            out.add(array[i])
+            i -= 1
+        end
+        return rtArrayReplace(array, out)
+    end
+    if method == "sort"
+        return rtArraySort(array)
+    end
+    if method == "slice"
+        rtSliceBounds = rtSliceRange(len(array), rtArg(args, 0, 0), rtArg(args, 1, len(array)))
+        return rtArraySlice(array, rtSliceBounds[0], rtSliceBounds[1])
+    end
+    if method == "join"
+        separator = rtExpectString(rtArg(args, 0, ","), "as a separator")
+        parts = []
+        for item in array
+            parts.add(rtDisplay(item))
+        end
+        return join(parts, separator)
+    end
+    if method == "indexOf"
+        return rtArrayFind(array, rtArg(args, 0, null), false)
+    end
+    if method == "lastIndexOf"
+        return rtArrayFind(array, rtArg(args, 0, null), true)
+    end
+    if method == "count"
+        target = rtArg(args, 0, null)
+        total = 0
+        for item in array
+            if rtEquals(item, target)
+                total += 1
+            end
+        end
+        return total
+    end
+    if method == "first"
+        if len(array) == 0
+            return null
+        end
+        return array[0]
+    end
+    if method == "last"
+        if len(array) == 0
+            return null
+        end
+        return array[len(array) - 1]
+    end
+    if method == "concat"
+        out = rtArrayCopy(array)
+        for value in args
+            if isArray(value)
+                for item in value
+                    out.add(item)
+                end
+            else
+                out.add(value)
+            end
+        end
+        return out
+    end
+    if method == "copy"
+        return rtArrayCopy(array)
+    end
+    if method == "isEmpty"
+        return len(array) == 0
+    end
+    if method == "swap"
+        left = rtExactIndex(len(array), rtArg(args, 0, null))
+        right = rtExactIndex(len(array), rtArg(args, 1, null))
+        if left < 0 or right < 0
+            return false
+        end
+        temporary = array[left]
+        array[left] = array[right]
+        array[right] = temporary
+        return true
+    end
+    if method == "unique"
+        out = []
+        for item in array
+            if rtArrayFind(out, item, false) < 0
                 out.add(item)
             end
-        else
-            out.add(value)
         end
+        return rtArrayReplace(array, out)
     end
-    return out
-end
-if method == "copy"
-    return rtArrayCopy(array)
-end
-if method == "isEmpty"
-    return len(array) == 0
-end
-if method == "swap"
-    left = rtExactIndex(len(array), rtArg(args, 0, null))
-    right = rtExactIndex(len(array), rtArg(args, 1, null))
-    if left < 0 or right < 0
-        return false
+    if method == "flatten"
+        out = []
+        rtFlattenInto(array, out, [array])
+        return rtArrayReplace(array, out)
     end
-    temporary = array[left]
-    array[left] = array[right]
-    array[right] = temporary
-    return true
-end
-if method == "unique"
-    out = []
-    for item in array
-        if rtArrayFind(out, item, false) < 0
-            out.add(item)
+    if method == "rotate"
+        amount = rtExpectNumber(rtArg(args, 0, null), "as a number of positions")
+        if amount % 1 != 0
+            rtError("rotate() expects a whole number of positions")
         end
+        if len(array) == 0
+            return []
+        end
+        shift = amount % len(array)
+        if shift < 0
+            shift += len(array)
+        end
+        rtSplitAt = len(array) - shift
+        out = []
+        i = rtSplitAt
+        while i < len(array)
+            out.add(array[i])
+            i += 1
+        end
+        i = 0
+        while i < rtSplitAt
+            out.add(array[i])
+            i += 1
+        end
+        return out
     end
-    return rtArrayReplace(array, out)
-end
-if method == "flatten"
-    out = []
-    rtFlattenInto(array, out, [array])
-    return rtArrayReplace(array, out)
-end
-if method == "rotate"
-    amount = rtExpectNumber(rtArg(args, 0, null), "as a number of positions")
-    if amount % 1 != 0
-        rtError("rotate() expects a whole number of positions")
+    if method == "indexesOf"
+        target = rtArg(args, 0, null)
+        out = []
+        i = 0
+        while i < len(array)
+            if rtEquals(array[i], target)
+                out.add(i)
+            end
+            i += 1
+        end
+        return out
     end
-    if len(array) == 0
-        return []
+    if method == "interleave"
+        other = rtArg(args, 0, null)
+        if not isArray(other)
+            rtError("interleave() expects an array to interleave")
+        end
+        out = []
+        i = 0
+        while i < len(array) or i < len(other)
+            if i < len(array)
+                out.add(array[i])
+            end
+            if i < len(other)
+                out.add(other[i])
+            end
+            i += 1
+        end
+        return out
     end
-    shift = amount % len(array)
-    if shift < 0
-        shift += len(array)
-    end
-    rtSplitAt = len(array) - shift
-    out = []
-    i = rtSplitAt
-    while i < len(array)
-    out.add(array[i])
-    i += 1
-end
-i = 0
-while i < rtSplitAt
-out.add(array[i])
-i += 1
-end
-return out
-end
-if method == "indexesOf"
-    target = rtArg(args, 0, null)
-    out = []
-    i = 0
-    while i < len(array)
-    if rtEquals(array[i], target)
-        out.add(i)
-    end
-    i += 1
-end
-return out
-end
-if method == "interleave"
-    other = rtArg(args, 0, null)
-    if not isArray(other)
-        rtError("interleave() expects an array to interleave")
-    end
-    out = []
-    i = 0
-    while i < len(array) or i < len(other)
-    if i < len(array)
-        out.add(array[i])
-    end
-    if i < len(other)
-        out.add(other[i])
-    end
-    i += 1
-end
-return out
-end
-rtError("Array has no method '" + method + "'")
+    rtError("Array has no method '" + method + "'")
 end
 function rtFlattenInto(values, out, seen)
     for value in values
@@ -1514,7 +1524,7 @@ function rtMethodCall(receiver, method, args)
     else if isBool(receiver)
         value = rtBoolMethod(receiver, method, args)
     else
-        rtError("Cannot call method '" + method + "' on a " + rtTypeName(receiver))
+        rtError("Cannot call method '" + method + "' on " + rtArticle(rtTypeName(receiver)))
     end
     return {rtPushed: false, rtValue: value}
 end
@@ -1854,7 +1864,7 @@ $- ---------------------------------------------------------------------------
    --------------------------------------------------------------------------- -$
 function rtGetProperty(base, name)
     if not isObject(base)
-        rtError("Cannot access property '" + name + "' on a " + rtTypeName(base))
+        rtError("Cannot access property '" + name + "' on " + rtArticle(rtTypeName(base)))
     end
     if rtObjectHas(base, name)
         return rtObjectGet(base, name, null)
@@ -1877,11 +1887,11 @@ function rtGetIndex(base, index)
         end
         return chars[at]
     end
-    rtError("Cannot index into a " + rtTypeName(base))
+    rtError("Cannot index into " + rtArticle(rtTypeName(base)))
 end
 function rtSetIndex(base, index, value)
     if not isArray(base)
-        rtError("Cannot index into a " + rtTypeName(base))
+        rtError("Cannot index into " + rtArticle(rtTypeName(base)))
     end
     at = rtTrunc(index)
     if at < 0 or at >= len(base)
@@ -1984,222 +1994,228 @@ function rtStep(op, chunk, frame)
         object = {}
         i = 0
         while i < len(flat)
-        rtObjectSet(object, rtDisplay(flat[i]), flat[i + 1])
-        i += 2
-    end
-    rtStackPush(object)
-    return null
-end
-if name == "MakeClosure"
-    functions = rtChunkFunctions(chunk)
-    if a < 0 or a >= len(functions)
-        rtError("function index " + toString(a) + " is out of range")
-    end
-    rtStackPush({rtKind: "closure", rtProto: functions[a], rtEnv: frame.rtEnv})
-    return null
-end
-if name == "Call"
-    args = rtStackDrain(a)
-    callee = rtStackPop()
-    result = rtInvoke(callee, args, rtName(chunk, b))
-    if not result.rtPushed
-        rtStackPush(result.rtValue)
-    end
-    return null
-end
-if name == "MethodCall"
-    args = rtStackDrain(b)
-    receiver = rtStackPop()
-    result = rtMethodCall(receiver, rtName(chunk, a), args)
-    if not result.rtPushed
-        rtStackPush(result.rtValue)
-    end
-    return null
-end
-if name == "Say"
-    rtSay(rtStackDrain(a))
-    rtStackPush(null)
-    return null
-end
-binaryOps = ["Add", "Sub", "Mul", "Div", "Mod", "FloorDiv", "Pow", "BitAnd", "BitOr", "BitXor", "Shl", "Shr", "Eq", "NotEq", "Gt", "Lt", "GtEq", "LtEq"]
-if binaryOps.indexOf(name) >= 0
-    right = rtStackPop()
-    left = rtStackPop()
-    rtStackPush(rtBinary(name, left, right))
-    return null
-end
-if name == "Neg"
-    rtStackPush(-rtExpectNumber(rtStackPop(), "for unary '-'"))
-    return null
-end
-if name == "Not"
-    rtStackPush(not rtTruthy(rtStackPop()))
-    return null
-end
-if name == "BitNot"
-    rtStackPush(~rtExpectNumber(rtStackPop(), "for bitwise '~'"))
-    return null
-end
-if name == "ToBool"
-    rtStackPush(rtTruthy(rtStackPop()))
-    return null
-end
-if name == "Dup"
-    rtStackPush(rtStackPeek())
-    return null
-end
-if name == "Rotate"
-    count = a + 1
-    if len(rtVm.stack) < count
-        rtError("Corrupt bytecode: the value stack ran empty")
-    end
-    rtSplitAt = len(rtVm.stack) - count
-    top = rtStackPop()
-    rtArrayInsert(rtVm.stack, rtSplitAt, top)
-    return null
-end
-if name == "Jump"
-    frame.rtIp = a
-    return null
-end
-if name == "JumpIfFalse"
-    if not rtTruthy(rtStackPop())
-        frame.rtIp = a
-    end
-    return null
-end
-if name == "JumpIfFalsePeek"
-    if not rtTruthy(rtStackPeek())
-        frame.rtIp = a
-    end
-    return null
-end
-if name == "JumpIfTruePeek"
-    if rtTruthy(rtStackPeek())
-        frame.rtIp = a
-    end
-    return null
-end
-if name == "JumpIfNullPeek"
-    if isNull(rtStackPeek())
-        frame.rtIp = a
-    end
-    return null
-end
-if name == "RepeatSetup"
-    count = rtExpectNumber(rtStackPop(), "as a repeat count")
-    if count < 0
-        rtError("repeat count must not be negative")
-    end
-    rtStackPush(rtTrunc(count))
-    return null
-end
-if name == "RepeatNext"
-    remaining = rtStackPeek()
-    if not isNumber(remaining)
-        rtError("Corrupt bytecode: unexpected value on the stack")
-    end
-    if remaining <= 0
-        rtStackPop()
-        frame.rtIp = a
-    else
-        rtVm.stack[len(rtVm.stack) - 1] = remaining - 1
-    end
-    return null
-end
-if name == "IterSetup"
-    iterable = rtStackPop()
-    if not isArray(iterable)
-        rtError("Cannot iterate over a " + rtTypeName(iterable))
-    end
-    rtStackPush(rtArrayCopy(iterable))
-    rtStackPush(0)
-    return null
-end
-if name == "IterNext"
-    cursor = rtStackPeek()
-    if not isNumber(cursor)
-        rtError("Corrupt bytecode: unexpected value on the stack")
-    end
-    source = rtVm.stack[len(rtVm.stack) - 2]
-    if cursor < len(source)
-        rtEnvDefine(frame.rtEnv, rtName(chunk, a), source[cursor])
-        rtVm.stack[len(rtVm.stack) - 1] = cursor + 1
-    else
-        rtStackPop()
-        rtStackPop()
-        frame.rtIp = b
-    end
-    return null
-end
-if name == "Return"
-    rtPopFrame(rtStackPop())
-    return null
-end
-if name == "ReturnNull"
-    rtPopFrame(null)
-    return null
-end
-if name == "Import"
-    rtImportNameValue = rtName(chunk, a)
-    if not rtObjectHas(rtVm.imports, rtImportNameValue)
-        rtError(rtImportMissingMessage(rtImportNameValue, rtVm.imports))
+            rtObjectSet(object, rtDisplay(flat[i]), flat[i + 1])
+            i += 2
+        end
+        rtStackPush(object)
         return null
     end
-    rtImportModuleValue = rtObjectGet(rtVm.imports, rtImportNameValue, null)
-    rtEnvDefine(rtVm.globals, rtImportNameValue, rtImportModuleValue)
-    return null
-end
-if name == "PushHandler"
-    rtVm.handlers.add({catchIp: a, stackLen: len(rtVm.stack), frameCount: len(rtVm.frames)})
-    return null
-end
-if name == "PopHandler"
-    if len(rtVm.handlers) > 0
-        rtVm.handlers.pop()
-    end
-    return null
-end
-if name == "Raise"
-    rtRaiseValue = rtStackPop()
-    if rtVm.thrown
+    if name == "MakeClosure"
+        functions = rtChunkFunctions(chunk)
+        if a < 0 or a >= len(functions)
+            rtError("function index " + toString(a) + " is out of range")
+        end
+        rtStackPush({rtKind: "closure", rtProto: functions[a], rtEnv: frame.rtEnv})
         return null
     end
-    rtRaiseErr = rtRaiseValue
-    if not rtIsErrorValue(rtRaiseErr)
-        rtRaiseErr = rtMakeErrorValue(rtDisplay(rtRaiseValue), null, rtObjectGet(op, "line", rtVm.currentLine), rtObjectGet(op, "col", rtVm.currentCol))
-    end
-    if not rtUnwindToHandler(rtRaiseErr)
-        rtError(rtErrorValueMessage(rtRaiseErr))
+    if name == "Call"
+        args = rtStackDrain(a)
+        callee = rtStackPop()
+        result = rtInvoke(callee, args, rtName(chunk, b))
+        if not result.rtPushed
+            rtStackPush(result.rtValue)
+        end
         return null
     end
-    rtVm.thrown = false
-    return null
-end
-rtError("unknown instruction '" + name + "'")
+    if name == "MethodCall"
+        args = rtStackDrain(b)
+        receiver = rtStackPop()
+        result = rtMethodCall(receiver, rtName(chunk, a), args)
+        if not result.rtPushed
+            rtStackPush(result.rtValue)
+        end
+        return null
+    end
+    if name == "Say"
+        rtSay(rtStackDrain(a))
+        rtStackPush(null)
+        return null
+    end
+    binaryOps = ["Add", "Sub", "Mul", "Div", "Mod", "FloorDiv", "Pow", "BitAnd", "BitOr", "BitXor", "Shl", "Shr", "Eq", "NotEq", "Gt", "Lt", "GtEq", "LtEq"]
+    if binaryOps.indexOf(name) >= 0
+        right = rtStackPop()
+        left = rtStackPop()
+        rtStackPush(rtBinary(name, left, right))
+        return null
+    end
+    if name == "Neg"
+        rtStackPush(-rtExpectNumber(rtStackPop(), "for unary '-'"))
+        return null
+    end
+    if name == "Not"
+        rtStackPush(not rtTruthy(rtStackPop()))
+        return null
+    end
+    if name == "BitNot"
+        rtStackPush(~rtExpectNumber(rtStackPop(), "for bitwise '~'"))
+        return null
+    end
+    if name == "ToBool"
+        rtStackPush(rtTruthy(rtStackPop()))
+        return null
+    end
+    if name == "Dup"
+        rtStackPush(rtStackPeek())
+        return null
+    end
+    if name == "Rotate"
+        count = a + 1
+        if len(rtVm.stack) < count
+            rtError("Corrupt bytecode: the value stack ran empty")
+        end
+        rtSplitAt = len(rtVm.stack) - count
+        top = rtStackPop()
+        rtArrayInsert(rtVm.stack, rtSplitAt, top)
+        return null
+    end
+    if name == "Jump"
+        frame.rtIp = a
+        return null
+    end
+    if name == "JumpIfFalse"
+        if not rtTruthy(rtStackPop())
+            frame.rtIp = a
+        end
+        return null
+    end
+    if name == "JumpIfFalsePeek"
+        if not rtTruthy(rtStackPeek())
+            frame.rtIp = a
+        end
+        return null
+    end
+    if name == "JumpIfTruePeek"
+        if rtTruthy(rtStackPeek())
+            frame.rtIp = a
+        end
+        return null
+    end
+    if name == "JumpIfNullPeek"
+        if isNull(rtStackPeek())
+            frame.rtIp = a
+        end
+        return null
+    end
+    if name == "RepeatSetup"
+        count = rtExpectNumber(rtStackPop(), "as a repeat count")
+        if count < 0
+            rtError("repeat count must not be negative")
+        end
+        rtStackPush(rtTrunc(count))
+        return null
+    end
+    if name == "RepeatNext"
+        remaining = rtStackPeek()
+        if not isNumber(remaining)
+            rtError("Corrupt bytecode: unexpected value on the stack")
+        end
+        if remaining <= 0
+            rtStackPop()
+            frame.rtIp = a
+        else
+            rtVm.stack[len(rtVm.stack) - 1] = remaining - 1
+        end
+        return null
+    end
+    if name == "IterSetup"
+        iterable = rtStackPop()
+$- Arrays visit their items, strings their characters, objects their keys. -$
+        if isArray(iterable)
+            rtStackPush(rtArrayCopy(iterable))
+        else if isString(iterable)
+            rtStackPush(iterable.chars())
+        else if rtTypeName(iterable) == "object"
+            rtStackPush(keys(iterable))
+        else
+            rtError("Cannot iterate over " + rtArticle(rtTypeName(iterable)))
+        end
+        rtStackPush(0)
+        return null
+    end
+    if name == "IterNext"
+        cursor = rtStackPeek()
+        if not isNumber(cursor)
+            rtError("Corrupt bytecode: unexpected value on the stack")
+        end
+        source = rtVm.stack[len(rtVm.stack) - 2]
+        if cursor < len(source)
+            rtEnvDefine(frame.rtEnv, rtName(chunk, a), source[cursor])
+            rtVm.stack[len(rtVm.stack) - 1] = cursor + 1
+        else
+            rtStackPop()
+            rtStackPop()
+            frame.rtIp = b
+        end
+        return null
+    end
+    if name == "Return"
+        rtPopFrame(rtStackPop())
+        return null
+    end
+    if name == "ReturnNull"
+        rtPopFrame(null)
+        return null
+    end
+    if name == "Import"
+        rtImportNameValue = rtName(chunk, a)
+        if not rtObjectHas(rtVm.imports, rtImportNameValue)
+            rtError(rtImportMissingMessage(rtImportNameValue, rtVm.imports))
+            return null
+        end
+        rtImportModuleValue = rtObjectGet(rtVm.imports, rtImportNameValue, null)
+        rtEnvDefine(rtVm.globals, rtImportNameValue, rtImportModuleValue)
+        return null
+    end
+    if name == "PushHandler"
+        rtVm.handlers.add({catchIp: a, stackLen: len(rtVm.stack), frameCount: len(rtVm.frames)})
+        return null
+    end
+    if name == "PopHandler"
+        if len(rtVm.handlers) > 0
+            rtVm.handlers.pop()
+        end
+        return null
+    end
+    if name == "Raise"
+        rtRaiseValue = rtStackPop()
+        if rtVm.thrown
+            return null
+        end
+        rtRaiseErr = rtRaiseValue
+        if not rtIsErrorValue(rtRaiseErr)
+            rtRaiseErr = rtMakeErrorValue(rtDisplay(rtRaiseValue), null, rtObjectGet(op, "line", rtVm.currentLine), rtObjectGet(op, "col", rtVm.currentCol))
+        end
+        if not rtUnwindToHandler(rtRaiseErr)
+            rtError(rtErrorValueMessage(rtRaiseErr))
+            return null
+        end
+        rtVm.thrown = false
+        return null
+    end
+    rtError("unknown instruction '" + name + "'")
 end
 function rtExecute()
     while len(rtVm.frames) > 0
-    frame = rtVm.frames[len(rtVm.frames) - 1]
-    code = rtChunkCode(frame.rtUnit.rtChunk)
-    if frame.rtIp >= len(code)
-        done = rtPopFrame(null)
-        if done
-            return null
-        end
-    else
-        op = code[frame.rtIp]
-        frame.rtIp = frame.rtIp + 1
-        rtVm.currentLine = rtObjectGet(op, "line", 1)
-        rtVm.currentCol = rtObjectGet(op, "col", 1)
-        rtVm.thrown = false
-        rtStep(op, frame.rtUnit.rtChunk, frame)
-        if rtVm.thrown
+        frame = rtVm.frames[len(rtVm.frames) - 1]
+        code = rtChunkCode(frame.rtUnit.rtChunk)
+        if frame.rtIp >= len(code)
+            done = rtPopFrame(null)
+            if done
+                return null
+            end
+        else
+            op = code[frame.rtIp]
+            frame.rtIp = frame.rtIp + 1
+            rtVm.currentLine = rtObjectGet(op, "line", 1)
+            rtVm.currentCol = rtObjectGet(op, "col", 1)
             rtVm.thrown = false
+            rtStep(op, frame.rtUnit.rtChunk, frame)
+            if rtVm.thrown
+                rtVm.thrown = false
+            end
         end
     end
-end
-return null
+    return null
 end
 function vmRunWithImports(ir, imports)
     rtVm = {stack: [], frames: [], output: [], globals: rtGlobalEnv(), imports: rtImportNormalizeTable(imports), handlers: [], currentLine: 1, currentCol: 1, thrown: false}

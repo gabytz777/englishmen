@@ -764,29 +764,29 @@ function emTestMain(emTestMain_argv, emTestMain_start)
     emTestMain_pathSet = false
     emTestMain_i = emTestMain_start
     while emTestMain_i < len(emTestMain_argv)
-    emTestMain_arg = emTestMain_argv[emTestMain_i]
-    if emTestMain_arg == "--filter"
-        assert(emTestMain_i + 1 < len(emTestMain_argv), "--filter expects a substring")
-        emTestMain_filter = emTestMain_argv[emTestMain_i + 1]
-        emTestMain_i += 2
-        continue
-    end
-    if emTestMain_arg.startsWith("--filter=")
-        emTestMain_filter = emTestMain_arg.slice(9, len(emTestMain_arg))
-    else if not emTestMain_arg.startsWith("-")
+        emTestMain_arg = emTestMain_argv[emTestMain_i]
+        if emTestMain_arg == "--filter"
+            assert(emTestMain_i + 1 < len(emTestMain_argv), "--filter expects a substring")
+            emTestMain_filter = emTestMain_argv[emTestMain_i + 1]
+            emTestMain_i += 2
+            continue
+        end
+        if emTestMain_arg.startsWith("--filter=")
+            emTestMain_filter = emTestMain_arg.slice(9, len(emTestMain_arg))
+        else if not emTestMain_arg.startsWith("-")
 $- Compatibility alias: hosts that strip `--filter` before script
            arguments can pass a second positional as the filter. The canonical
            CLI form remains `--filter <substring>`. -$
-        if emTestMain_pathSet
-            if emTestMain_filter == null
-                emTestMain_filter = emTestMain_arg
+            if emTestMain_pathSet
+                if emTestMain_filter == null
+                    emTestMain_filter = emTestMain_arg
+                end
+            else
+                emTestMain_path = emTestMain_arg
+                emTestMain_pathSet = true
             end
-        else
-            emTestMain_path = emTestMain_arg
-            emTestMain_pathSet = true
         end
+        emTestMain_i += 1
     end
-    emTestMain_i += 1
-end
-return emTestRun(emTestMain_path, emTestMain_filter)
+    return emTestRun(emTestMain_path, emTestMain_filter)
 end

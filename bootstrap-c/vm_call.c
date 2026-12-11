@@ -621,8 +621,12 @@ static EmValue *get_property(EmValue *base, const char *name, char **err)
 {
     EmValue *value;
     if (!emv_is_object(base)) {
-        set_error(err, format_message("Cannot access property '%s' on a %s",
-                                      name, value_type_name(base)));
+        const char *type = value_type_name(base);
+        const char *article = strcmp(type, "null") == 0 ? ""
+            : (type[0] == 'a' || type[0] == 'e' || type[0] == 'i' || type[0] == 'o' || type[0] == 'u') ? "an "
+            : "a ";
+        set_error(err, format_message("Cannot access property '%s' on %s%s",
+                                      name, article, type));
         return NULL;
     }
     value = emv_object_get(base, name);

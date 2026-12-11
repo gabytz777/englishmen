@@ -85,33 +85,33 @@ function lxEndsExpression(lxEndsExpression_type)
 end
 function lxSkipToEndOfLine()
     while lxPos < len(lxChars) and lxChars[lxPos] != "\n"
-    lxAdvance()
-end
+        lxAdvance()
+    end
 end
 function lxSkipWhitespaceAndComments()
     while lxPos < len(lxChars)
-    lxSkipWhitespaceAndComments_c = lxChars[lxPos]
-    lxSkipWhitespaceAndComments_n = charCode(lxSkipWhitespaceAndComments_c)
-    if lxSkipWhitespaceAndComments_n == 32 or lxSkipWhitespaceAndComments_n == 9 or lxSkipWhitespaceAndComments_n == 13
-        lxAdvance()
-    else if lxSkipWhitespaceAndComments_c == "$" and lxPeekAt(1) == "-"
-        lxAdvance()
-        lxAdvance()
-        lxSkipWhitespaceAndComments_closed = false
-        while lxPos < len(lxChars)
-        if lxChars[lxPos] == "-" and lxPeekAt(1) == "$"
+        lxSkipWhitespaceAndComments_c = lxChars[lxPos]
+        lxSkipWhitespaceAndComments_n = charCode(lxSkipWhitespaceAndComments_c)
+        if lxSkipWhitespaceAndComments_n == 32 or lxSkipWhitespaceAndComments_n == 9 or lxSkipWhitespaceAndComments_n == 13
+            lxAdvance()
+        else if lxSkipWhitespaceAndComments_c == "$" and lxPeekAt(1) == "-"
             lxAdvance()
             lxAdvance()
-            lxSkipWhitespaceAndComments_closed = true
+            lxSkipWhitespaceAndComments_closed = false
+            while lxPos < len(lxChars)
+                if lxChars[lxPos] == "-" and lxPeekAt(1) == "$"
+                    lxAdvance()
+                    lxAdvance()
+                    lxSkipWhitespaceAndComments_closed = true
+                    break
+                end
+                lxAdvance()
+            end
+            assert(lxSkipWhitespaceAndComments_closed, "Unterminated comment")
+        else
             break
         end
-        lxAdvance()
     end
-    assert(lxSkipWhitespaceAndComments_closed, "Unterminated comment")
-else
-    break
-end
-end
 end
 function lxReadNumber()
     lxReadNumber_c = lxChars[lxPos]
@@ -132,246 +132,246 @@ function lxReadNumber()
         lxAdvance()
         lxReadNumber_digits = ""
         while lxPos < len(lxChars)
+            lxReadNumber_d = lxChars[lxPos]
+            if lxReadNumber_d == "_"
+                lxAdvance()
+            else if lxDigitValue(lxReadNumber_d) >= 0 and lxDigitValue(lxReadNumber_d) < lxReadNumber_radix
+                lxReadNumber_digits += lxReadNumber_d
+                lxAdvance()
+            else
+                break
+            end
+        end
+        assert(len(lxReadNumber_digits) > 0, "Invalid numeric literal")
+        return lxMake("Number", parseInt(lxReadNumber_digits, lxReadNumber_radix))
+    end
+    lxReadNumber_s = ""
+    lxReadNumber_lastWasDigit = false
+    while lxPos < len(lxChars)
         lxReadNumber_d = lxChars[lxPos]
-        if lxReadNumber_d == "_"
+        if lxIsDigit(lxReadNumber_d)
+            lxReadNumber_s += lxReadNumber_d
             lxAdvance()
-        else if lxDigitValue(lxReadNumber_d) >= 0 and lxDigitValue(lxReadNumber_d) < lxReadNumber_radix
-            lxReadNumber_digits += lxReadNumber_d
+            lxReadNumber_lastWasDigit = true
+        else if lxReadNumber_d == "_" and lxReadNumber_lastWasDigit and lxIsDigit(lxPeekAt(1))
             lxAdvance()
+            lxReadNumber_lastWasDigit = false
         else
             break
         end
     end
-    assert(len(lxReadNumber_digits) > 0, "Invalid numeric literal")
-    return lxMake("Number", parseInt(lxReadNumber_digits, lxReadNumber_radix))
-end
-lxReadNumber_s = ""
-lxReadNumber_lastWasDigit = false
-while lxPos < len(lxChars)
-lxReadNumber_d = lxChars[lxPos]
-if lxIsDigit(lxReadNumber_d)
-    lxReadNumber_s += lxReadNumber_d
-    lxAdvance()
-    lxReadNumber_lastWasDigit = true
-else if lxReadNumber_d == "_" and lxReadNumber_lastWasDigit and lxIsDigit(lxPeekAt(1))
-    lxAdvance()
-    lxReadNumber_lastWasDigit = false
-else
-    break
-end
-end
-if lxPeek() == "." and lxIsDigit(lxPeekAt(1))
-    lxReadNumber_s += "."
-    lxAdvance()
-    while lxPos < len(lxChars)
-    lxReadNumber_d = lxChars[lxPos]
-    if lxIsDigit(lxReadNumber_d)
-        lxReadNumber_s += lxReadNumber_d
+    if lxPeek() == "." and lxIsDigit(lxPeekAt(1))
+        lxReadNumber_s += "."
         lxAdvance()
-    else if lxReadNumber_d == "_" and lxReadNumber_s[len(lxReadNumber_s) - 1] != "" and lxIsDigit(lxReadNumber_s[len(lxReadNumber_s) - 1]) and lxIsDigit(lxPeekAt(1))
-        lxAdvance()
-    else
-        break
+        while lxPos < len(lxChars)
+            lxReadNumber_d = lxChars[lxPos]
+            if lxIsDigit(lxReadNumber_d)
+                lxReadNumber_s += lxReadNumber_d
+                lxAdvance()
+            else if lxReadNumber_d == "_" and lxReadNumber_s[len(lxReadNumber_s) - 1] != "" and lxIsDigit(lxReadNumber_s[len(lxReadNumber_s) - 1]) and lxIsDigit(lxPeekAt(1))
+                lxAdvance()
+            else
+                break
+            end
+        end
     end
-end
-end
-lxReadNumber_d = lxPeek()
-if lxReadNumber_d == "e" or lxReadNumber_d == "E"
-    lxReadNumber_exponent = ""
-    lxAdvance()
     lxReadNumber_d = lxPeek()
-    if lxReadNumber_d == "+" or lxReadNumber_d == "-"
-        lxReadNumber_exponent += lxAdvance()
-    end
-    lxReadNumber_sawDigit = false
-    while lxPos < len(lxChars)
-    lxReadNumber_d = lxChars[lxPos]
-    if lxIsDigit(lxReadNumber_d)
-        lxReadNumber_exponent += lxReadNumber_d
+    if lxReadNumber_d == "e" or lxReadNumber_d == "E"
+        lxReadNumber_exponent = ""
         lxAdvance()
-        lxReadNumber_sawDigit = true
-    else if lxReadNumber_d == "_" and lxReadNumber_sawDigit and lxIsDigit(lxPeekAt(1))
-        lxAdvance()
-    else
-        break
+        lxReadNumber_d = lxPeek()
+        if lxReadNumber_d == "+" or lxReadNumber_d == "-"
+            lxReadNumber_exponent += lxAdvance()
+        end
+        lxReadNumber_sawDigit = false
+        while lxPos < len(lxChars)
+            lxReadNumber_d = lxChars[lxPos]
+            if lxIsDigit(lxReadNumber_d)
+                lxReadNumber_exponent += lxReadNumber_d
+                lxAdvance()
+                lxReadNumber_sawDigit = true
+            else if lxReadNumber_d == "_" and lxReadNumber_sawDigit and lxIsDigit(lxPeekAt(1))
+                lxAdvance()
+            else
+                break
+            end
+        end
+        assert(lxReadNumber_sawDigit, "Invalid exponent in numeric literal")
+        lxReadNumber_s += "e" + lxReadNumber_exponent
     end
-end
-assert(lxReadNumber_sawDigit, "Invalid exponent in numeric literal")
-lxReadNumber_s += "e" + lxReadNumber_exponent
-end
-return lxMake("Number", toNumber(lxReadNumber_s))
+    return lxMake("Number", toNumber(lxReadNumber_s))
 end
 function lxReadInterpolation(lxReadInterpolation_exprLine, lxReadInterpolation_exprCol)
     lxReadInterpolation_raw = ""
     lxReadInterpolation_depth = 0
     while true
-    assert(lxPos < len(lxChars), "Unclosed interpolation")
-    lxReadInterpolation_c = lxPeek()
-    if lxReadInterpolation_c == "\\"
-        lxReadInterpolation_raw += lxReadInterpolation_c
-        lxAdvance()
-        if lxPos < len(lxChars)
-            lxReadInterpolation_raw += lxChars[lxPos]
+        assert(lxPos < len(lxChars), "Unclosed interpolation")
+        lxReadInterpolation_c = lxPeek()
+        if lxReadInterpolation_c == "\\"
+            lxReadInterpolation_raw += lxReadInterpolation_c
+            lxAdvance()
+            if lxPos < len(lxChars)
+                lxReadInterpolation_raw += lxChars[lxPos]
+                lxAdvance()
+            end
+        else if lxReadInterpolation_c == "\""
+            lxReadInterpolation_raw += "\""
+            lxAdvance()
+            while true
+                assert(lxPos < len(lxChars), "Unterminated string literal")
+                lxReadInterpolation_d = lxAdvance()
+                lxReadInterpolation_raw += lxReadInterpolation_d
+                if lxReadInterpolation_d == "\""
+                    break
+                end
+                if lxReadInterpolation_d == "\\" and lxPos < len(lxChars)
+                    lxReadInterpolation_raw += lxChars[lxPos]
+                    lxAdvance()
+                end
+            end
+        else if lxReadInterpolation_c == "$" and lxPeekAt(1) == "-"
+            lxReadInterpolation_raw += "$"
+            lxReadInterpolation_raw += "-"
+            lxAdvance()
+            lxAdvance()
+            while lxPos < len(lxChars)
+                lxReadInterpolation_d = lxAdvance()
+                lxReadInterpolation_raw += lxReadInterpolation_d
+                if lxReadInterpolation_d == "-" and lxPeek() == "$"
+                    lxReadInterpolation_raw += "$"
+                    lxAdvance()
+                    break
+                end
+            end
+        else if lxReadInterpolation_c == "\{"
+            lxReadInterpolation_depth += 1
+            lxReadInterpolation_raw += "\{"
+            lxAdvance()
+        else if lxReadInterpolation_c == "\}"
+            lxAdvance()
+            if lxReadInterpolation_depth == 0
+                break
+            end
+            lxReadInterpolation_depth -= 1
+            lxReadInterpolation_raw += "\}"
+        else
+            lxReadInterpolation_raw += lxReadInterpolation_c
             lxAdvance()
         end
-    else if lxReadInterpolation_c == "\""
-        lxReadInterpolation_raw += "\""
-        lxAdvance()
-        while true
-        assert(lxPos < len(lxChars), "Unterminated string literal")
-        lxReadInterpolation_d = lxAdvance()
-        lxReadInterpolation_raw += lxReadInterpolation_d
-        if lxReadInterpolation_d == "\""
-            break
+    end
+    lxReadInterpolation_savedSrc = lxSrc
+    lxReadInterpolation_savedChars = lxChars
+    lxReadInterpolation_savedPos = lxPos
+    lxReadInterpolation_savedLine = lxLine
+    lxReadInterpolation_savedCol = lxCol
+    lxReadInterpolation_savedTokens = lxTokens
+    lxReadInterpolation_savedTokLine = lxTokLine
+    lxReadInterpolation_savedTokCol = lxTokCol
+    lxReadInterpolation_inner = lex(lxReadInterpolation_raw)
+    for lxReadInterpolation_i in range(len(lxReadInterpolation_inner))
+        lxReadInterpolation_tok = lxReadInterpolation_inner[lxReadInterpolation_i]
+        if lxReadInterpolation_tok.line == 1
+            lxReadInterpolation_tok.col = lxReadInterpolation_exprCol + lxReadInterpolation_tok.col - 1
         end
-        if lxReadInterpolation_d == "\\" and lxPos < len(lxChars)
-            lxReadInterpolation_raw += lxChars[lxPos]
-            lxAdvance()
-        end
+        lxReadInterpolation_tok.line = lxReadInterpolation_exprLine + lxReadInterpolation_tok.line - 1
     end
-else if lxReadInterpolation_c == "$" and lxPeekAt(1) == "-"
-    lxReadInterpolation_raw += "$"
-    lxReadInterpolation_raw += "-"
-    lxAdvance()
-    lxAdvance()
-    while lxPos < len(lxChars)
-    lxReadInterpolation_d = lxAdvance()
-    lxReadInterpolation_raw += lxReadInterpolation_d
-    if lxReadInterpolation_d == "-" and lxPeek() == "$"
-        lxReadInterpolation_raw += "$"
-        lxAdvance()
-        break
-    end
-end
-else if lxReadInterpolation_c == "\{"
-lxReadInterpolation_depth += 1
-lxReadInterpolation_raw += "\{"
-lxAdvance()
-else if lxReadInterpolation_c == "\}"
-lxAdvance()
-if lxReadInterpolation_depth == 0
-    break
-end
-lxReadInterpolation_depth -= 1
-lxReadInterpolation_raw += "\}"
-else
-    lxReadInterpolation_raw += lxReadInterpolation_c
-    lxAdvance()
-end
-end
-lxReadInterpolation_savedSrc = lxSrc
-lxReadInterpolation_savedChars = lxChars
-lxReadInterpolation_savedPos = lxPos
-lxReadInterpolation_savedLine = lxLine
-lxReadInterpolation_savedCol = lxCol
-lxReadInterpolation_savedTokens = lxTokens
-lxReadInterpolation_savedTokLine = lxTokLine
-lxReadInterpolation_savedTokCol = lxTokCol
-lxReadInterpolation_inner = lex(lxReadInterpolation_raw)
-for lxReadInterpolation_i in range(len(lxReadInterpolation_inner))
-    lxReadInterpolation_tok = lxReadInterpolation_inner[lxReadInterpolation_i]
-    if lxReadInterpolation_tok.line == 1
-        lxReadInterpolation_tok.col = lxReadInterpolation_exprCol + lxReadInterpolation_tok.col - 1
-    end
-    lxReadInterpolation_tok.line = lxReadInterpolation_exprLine + lxReadInterpolation_tok.line - 1
-end
-lxSrc = lxReadInterpolation_savedSrc
-lxChars = lxReadInterpolation_savedChars
-lxPos = lxReadInterpolation_savedPos
-lxLine = lxReadInterpolation_savedLine
-lxCol = lxReadInterpolation_savedCol
-lxTokens = lxReadInterpolation_savedTokens
-lxTokLine = lxReadInterpolation_savedTokLine
-lxTokCol = lxReadInterpolation_savedTokCol
-return lxReadInterpolation_inner
+    lxSrc = lxReadInterpolation_savedSrc
+    lxChars = lxReadInterpolation_savedChars
+    lxPos = lxReadInterpolation_savedPos
+    lxLine = lxReadInterpolation_savedLine
+    lxCol = lxReadInterpolation_savedCol
+    lxTokens = lxReadInterpolation_savedTokens
+    lxTokLine = lxReadInterpolation_savedTokLine
+    lxTokCol = lxReadInterpolation_savedTokCol
+    return lxReadInterpolation_inner
 end
 function lxReadString()
     lxAdvance()
     lxReadString_literal = ""
     lxReadString_parts = []
     while true
-    assert(lxPos < len(lxChars), "Unterminated string literal")
-    lxReadString_c = lxAdvance()
-    if lxReadString_c == "\""
-        break
-    else if lxReadString_c == "\\"
         assert(lxPos < len(lxChars), "Unterminated string literal")
-        lxReadString_e = lxAdvance()
-        if lxReadString_e == "n"
-            lxReadString_literal += fromCharCode(10)
-        else if lxReadString_e == "t"
-            lxReadString_literal += fromCharCode(9)
-        else if lxReadString_e == "r"
-            lxReadString_literal += fromCharCode(13)
-        else if lxReadString_e == "0"
-            lxReadString_literal += fromCharCode(0)
-        else if lxReadString_e == "u"
-            assert(lxPeek() == "\{", "Invalid unicode escape")
-            lxAdvance()
-            lxReadString_hex = ""
-            lxReadString_closed = false
-            while lxPos < len(lxChars)
-            lxReadString_h = lxAdvance()
-            if lxReadString_h == "\}"
-                lxReadString_closed = true
-                break
+        lxReadString_c = lxAdvance()
+        if lxReadString_c == "\""
+            break
+        else if lxReadString_c == "\\"
+            assert(lxPos < len(lxChars), "Unterminated string literal")
+            lxReadString_e = lxAdvance()
+            if lxReadString_e == "n"
+                lxReadString_literal += fromCharCode(10)
+            else if lxReadString_e == "t"
+                lxReadString_literal += fromCharCode(9)
+            else if lxReadString_e == "r"
+                lxReadString_literal += fromCharCode(13)
+            else if lxReadString_e == "0"
+                lxReadString_literal += fromCharCode(0)
+            else if lxReadString_e == "u"
+                assert(lxPeek() == "\{", "Invalid unicode escape")
+                lxAdvance()
+                lxReadString_hex = ""
+                lxReadString_closed = false
+                while lxPos < len(lxChars)
+                    lxReadString_h = lxAdvance()
+                    if lxReadString_h == "\}"
+                        lxReadString_closed = true
+                        break
+                    end
+                    lxReadString_hex += lxReadString_h
+                end
+                assert(lxReadString_closed, "Invalid unicode escape")
+                lxReadString_literal += fromCharCode(parseInt(lxReadString_hex, 16))
+            else
+                lxReadString_literal += lxReadString_e
             end
-            lxReadString_hex += lxReadString_h
+        else if lxReadString_c == "\{"
+            if lxPeek() == "\{"
+                lxAdvance()
+                lxReadString_literal += "\{"
+            else
+                if lxReadString_literal != ""
+                    lxReadString_parts.add({type: "Literal", value: lxReadString_literal})
+                    lxReadString_literal = ""
+                end
+                lxReadString_exprLine = lxLine
+                lxReadString_exprCol = lxCol
+                lxReadString_exprTokens = lxReadInterpolation(lxReadString_exprLine, lxReadString_exprCol)
+                assert(len(lxReadString_exprTokens) > 0 and lxReadString_exprTokens[0].type != "Eof", "Empty interpolation")
+                lxReadString_parts.add({type: "Expr", value: lxReadString_exprTokens})
+            end
+        else if lxReadString_c == "\}"
+            if lxPeek() == "\}"
+                lxAdvance()
+            end
+            lxReadString_literal += "\}"
+        else
+            lxReadString_literal += lxReadString_c
         end
-        assert(lxReadString_closed, "Invalid unicode escape")
-        lxReadString_literal += fromCharCode(parseInt(lxReadString_hex, 16))
-    else
-        lxReadString_literal += lxReadString_e
     end
-else if lxReadString_c == "\{"
-    if lxPeek() == "\{"
-        lxAdvance()
-        lxReadString_literal += "\{"
-    else
-        if lxReadString_literal != ""
+    if len(lxReadString_parts) == 0
+        return lxMake("String", lxReadString_literal)
+    end
+    if lxReadString_literal != ""
         lxReadString_parts.add({type: "Literal", value: lxReadString_literal})
-        lxReadString_literal = ""
     end
-    lxReadString_exprLine = lxLine
-    lxReadString_exprCol = lxCol
-    lxReadString_exprTokens = lxReadInterpolation(lxReadString_exprLine, lxReadString_exprCol)
-    assert(len(lxReadString_exprTokens) > 0 and lxReadString_exprTokens[0].type != "Eof", "Empty interpolation")
-    lxReadString_parts.add({type: "Expr", value: lxReadString_exprTokens})
-end
-else if lxReadString_c == "\}"
-if lxPeek() == "\}"
-    lxAdvance()
-end
-lxReadString_literal += "\}"
-else
-    lxReadString_literal += lxReadString_c
-end
-end
-if len(lxReadString_parts) == 0
-    return lxMake("String", lxReadString_literal)
-end
-if lxReadString_literal != ""
-    lxReadString_parts.add({type: "Literal", value: lxReadString_literal})
-end
-return lxMake("Interpolated", lxReadString_parts)
+    return lxMake("Interpolated", lxReadString_parts)
 end
 function lxReadIdentifier()
     lxReadIdentifier_s = ""
     while lxPos < len(lxChars)
-    lxReadIdentifier_c = lxChars[lxPos]
-    if lxIsLetter(lxReadIdentifier_c) or lxIsDigit(lxReadIdentifier_c) or lxReadIdentifier_c == "_"
-        lxReadIdentifier_s += lxReadIdentifier_c
-        lxAdvance()
-    else
-        break
+        lxReadIdentifier_c = lxChars[lxPos]
+        if lxIsLetter(lxReadIdentifier_c) or lxIsDigit(lxReadIdentifier_c) or lxReadIdentifier_c == "_"
+            lxReadIdentifier_s += lxReadIdentifier_c
+            lxAdvance()
+        else
+            break
+        end
     end
-end
-lxReadIdentifier_keywords = {if: "If", else: "Else", end: "End", function: "Function", return: "Return", repeat: "Repeat", while: "While", for: "For", in: "In", import: "Import", test: "Test", and: "And", or: "Or", not: "Not", break: "Break", continue: "Continue", div: "Div", try: "Try", catch: "Catch", raise: "Raise", true: "True", false: "False", null: "Null"}
-lxReadIdentifier_kw = lxReadIdentifier_keywords.get(lxReadIdentifier_s)
-if lxReadIdentifier_kw != null
-    return lxMake(lxReadIdentifier_kw, lxReadIdentifier_s)
-end
-return lxMake("Identifier", lxReadIdentifier_s)
+    lxReadIdentifier_keywords = {if: "If", else: "Else", end: "End", function: "Function", return: "Return", repeat: "Repeat", while: "While", for: "For", in: "In", import: "Import", test: "Test", and: "And", or: "Or", not: "Not", break: "Break", continue: "Continue", div: "Div", try: "Try", catch: "Catch", raise: "Raise", true: "True", false: "False", null: "Null"}
+    lxReadIdentifier_kw = lxReadIdentifier_keywords.get(lxReadIdentifier_s)
+    if lxReadIdentifier_kw != null
+        return lxMake(lxReadIdentifier_kw, lxReadIdentifier_s)
+    end
+    return lxMake("Identifier", lxReadIdentifier_s)
 end
 function lxReadSymbol()
     lxReadSymbol_c = lxAdvance()
@@ -564,48 +564,48 @@ $- Indexing a string re-decodes it on every access in the native VM. Cache
     lxCol = 1
     lxTokens = []
     while true
-    lxSkipWhitespaceAndComments()
-    if lxPos >= len(lxChars)
-        lxTokLine = lxLine
-        lxTokCol = lxCol
-        lxTokens.add(lxMake("Eof", null))
-        break
-    end
-    lex_c = lxChars[lxPos]
-    if lex_c == "\n"
-        lxTokLine = lxLine
-        lxTokCol = lxCol
-        lxAdvance()
-        lxTokens.add(lxMake("Newline", null))
-        continue
-    end
-    if lex_c == "#"
-        lxSkipToEndOfLine()
-        continue
-    end
-    if lex_c == "/" and lxPeekAt(1) == "/" and lxPeekAt(2) != "="
-        lex_previousEnds = false
-        if len(lxTokens) > 0
-            lex_previousEnds = lxEndsExpression(lxTokens[len(lxTokens) - 1].type) and lxTokens[len(lxTokens) - 1].line == lxLine
+        lxSkipWhitespaceAndComments()
+        if lxPos >= len(lxChars)
+            lxTokLine = lxLine
+            lxTokCol = lxCol
+            lxTokens.add(lxMake("Eof", null))
+            break
         end
-        if not lex_previousEnds
+        lex_c = lxChars[lxPos]
+        if lex_c == "\n"
+            lxTokLine = lxLine
+            lxTokCol = lxCol
+            lxAdvance()
+            lxTokens.add(lxMake("Newline", null))
+            continue
+        end
+        if lex_c == "#"
             lxSkipToEndOfLine()
             continue
         end
+        if lex_c == "/" and lxPeekAt(1) == "/" and lxPeekAt(2) != "="
+            lex_previousEnds = false
+            if len(lxTokens) > 0
+                lex_previousEnds = lxEndsExpression(lxTokens[len(lxTokens) - 1].type) and lxTokens[len(lxTokens) - 1].line == lxLine
+            end
+            if not lex_previousEnds
+                lxSkipToEndOfLine()
+                continue
+            end
+        end
+        lxTokLine = lxLine
+        lxTokCol = lxCol
+        if lxIsDigit(lex_c)
+            lxTokens.add(lxReadNumber())
+        else if lex_c == "\""
+            lxTokens.add(lxReadString())
+        else if lxIsLetter(lex_c) or lex_c == "_"
+            lxTokens.add(lxReadIdentifier())
+        else
+            lxTokens.add(lxReadSymbol())
+        end
     end
-    lxTokLine = lxLine
-    lxTokCol = lxCol
-    if lxIsDigit(lex_c)
-        lxTokens.add(lxReadNumber())
-    else if lex_c == "\""
-        lxTokens.add(lxReadString())
-    else if lxIsLetter(lex_c) or lex_c == "_"
-        lxTokens.add(lxReadIdentifier())
-    else
-        lxTokens.add(lxReadSymbol())
-    end
-end
-return lxTokens
+    return lxTokens
 end
 $- ---------------------------------------------------------------------------
    Parser state. The parser mirrors src/parser.rs and produces the AST JSON
@@ -650,8 +650,8 @@ function paExpect(paExpect_type, paExpect_context)
 end
 function paSkipNewlines()
     while paCheck("Newline")
-    paAdvance()
-end
+        paAdvance()
+    end
 end
 function paEndOfStatement()
     paEndOfStatement_t = paType()
@@ -692,20 +692,20 @@ function paRepeatIsCall()
     paRepeatIsCall_depth = 0
     paRepeatIsCall_i = paPos + 1
     while paRepeatIsCall_i < len(paTokens)
-    paRepeatIsCall_t = paTokens[paRepeatIsCall_i].type
-    if paRepeatIsCall_t == "LParen"
-        paRepeatIsCall_depth += 1
-    else if paRepeatIsCall_t == "RParen"
-        paRepeatIsCall_depth -= 1
-        if paRepeatIsCall_depth == 0
-            return false
+        paRepeatIsCall_t = paTokens[paRepeatIsCall_i].type
+        if paRepeatIsCall_t == "LParen"
+            paRepeatIsCall_depth += 1
+        else if paRepeatIsCall_t == "RParen"
+            paRepeatIsCall_depth -= 1
+            if paRepeatIsCall_depth == 0
+                return false
+            end
+        else if paRepeatIsCall_t == "Comma" and paRepeatIsCall_depth == 1
+            return true
         end
-    else if paRepeatIsCall_t == "Comma" and paRepeatIsCall_depth == 1
-        return true
+        paRepeatIsCall_i += 1
     end
-    paRepeatIsCall_i += 1
-end
-return false
+    return false
 end
 $- AST builders: field names and value types match the JSON schema exactly. -$
 function eNumber(eNumber_value)
@@ -826,10 +826,10 @@ function paParseBlockUntil(paParseBlockUntil_terminators)
     paParseBlockUntil_stmts = []
     paSkipNewlines()
     while not paAtEnd() and paParseBlockUntil_terminators.indexOf(paType()) < 0
-    paParseBlockUntil_stmts.add(paParseStatement())
-    paSkipNewlines()
-end
-return paParseBlockUntil_stmts
+        paParseBlockUntil_stmts.add(paParseStatement())
+        paSkipNewlines()
+    end
+    return paParseBlockUntil_stmts
 end
 function paParseTest()
     paParseTest_span = paSpan()
@@ -852,22 +852,22 @@ function paParseIf()
     paParseIf_branches = [{condition: paParseIf_condition, body: paParseIf_body}]
     paParseIf_elseBody = null
     while paCheck("Else")
-    paAdvance()
-    if paCheck("If")
         paAdvance()
-        paParseIf_condition = paParseExpression()
-        paEndOfStatement()
-        paParseIf_body = paParseBlockUntil(["Else", "End"])
-        paParseIf_branches.add({condition: paParseIf_condition, body: paParseIf_body})
-    else
-        paEndOfStatement()
-        paParseIf_elseBody = paParseBlockUntil(["End"])
-        break
+        if paCheck("If")
+            paAdvance()
+            paParseIf_condition = paParseExpression()
+            paEndOfStatement()
+            paParseIf_body = paParseBlockUntil(["Else", "End"])
+            paParseIf_branches.add({condition: paParseIf_condition, body: paParseIf_body})
+        else
+            paEndOfStatement()
+            paParseIf_elseBody = paParseBlockUntil(["End"])
+            break
+        end
     end
-end
-paExpect("End", "to close 'if'")
-paEndOfStatement()
-return sIf(paParseIf_span, paParseIf_branches, paParseIf_elseBody)
+    paExpect("End", "to close 'if'")
+    paEndOfStatement()
+    return sIf(paParseIf_span, paParseIf_branches, paParseIf_elseBody)
 end
 function paParseFunctionDef()
     paParseFunctionDef_span = paSpan()
@@ -877,21 +877,21 @@ function paParseFunctionDef()
     paParseFunctionDef_params = []
     if not paCheck("RParen")
         while true
-        paParseFunctionDef_params.add(paExpectIdentifier("in parameter list"))
-        if not paMatches("Comma")
-            break
+            paParseFunctionDef_params.add(paExpectIdentifier("in parameter list"))
+            if not paMatches("Comma")
+                break
+            end
         end
     end
-end
-paExpect("RParen", "to close parameter list")
-paEndOfStatement()
-paParseFunctionDef_outerDepth = paLoopDepth
-paLoopDepth = 0
-paParseFunctionDef_body = paParseBlockUntil(["End"])
-paLoopDepth = paParseFunctionDef_outerDepth
-paExpect("End", "to close function")
-paEndOfStatement()
-return sFunctionDef(paParseFunctionDef_span, paParseFunctionDef_name, paParseFunctionDef_params, paParseFunctionDef_body)
+    paExpect("RParen", "to close parameter list")
+    paEndOfStatement()
+    paParseFunctionDef_outerDepth = paLoopDepth
+    paLoopDepth = 0
+    paParseFunctionDef_body = paParseBlockUntil(["End"])
+    paLoopDepth = paParseFunctionDef_outerDepth
+    paExpect("End", "to close function")
+    paEndOfStatement()
+    return sFunctionDef(paParseFunctionDef_span, paParseFunctionDef_name, paParseFunctionDef_params, paParseFunctionDef_body)
 end
 function paParseRepeat()
     paParseRepeat_span = paSpan()
@@ -1051,82 +1051,82 @@ end
 function paParseOr()
     paParseOr_left = paParseBitOr()
     while true
-    paParseOr_t = paType()
-    if paParseOr_t == "Or" or paParseOr_t == "OrElse"
-        paParseOr_op = "or"
-    else
-        break
+        paParseOr_t = paType()
+        if paParseOr_t == "Or" or paParseOr_t == "OrElse"
+            paParseOr_op = "or"
+        else
+            break
+        end
+        paParseOr_span = paSpan()
+        paAdvance()
+        paParseOr_right = paParseBitOr()
+        paParseOr_left = eBinary(paParseOr_op, paParseOr_left, paParseOr_right, paParseOr_span)
     end
-    paParseOr_span = paSpan()
-    paAdvance()
-    paParseOr_right = paParseBitOr()
-    paParseOr_left = eBinary(paParseOr_op, paParseOr_left, paParseOr_right, paParseOr_span)
-end
-return paParseOr_left
+    return paParseOr_left
 end
 function paParseBitOr()
     paParseBitOr_left = paParseBitXor()
     while paCheck("BitOr")
-    paParseBitOr_span = paSpan()
-    paAdvance()
-    paParseBitOr_right = paParseBitXor()
-    paParseBitOr_left = eBinary("|", paParseBitOr_left, paParseBitOr_right, paParseBitOr_span)
-end
-return paParseBitOr_left
+        paParseBitOr_span = paSpan()
+        paAdvance()
+        paParseBitOr_right = paParseBitXor()
+        paParseBitOr_left = eBinary("|", paParseBitOr_left, paParseBitOr_right, paParseBitOr_span)
+    end
+    return paParseBitOr_left
 end
 function paParseBitXor()
     paParseBitXor_left = paParseBitAnd()
     while paCheck("BitXor")
-    paParseBitXor_span = paSpan()
-    paAdvance()
-    paParseBitXor_right = paParseBitAnd()
-    paParseBitXor_left = eBinary("^", paParseBitXor_left, paParseBitXor_right, paParseBitXor_span)
-end
-return paParseBitXor_left
+        paParseBitXor_span = paSpan()
+        paAdvance()
+        paParseBitXor_right = paParseBitAnd()
+        paParseBitXor_left = eBinary("^", paParseBitXor_left, paParseBitXor_right, paParseBitXor_span)
+    end
+    return paParseBitXor_left
 end
 function paParseBitAnd()
     paParseBitAnd_left = paParseShift()
     while paCheck("BitAnd")
-    paParseBitAnd_span = paSpan()
-    paAdvance()
-    paParseBitAnd_right = paParseShift()
-    paParseBitAnd_left = eBinary("&", paParseBitAnd_left, paParseBitAnd_right, paParseBitAnd_span)
-end
-return paParseBitAnd_left
+        paParseBitAnd_span = paSpan()
+        paAdvance()
+        paParseBitAnd_right = paParseShift()
+        paParseBitAnd_left = eBinary("&", paParseBitAnd_left, paParseBitAnd_right, paParseBitAnd_span)
+    end
+    return paParseBitAnd_left
 end
 function paParseShift()
     paParseShift_left = paParseAnd()
     while true
-    paParseShift_t = paType()
-    if paParseShift_t == "Shl"
-        paParseShift_op = "<<"
-    else if paParseShift_t == "Shr"
-        paParseShift_op = ">>"
-    else
-        break
+        paParseShift_t = paType()
+        if paParseShift_t == "Shl"
+            paParseShift_op = "<<"
+        else if paParseShift_t == "Shr"
+            paParseShift_op = ">>"
+        else
+            break
+        end
+        paParseShift_span = paSpan()
+        paAdvance()
+        paParseShift_right = paParseAnd()
+        paParseShift_left = eBinary(paParseShift_op, paParseShift_left, paParseShift_right, paParseShift_span)
     end
-    paParseShift_span = paSpan()
-    paAdvance()
-    paParseShift_right = paParseAnd()
-    paParseShift_left = eBinary(paParseShift_op, paParseShift_left, paParseShift_right, paParseShift_span)
-end
-return paParseShift_left
+    return paParseShift_left
 end
 function paParseAnd()
     paParseAnd_left = paParseNot()
     while true
-    paParseAnd_t = paType()
-    if paParseAnd_t == "And" or paParseAnd_t == "AndAlso"
-        paParseAnd_op = "and"
-    else
-        break
+        paParseAnd_t = paType()
+        if paParseAnd_t == "And" or paParseAnd_t == "AndAlso"
+            paParseAnd_op = "and"
+        else
+            break
+        end
+        paParseAnd_span = paSpan()
+        paAdvance()
+        paParseAnd_right = paParseNot()
+        paParseAnd_left = eBinary(paParseAnd_op, paParseAnd_left, paParseAnd_right, paParseAnd_span)
     end
-    paParseAnd_span = paSpan()
-    paAdvance()
-    paParseAnd_right = paParseNot()
-    paParseAnd_left = eBinary(paParseAnd_op, paParseAnd_left, paParseAnd_right, paParseAnd_span)
-end
-return paParseAnd_left
+    return paParseAnd_left
 end
 function paParseNot()
     if paCheck("Not") or paCheck("Bang")
@@ -1140,57 +1140,57 @@ end
 function paParseComparison()
     paParseComparison_left = paParseAdditive()
     while true
-    paParseComparison_t = paType()
-    if paParseComparison_t != "Eq" and paParseComparison_t != "NotEq" and paParseComparison_t != "Gt" and paParseComparison_t != "Lt" and paParseComparison_t != "GtEq" and paParseComparison_t != "LtEq"
-        break
+        paParseComparison_t = paType()
+        if paParseComparison_t != "Eq" and paParseComparison_t != "NotEq" and paParseComparison_t != "Gt" and paParseComparison_t != "Lt" and paParseComparison_t != "GtEq" and paParseComparison_t != "LtEq"
+            break
+        end
+        paParseComparison_op = paBinOpText(paParseComparison_t)
+        paParseComparison_span = paSpan()
+        paAdvance()
+        paParseComparison_right = paParseAdditive()
+        paParseComparison_left = eBinary(paParseComparison_op, paParseComparison_left, paParseComparison_right, paParseComparison_span)
     end
-    paParseComparison_op = paBinOpText(paParseComparison_t)
-    paParseComparison_span = paSpan()
-    paAdvance()
-    paParseComparison_right = paParseAdditive()
-    paParseComparison_left = eBinary(paParseComparison_op, paParseComparison_left, paParseComparison_right, paParseComparison_span)
-end
-return paParseComparison_left
+    return paParseComparison_left
 end
 function paParseAdditive()
     paParseAdditive_left = paParseMultiplicative()
     while true
-    paParseAdditive_t = paType()
-    if paParseAdditive_t == "Plus"
-        paParseAdditive_op = "+"
-    else if paParseAdditive_t == "Minus"
-        paParseAdditive_op = "-"
-    else
-        break
+        paParseAdditive_t = paType()
+        if paParseAdditive_t == "Plus"
+            paParseAdditive_op = "+"
+        else if paParseAdditive_t == "Minus"
+            paParseAdditive_op = "-"
+        else
+            break
+        end
+        paParseAdditive_span = paSpan()
+        paAdvance()
+        paParseAdditive_right = paParseMultiplicative()
+        paParseAdditive_left = eBinary(paParseAdditive_op, paParseAdditive_left, paParseAdditive_right, paParseAdditive_span)
     end
-    paParseAdditive_span = paSpan()
-    paAdvance()
-    paParseAdditive_right = paParseMultiplicative()
-    paParseAdditive_left = eBinary(paParseAdditive_op, paParseAdditive_left, paParseAdditive_right, paParseAdditive_span)
-end
-return paParseAdditive_left
+    return paParseAdditive_left
 end
 function paParseMultiplicative()
     paParseMultiplicative_left = paParseUnary()
     while true
-    paParseMultiplicative_t = paType()
-    if paParseMultiplicative_t == "Star"
-        paParseMultiplicative_op = "*"
-    else if paParseMultiplicative_t == "Slash"
-        paParseMultiplicative_op = "/"
-    else if paParseMultiplicative_t == "Percent"
-        paParseMultiplicative_op = "%"
-    else if paParseMultiplicative_t == "FloorDiv" or paParseMultiplicative_t == "Div"
-        paParseMultiplicative_op = "//"
-    else
-        break
+        paParseMultiplicative_t = paType()
+        if paParseMultiplicative_t == "Star"
+            paParseMultiplicative_op = "*"
+        else if paParseMultiplicative_t == "Slash"
+            paParseMultiplicative_op = "/"
+        else if paParseMultiplicative_t == "Percent"
+            paParseMultiplicative_op = "%"
+        else if paParseMultiplicative_t == "FloorDiv" or paParseMultiplicative_t == "Div"
+            paParseMultiplicative_op = "//"
+        else
+            break
+        end
+        paParseMultiplicative_span = paSpan()
+        paAdvance()
+        paParseMultiplicative_right = paParseUnary()
+        paParseMultiplicative_left = eBinary(paParseMultiplicative_op, paParseMultiplicative_left, paParseMultiplicative_right, paParseMultiplicative_span)
     end
-    paParseMultiplicative_span = paSpan()
-    paAdvance()
-    paParseMultiplicative_right = paParseUnary()
-    paParseMultiplicative_left = eBinary(paParseMultiplicative_op, paParseMultiplicative_left, paParseMultiplicative_right, paParseMultiplicative_span)
-end
-return paParseMultiplicative_left
+    return paParseMultiplicative_left
 end
 function paBinOpText(paBinOpText_type)
     paBinOpText_ops = {Plus: "+", Minus: "-", Star: "*", Slash: "/", Percent: "%", FloorDiv: "//", Div: "//", Pow: "**", BitAnd: "&", BitOr: "|", BitXor: "^", Shl: "<<", Shr: ">>", Eq: "==", NotEq: "!=", Gt: ">", Lt: "<", GtEq: ">=", LtEq: "<=", And: "and", Or: "or", AndAlso: "and", OrElse: "or", NullCoalesce: "??"}
@@ -1226,49 +1226,49 @@ end
 function paParsePostfix()
     paParsePostfix_expr = paParsePrimary()
     while true
-    if paMatches("Dot")
-        paParsePostfix_name = paExpectMemberName("after '.'")
-        if paCheck("LParen")
+        if paMatches("Dot")
+            paParsePostfix_name = paExpectMemberName("after '.'")
+            if paCheck("LParen")
+                paParsePostfix_args = paParseCallArgs()
+                paParsePostfix_expr = eMethodCall(paParsePostfix_expr, paParsePostfix_name, paParsePostfix_args)
+            else
+                paParsePostfix_expr = eProperty(paParsePostfix_expr, paParsePostfix_name)
+            end
+        else if paMatches("LBracket")
+            paParsePostfix_index = paParseExpression()
+            paExpect("RBracket", "to close index expression")
+            paParsePostfix_expr = eIndex(paParsePostfix_expr, paParsePostfix_index)
+        else if paCheck("LParen")
             paParsePostfix_args = paParseCallArgs()
-            paParsePostfix_expr = eMethodCall(paParsePostfix_expr, paParsePostfix_name, paParsePostfix_args)
+            paParsePostfix_expr = eCall(paParsePostfix_expr, paParsePostfix_args)
+        else if paCheck("PlusPlus") or paCheck("MinusMinus")
+            paParsePostfix_span = paSpan()
+            paParsePostfix_op = "++"
+            if paCheck("MinusMinus")
+                paParsePostfix_op = "--"
+            end
+            assert(paIsAssignable(paParsePostfix_expr), "Invalid assignment target")
+            paAdvance()
+            paParsePostfix_expr = ePostfix(paParsePostfix_op, paParsePostfix_expr, paParsePostfix_span)
         else
-            paParsePostfix_expr = eProperty(paParsePostfix_expr, paParsePostfix_name)
+            break
         end
-    else if paMatches("LBracket")
-        paParsePostfix_index = paParseExpression()
-        paExpect("RBracket", "to close index expression")
-        paParsePostfix_expr = eIndex(paParsePostfix_expr, paParsePostfix_index)
-    else if paCheck("LParen")
-        paParsePostfix_args = paParseCallArgs()
-        paParsePostfix_expr = eCall(paParsePostfix_expr, paParsePostfix_args)
-    else if paCheck("PlusPlus") or paCheck("MinusMinus")
-        paParsePostfix_span = paSpan()
-        paParsePostfix_op = "++"
-        if paCheck("MinusMinus")
-            paParsePostfix_op = "--"
-        end
-        assert(paIsAssignable(paParsePostfix_expr), "Invalid assignment target")
-        paAdvance()
-        paParsePostfix_expr = ePostfix(paParsePostfix_op, paParsePostfix_expr, paParsePostfix_span)
-    else
-        break
     end
-end
-return paParsePostfix_expr
+    return paParsePostfix_expr
 end
 function paParseCallArgs()
     paExpect("LParen", "to start argument list")
     paParseCallArgs_args = []
     if not paCheck("RParen")
         while true
-        paParseCallArgs_args.add(paParseExpression())
-        if not paMatches("Comma")
-            break
+            paParseCallArgs_args.add(paParseExpression())
+            if not paMatches("Comma")
+                break
+            end
         end
     end
-end
-paExpect("RParen", "to close argument list")
-return paParseCallArgs_args
+    paExpect("RParen", "to close argument list")
+    return paParseCallArgs_args
 end
 function paParseArray()
     paExpect("LBracket", "to start array literal")
@@ -1276,18 +1276,18 @@ function paParseArray()
     paParseArray_items = []
     if not paCheck("RBracket")
         while true
-        paSkipNewlines()
-        paParseArray_items.add(paParseExpression())
-        paSkipNewlines()
-        if not paMatches("Comma")
-            break
+            paSkipNewlines()
+            paParseArray_items.add(paParseExpression())
+            paSkipNewlines()
+            if not paMatches("Comma")
+                break
+            end
+            paSkipNewlines()
         end
-        paSkipNewlines()
     end
-end
-paSkipNewlines()
-paExpect("RBracket", "to close array literal")
-return eArray(paParseArray_items)
+    paSkipNewlines()
+    paExpect("RBracket", "to close array literal")
+    return eArray(paParseArray_items)
 end
 function paParseObject()
     paExpect("LBrace", "to start object literal")
@@ -1295,22 +1295,22 @@ function paParseObject()
     paParseObject_fields = []
     if not paCheck("RBrace")
         while true
-        paSkipNewlines()
-        paParseObject_name = paExpectMemberName("as object key")
-        paExpect("Colon", "after object key")
-        paSkipNewlines()
-        paParseObject_value = paParseExpression()
-        paParseObject_fields.add({name: paParseObject_name, value: paParseObject_value})
-        paSkipNewlines()
-        if not paMatches("Comma")
-            break
+            paSkipNewlines()
+            paParseObject_name = paExpectMemberName("as object key")
+            paExpect("Colon", "after object key")
+            paSkipNewlines()
+            paParseObject_value = paParseExpression()
+            paParseObject_fields.add({name: paParseObject_name, value: paParseObject_value})
+            paSkipNewlines()
+            if not paMatches("Comma")
+                break
+            end
+            paSkipNewlines()
         end
-        paSkipNewlines()
     end
-end
-paSkipNewlines()
-paExpect("RBrace", "to close object literal")
-return eObject(paParseObject_fields)
+    paSkipNewlines()
+    paExpect("RBrace", "to close object literal")
+    return eObject(paParseObject_fields)
 end
 function paParseInterpolated(paParseInterpolated_parts, paParseInterpolated_outerSpan)
     paParseInterpolated_hasExpression = false
@@ -1427,10 +1427,10 @@ function parse(parse_tokens)
     parse_statements = []
     paSkipNewlines()
     while not paAtEnd()
-    parse_statements.add(paParseStatement())
-    paSkipNewlines()
-end
-return {version: 1, statements: parse_statements}
+        parse_statements.add(paParseStatement())
+        paSkipNewlines()
+    end
+    return {version: 1, statements: parse_statements}
 end
 $- ---------------------------------------------------------------------------
    CLI. `args` currently contains the full process argv, so

@@ -9,7 +9,7 @@ use crate::modules::support::call_native;
 use crate::runtime::native;
 use crate::value::Value;
 use std::collections::BTreeMap;
-use std::path::{Path, MAIN_SEPARATOR};
+use std::path::{Component, Path, MAIN_SEPARATOR};
 
 pub fn module() -> Value {
     let mut fields = BTreeMap::new();
@@ -101,7 +101,87 @@ pub fn module() -> Value {
         }),
     );
 
+    fields.insert(
+        "stem".to_string(),
+        native("path.stem", |args| {
+            let path = text_arg(args, 0, "path.stem")?;
+            let stem = Path::new(&path)
+                .file_stem()
+                .map(|os| os.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            Ok(Value::String(stem))
+        }),
+    );
+
+    fields.insert(
+        "isAbsolute".to_string(),
+        native("path.isAbsolute", |args| {
+            let path = text_arg(args, 0, "path.isAbsolute")?;
+            Ok(Value::Bool(Path::new(&path).is_absolute()))
+        }),
+    );
+
+    fields.insert(
+        "normalize".to_string(),
+        native("path.normalize", |args| {
+            let path = text_arg(args, 0, "path.normalize")?;
+            Ok(Value::String(normalize(&path)))
+        }),
+    );
+
+    fields.insert(
+        "parts".to_string(),
+        native("path.parts", |args| {
+            let path = text_arg(args, 0, "path.parts")?;
+            let parts = Path::new(&path)
+                .components()
+                .filter(|component| !matches!(component, Component::CurDir))
+                .map(|component| match component {
+                    Component::RootDir => Value::String(MAIN_SEPARATOR.to_string()),
+                    other => Value::String(other.as_os_str().to_string_lossy().into_owned()),
+                })
+                .collect();
+            Ok(Value::new_array(parts))
+        }),
+    );
+
     Value::new_object(fields)
+}
+
+/// Lexically tidy a path: drop `.` parts and empty separators, and let `..`
+/// cancel the part before it. Never touches the filesystem, so the path does
+/// not need to exist. A `..` that would climb above a root is dropped; one at
+/// the start of a relative path is kept.
+fn normalize(path: &str) -> String {
+    let mut prefix = String::new();
+    let mut rooted = false;
+    let mut parts: Vec<String> = Vec::new();
+    for component in Path::new(path).components() {
+        match component {
+            Component::Prefix(p) => prefix = p.as_os_str().to_string_lossy().into_owned(),
+            Component::RootDir => rooted = true,
+            Component::CurDir => {}
+            Component::ParentDir => match parts.last() {
+                Some(last) if last != ".." => {
+                    parts.pop();
+                }
+                _ if rooted => {}
+                _ => parts.push("..".to_string()),
+            },
+            Component::Normal(name) => parts.push(name.to_string_lossy().into_owned()),
+        }
+    }
+    let separator = MAIN_SEPARATOR.to_string();
+    let mut out = prefix;
+    if rooted {
+        out.push(MAIN_SEPARATOR);
+    }
+    out.push_str(&parts.join(&separator));
+    if out.is_empty() {
+        ".".to_string()
+    } else {
+        out
+    }
 }
 
 fn text_arg(args: &[Value], index: usize, function: &str) -> Result<String, String> {
@@ -169,5 +249,61 @@ mod tests {
         assert_eq!(call("dirname", &[text("main.enm")]).unwrap().display(), "");
         assert!(call("dirname", &[]).is_err());
         assert!(call("basename", &[text("a"), Value::Number(1.0)]).is_err());
+    }
+
+    #[test]
+    fn stem_and_is_absolute() {
+        assert_eq!(
+            call("stem", &[text("notes.tar.gz")]).unwrap().display(),
+            "notes.tar"
+        );
+        assert_eq!(call("stem", &[text("README")]).unwrap().display(), "README");
+        assert_eq!(call("stem", &[text("")]).unwrap().display(), "");
+        let absolute = if cfg!(windows) { "C:\\x" } else { "/x" };
+        assert!(matches!(
+            call("isAbsolute", &[text(absolute)]),
+            Ok(Value::Bool(true))
+        ));
+        assert!(matches!(
+            call("isAbsolute", &[text("x/y")]),
+            Ok(Value::Bool(false))
+        ));
+        assert!(call("stem", &[Value::Null]).is_err());
+    }
+
+    #[test]
+    fn normalize_is_lexical() {
+        let sep = MAIN_SEPARATOR;
+        assert_eq!(
+            call("normalize", &[text("a/./b/../c")]).unwrap().display(),
+            format!("a{sep}c")
+        );
+        assert_eq!(call("normalize", &[text("a/..")]).unwrap().display(), ".");
+        assert_eq!(call("normalize", &[text("")]).unwrap().display(), ".");
+        assert_eq!(
+            call("normalize", &[text("../x/../../y")])
+                .unwrap()
+                .display(),
+            format!("..{sep}..{sep}y")
+        );
+        if cfg!(unix) {
+            assert_eq!(
+                call("normalize", &[text("/../a//b/")]).unwrap().display(),
+                "/a/b"
+            );
+        }
+    }
+
+    #[test]
+    fn parts_split_components() {
+        let parts = call("parts", &[text("a/./b/c.txt")]).unwrap();
+        assert_eq!(parts.display(), r#"["a", "b", "c.txt"]"#);
+        if cfg!(unix) {
+            assert_eq!(
+                call("parts", &[text("/usr/bin")]).unwrap().display(),
+                r#"["/", "usr", "bin"]"#
+            );
+        }
+        assert_eq!(call("parts", &[text("")]).unwrap().display(), "[]");
     }
 }

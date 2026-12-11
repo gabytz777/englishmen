@@ -10,7 +10,13 @@ use std::rc::Rc;
 pub struct Interpreter {
     pub globals: Rc<Environment>,
     imported_modules: Vec<String>,
+    /// Number of user function calls currently active, so runaway recursion
+    /// becomes an Englishmen error (as on the VM) instead of a stack overflow.
+    depth: usize,
 }
+
+/// Matches the VM's frame limit, so both backends stop at the same depth.
+const MAX_CALL_DEPTH: usize = 512;
 
 /// A target whose base/index have already been evaluated. Keeping it around
 /// lets compound assignment and `++/--` read, compute and write without
@@ -26,6 +32,7 @@ impl Interpreter {
         Interpreter {
             globals: Environment::new(),
             imported_modules: Vec::new(),
+            depth: 0,
         }
     }
 
@@ -47,6 +54,19 @@ impl Interpreter {
     }
 
     fn exec_stmt(&mut self, stmt: &Stmt, env: &Rc<Environment>) -> Result<Signal, EmError> {
+        // Expressions carry no positions of their own, so an error raised while
+        // evaluating one (a bad index, a failing native) is pinned to the
+        // statement that contains it rather than reported at line 0.
+        self.exec_stmt_inner(stmt, env).map_err(|err| {
+            if err.span.is_none_or(|span| span.line == 0) {
+                err.with_span(stmt.span())
+            } else {
+                err
+            }
+        })
+    }
+
+    fn exec_stmt_inner(&mut self, stmt: &Stmt, env: &Rc<Environment>) -> Result<Signal, EmError> {
         match stmt {
             Stmt::Assign(target, expr, span) => {
                 let value = self.eval(expr, env)?;
@@ -140,17 +160,7 @@ impl Interpreter {
             }
             Stmt::ForIn(var, iterable, body, span) => {
                 let value = self.eval(iterable, env)?;
-                let items: Vec<Value> = match &value {
-                    Value::Array(a) => a.borrow().clone(),
-                    other => {
-                        return Err(EmError::new(format!(
-                            "Cannot iterate over a {}",
-                            other.type_name()
-                        ))
-                        .with_span(*span)
-                        .with_hint("'for ... in' expects an array."))
-                    }
-                };
+                let items = runtime::iteration_items(&value).map_err(|e| e.with_span(*span))?;
                 for item in items {
                     env.define(var, item);
                     match self.exec_block(body, env)? {
@@ -472,7 +482,16 @@ impl Interpreter {
     ) -> Result<Value, EmError> {
         let span = Span::default();
         match receiver {
-            Value::Array(arr) => runtime::call_array_method(arr, method, args, span),
+            Value::Array(arr) => {
+                let callback_result =
+                    runtime::call_array_callback_method(arr, method, args, span, &mut |f, a| {
+                        self.call_value(f, &a, "callback".to_string())
+                    });
+                match callback_result {
+                    Some(result) => result,
+                    None => runtime::call_array_method(arr, method, args, span),
+                }
+            }
             Value::Object(obj) => {
                 // Clone before the call: a method may mutate its receiver, so the
                 // object must not stay borrowed for the whole `if let`.
@@ -486,8 +505,8 @@ impl Interpreter {
             Value::Number(n) => runtime::call_number_method(*n, method, args, span),
             Value::Bool(b) => runtime::call_bool_method(*b, method, args, span),
             other => Err(EmError::new(format!(
-                "Cannot call method '{method}' on a {}",
-                other.type_name()
+                "Cannot call method '{method}' on {}",
+                runtime::a_type(other.type_name())
             ))),
         }
     }
@@ -525,7 +544,21 @@ impl Interpreter {
                 )
             }));
         }
-        match self.exec_block(&func.body, &call_env)? {
+        // The program itself counts as one frame on the VM, so stop one call
+        // earlier here to report the error at the same recursion depth.
+        if self.depth + 1 >= MAX_CALL_DEPTH {
+            return Err(EmError::new(format!(
+                "Too many nested calls while calling '{}'",
+                func.name
+            ))
+            .with_hint(
+                "This usually means a function calls itself without a stopping condition.",
+            ));
+        }
+        self.depth += 1;
+        let outcome = self.exec_block(&func.body, &call_env);
+        self.depth -= 1;
+        match outcome? {
             Signal::Return(v) => Ok(v),
             Signal::Normal | Signal::Break | Signal::Continue => Ok(Value::Null),
         }
@@ -630,8 +663,8 @@ fn property_value(base: &Value, name: &str) -> Result<Value, EmError> {
                 .with_hint(format!("An error value has: {}.", "message, code, span"))
         }),
         other => Err(EmError::new(format!(
-            "Cannot access property '{name}' on a {}",
-            other.type_name()
+            "Cannot access property '{name}' on {}",
+            runtime::a_type(other.type_name())
         ))),
     }
 }
@@ -643,8 +676,8 @@ fn set_property_value(base: &Value, name: &str, value: Value, span: Span) -> Res
             Ok(())
         }
         other => Err(EmError::new(format!(
-            "Cannot set property '{name}' on a {}",
-            other.type_name()
+            "Cannot set property '{name}' on {}",
+            runtime::a_type(other.type_name())
         ))
         .with_span(span)),
     }
@@ -680,9 +713,11 @@ fn index_value(base: &Value, index: &Value, span: Span) -> Result<Value, EmError
             }
             Ok(Value::String(chars[idx as usize].to_string()))
         }
-        other => {
-            Err(EmError::new(format!("Cannot index into a {}", other.type_name())).with_span(span))
-        }
+        other => Err(EmError::new(format!(
+            "Cannot index into {}",
+            runtime::a_type(other.type_name())
+        ))
+        .with_span(span)),
     }
 }
 
@@ -703,9 +738,11 @@ fn set_index_value(base: &Value, index: &Value, value: Value, span: Span) -> Res
             arr[idx as usize] = value;
             Ok(())
         }
-        other => {
-            Err(EmError::new(format!("Cannot index into a {}", other.type_name())).with_span(span))
-        }
+        other => Err(EmError::new(format!(
+            "Cannot index into {}",
+            runtime::a_type(other.type_name())
+        ))
+        .with_span(span)),
     }
 }
 
