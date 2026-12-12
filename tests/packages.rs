@@ -187,7 +187,15 @@ fn add_a_git_url_derives_the_name_and_install_clones_it_offline() {
         );
     }
 
-    let url = format!("file://{}", repo.display());
+    // A well-formed file URL uses forward slashes on every platform:
+    // file:///tmp/x on Unix, file:///C:/Users/x on Windows. Backslashes would
+    // also be escaped when the manifest quotes the URL.
+    let path = repo.display().to_string().replace('\\', "/");
+    let url = if path.starts_with('/') {
+        format!("file://{path}")
+    } else {
+        format!("file:///{path}")
+    };
     let output = run_in(&dir, &["add", &url]);
     assert!(
         output.status.success(),
