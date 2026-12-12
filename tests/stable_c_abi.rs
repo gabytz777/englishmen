@@ -287,6 +287,10 @@ fn selfhost_mirror_checks_the_exact_key_set() {
 
 #[test]
 fn c_conformance_test_compiles_and_passes() {
+    if cfg!(windows) {
+        eprintln!("SKIP C ABI conformance: bootstrap-c is a POSIX host");
+        return;
+    }
     let compiler = Command::new("cc")
         .arg("--version")
         .stdin(Stdio::null())

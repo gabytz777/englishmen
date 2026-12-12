@@ -11351,6 +11351,8 @@ function pfoPhysicalPath(pfoPhysicalPath_path)
                 if pfoPhysicalPath_real == null or pfoPhysicalPath_real.get("isDir", false) != true
                     pfoPhysicalPath_flat = replace(pfoPhysicalPath_path, "_", "_5f_")
                     pfoPhysicalPath_flat = replace(pfoPhysicalPath_flat, "/", "_2f_")
+                    pfoPhysicalPath_flat = replace(pfoPhysicalPath_flat, "\\", "_5c_")
+                    pfoPhysicalPath_flat = replace(pfoPhysicalPath_flat, ":", "_3a_")
                     return pfoPhysicalPath_host.tempDir() + "/pfo_vfs/" + pfoPhysicalPath_flat
                 end
             end

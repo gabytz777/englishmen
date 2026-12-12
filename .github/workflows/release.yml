@@ -41,7 +41,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Test
-        run: cargo test --release
+        run: cargo test --release --no-fail-fast
 
       - name: Build
         run: cargo build --release
