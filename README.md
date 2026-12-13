@@ -1,6 +1,6 @@
 # Englishmen
 
-[![Watch the 30-second Englishmen launch video](docs/media/englishmen-launch.jpg)](docs/media/englishmen-launch.mp4)
+https://github.com/user-attachments/assets/22779c43-5232-4554-b5d3-92b9ad886e39
 
 Englishmen is an English-inspired, beginner-friendly general-purpose programming
 language. The normal `em` command-line tool, compiler, and VM are implemented in
