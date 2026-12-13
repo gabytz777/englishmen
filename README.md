@@ -1,5 +1,7 @@
 # Englishmen
 
+https://github.com/user-attachments/assets/22779c43-5232-4554-b5d3-92b9ad886e39
+
 Englishmen is an English-inspired, beginner-friendly general-purpose programming
 language. The normal `em` command-line tool, compiler, and VM are implemented in
 Rust; release 3.0.0 also includes an independent C11 bootstrap host for the
